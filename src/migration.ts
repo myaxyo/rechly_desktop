@@ -327,20 +327,44 @@ export interface RechlyBackupBundle {
     expenses: NormalizedMigrationExpense[];
 }
 
+export interface InvalidClientRow {
+    rowNumber: number;
+    reason: string;
+}
+
+export type ClientValidationResult =
+    | { valid: true; client: NormalizedMigrationClient }
+    | { valid: false; reason: string };
+
+export interface MappedClientsResult {
+    clients: NormalizedMigrationClient[];
+    invalidRows: InvalidClientRow[];
+}
+
+export interface MigrationClientInput extends Partial<NormalizedMigrationClient> {
+    row_number?: number;
+}
+
+export interface MigrationEntityCounters {
+    inserted: number;
+    skipped: number;
+    failed: number;
+}
+
 export interface MigrationImportResult {
     companyUpdated: boolean;
-    clients: { inserted: number; skipped: number };
-    products: { inserted: number; skipped: number };
-    invoices: { inserted: number; skipped: number };
-    offers: { inserted: number; skipped: number };
-    expenses: { inserted: number; skipped: number };
+    clients: MigrationEntityCounters;
+    products: MigrationEntityCounters;
+    invoices: MigrationEntityCounters;
+    offers: MigrationEntityCounters;
+    expenses: MigrationEntityCounters;
     errors: string[];
 }
 
 export interface MigrationImportPayload {
     skipDuplicates?: boolean;
     company?: Record<string, unknown> | null;
-    clients?: NormalizedMigrationClient[];
+    clients?: MigrationClientInput[];
     products?: NormalizedMigrationProduct[];
     invoices?: NormalizedMigrationInvoice[];
     offers?: RechlyBackupBundle["offers"];
@@ -365,6 +389,8 @@ export const CLIENT_FIELD_DEFINITIONS: MigrationFieldDefinition[] = [
         required: true,
         aliases: [
             "name",
+            "namefirma",
+            "firmaname",
             "firmenname",
             "firma",
             "unternehmen",
@@ -1634,10 +1660,14 @@ function parseCsvRowsRaw(text: string, delimiter: string): string[][] {
 }
 
 export function parseCsvTextToRows(csvText: string): ParsedCsvData {
-    let cleanedText = csvText.replace(/^\uFEFF/, "").trim();
+    let cleanedText = csvText
+        .replace(/^\uFEFF/, "")
+        .replace(/\r\n/g, "\n")
+        .replace(/\r/g, "\n")
+        .trim();
 
     // Handle DATEV EXTF files where row 1 is `"EXTF";700;21;"Buchungsstapel"...` and row 2 has actual headers
-    const rawLines = cleanedText.split(/\r?\n/);
+    const rawLines = cleanedText.split("\n");
     if (
         rawLines.length >= 2 &&
         (rawLines[0].startsWith('"EXTF"') ||
@@ -1647,7 +1677,7 @@ export function parseCsvTextToRows(csvText: string): ParsedCsvData {
         cleanedText = rawLines.slice(1).join("\n");
     }
 
-    const firstLine = cleanedText.split(/\r?\n/)[0] || "";
+    const firstLine = cleanedText.split("\n")[0] || "";
     const delimiter = detectDelimiter(firstLine);
     const matrix = parseCsvRowsRaw(cleanedText, delimiter);
 
@@ -1707,21 +1737,82 @@ function readMappedCell(
     return (row[col] ?? "").trim();
 }
 
-export function mapRowsToClients(
+/**
+ * Single source of truth for validating and normalizing a migration client record.
+ * Used by both CSV live preview and executeMigrationImport so they can never disagree.
+ * Only `name` is required; missing optional fields get sane defaults.
+ */
+export function validateAndNormalizeMigrationClient(
+    input: MigrationClientInput | Record<string, unknown>,
+    rowNumber?: number,
+): ClientValidationResult {
+    const raw = (input ?? {}) as Record<string, unknown>;
+    const name = String(raw.name ?? "").trim();
+    if (!name) {
+        const prefix = rowNumber !== undefined ? `Zeile ${rowNumber}: ` : "";
+        return {
+            valid: false,
+            reason: `${prefix}Kundenname / Firma fehlt`,
+        };
+    }
+
+    const clientTypeRaw = String(raw.client_type ?? "").trim().toLowerCase();
+    const clientType: "company" | "person" =
+        clientTypeRaw === "person" || clientTypeRaw === "b2c" ? "person" : "company";
+
+    const addressLine1 = String(raw.address_line1 ?? "").trim() || "—";
+    const addressLine2 = String(raw.address_line2 ?? "").trim() || undefined;
+    const postalCode = String(raw.postal_code ?? "").trim() || "00000";
+    const city = String(raw.city ?? "").trim() || "Unbekannt";
+    const country = normalizeCountry(
+        raw.country !== undefined && raw.country !== null ? String(raw.country) : undefined,
+    );
+    const paymentDays =
+        typeof raw.payment_terms_days === "number" && Number.isFinite(raw.payment_terms_days)
+            ? Math.max(0, Math.round(raw.payment_terms_days))
+            : undefined;
+
+    return {
+        valid: true,
+        client: {
+            name,
+            client_type: clientType,
+            contact_person: String(raw.contact_person ?? "").trim() || undefined,
+            email: String(raw.email ?? "").trim() || undefined,
+            phone: String(raw.phone ?? "").trim() || undefined,
+            address_line1: addressLine1,
+            address_line2: addressLine2,
+            postal_code: postalCode,
+            city,
+            country,
+            vat_id: String(raw.vat_id ?? "").trim() || undefined,
+            tax_number: String(raw.tax_number ?? "").trim() || undefined,
+            leitweg_id: String(raw.leitweg_id ?? "").trim() || undefined,
+            payment_terms_days: paymentDays,
+            notes: String(raw.notes ?? "").trim() || undefined,
+            source_reference: String(raw.source_reference ?? "").trim() || undefined,
+        },
+    };
+}
+
+export function mapRowsToClientsWithIssues(
     rows: Record<string, string>[],
     mapping: Record<string, string>,
-): NormalizedMigrationClient[] {
-    const result: NormalizedMigrationClient[] = [];
+): MappedClientsResult {
+    const clients: NormalizedMigrationClient[] = [];
+    const invalidRows: InvalidClientRow[] = [];
 
-    for (const row of rows) {
+    for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        const rowNumber = i + 2; // 1-based CSV line number (row 1 is header)
+
         const companyOrName = readMappedCell(row, mapping, "name");
         const firstName = readMappedCell(row, mapping, "first_name");
         const lastName = readMappedCell(row, mapping, "last_name");
         const explicitContact = readMappedCell(row, mapping, "contact_person");
 
         const fullPersonName = [firstName, lastName].filter(Boolean).join(" ").trim();
-        const finalName = companyOrName || fullPersonName;
-        if (!finalName) continue;
+        const finalName = companyOrName || fullPersonName || explicitContact;
 
         const isCompany = Boolean(
             companyOrName &&
@@ -1745,27 +1836,43 @@ export function mapRowsToClients(
             ? Math.max(0, Math.round(parseFlexibleNumber(paymentDaysRaw, 14)))
             : undefined;
 
-        result.push({
-            name: finalName,
-            client_type: isCompany ? "company" : "person",
-            contact_person: contactPerson || undefined,
-            email: readMappedCell(row, mapping, "email") || undefined,
-            phone: readMappedCell(row, mapping, "phone") || undefined,
-            address_line1: fullStreet || "—",
-            address_line2: readMappedCell(row, mapping, "address_line2") || undefined,
-            postal_code: readMappedCell(row, mapping, "postal_code") || "00000",
-            city: readMappedCell(row, mapping, "city") || "Unbekannt",
-            country: normalizeCountry(readMappedCell(row, mapping, "country")),
-            vat_id: readMappedCell(row, mapping, "vat_id") || undefined,
-            tax_number: readMappedCell(row, mapping, "tax_number") || undefined,
-            leitweg_id: readMappedCell(row, mapping, "leitweg_id") || undefined,
-            payment_terms_days: paymentDays,
-            notes: readMappedCell(row, mapping, "notes") || undefined,
-            source_reference: readMappedCell(row, mapping, "source_reference") || undefined,
-        });
+        const validated = validateAndNormalizeMigrationClient(
+            {
+                name: finalName,
+                client_type: isCompany ? "company" : "person",
+                contact_person: contactPerson || undefined,
+                email: readMappedCell(row, mapping, "email") || undefined,
+                phone: readMappedCell(row, mapping, "phone") || undefined,
+                address_line1: fullStreet,
+                address_line2: readMappedCell(row, mapping, "address_line2") || undefined,
+                postal_code: readMappedCell(row, mapping, "postal_code"),
+                city: readMappedCell(row, mapping, "city"),
+                country: readMappedCell(row, mapping, "country"),
+                vat_id: readMappedCell(row, mapping, "vat_id") || undefined,
+                tax_number: readMappedCell(row, mapping, "tax_number") || undefined,
+                leitweg_id: readMappedCell(row, mapping, "leitweg_id") || undefined,
+                payment_terms_days: paymentDays,
+                notes: readMappedCell(row, mapping, "notes") || undefined,
+                source_reference: readMappedCell(row, mapping, "source_reference") || undefined,
+            },
+            rowNumber,
+        );
+
+        if (validated.valid) {
+            clients.push(validated.client);
+        } else {
+            invalidRows.push({ rowNumber, reason: validated.reason });
+        }
     }
 
-    return result;
+    return { clients, invalidRows };
+}
+
+export function mapRowsToClients(
+    rows: Record<string, string>[],
+    mapping: Record<string, string>,
+): NormalizedMigrationClient[] {
+    return mapRowsToClientsWithIssues(rows, mapping).clients;
 }
 
 export function mapRowsToProducts(
@@ -2877,11 +2984,11 @@ export function executeMigrationImport(
 
     const result: MigrationImportResult = {
         companyUpdated: false,
-        clients: { inserted: 0, skipped: 0 },
-        products: { inserted: 0, skipped: 0 },
-        invoices: { inserted: 0, skipped: 0 },
-        offers: { inserted: 0, skipped: 0 },
-        expenses: { inserted: 0, skipped: 0 },
+        clients: { inserted: 0, skipped: 0, failed: 0 },
+        products: { inserted: 0, skipped: 0, failed: 0 },
+        invoices: { inserted: 0, skipped: 0, failed: 0 },
+        offers: { inserted: 0, skipped: 0, failed: 0 },
+        expenses: { inserted: 0, skipped: 0, failed: 0 },
         errors: [],
     };
 
@@ -2943,9 +3050,23 @@ export function executeMigrationImport(
         if (emailKey) clientByEmail.set(emailKey, c.id);
     }
 
-    // 3. Import Clients
-    for (const c of Array.isArray(payload.clients) ? payload.clients : []) {
-        if (!c?.name?.trim()) continue;
+    // 3. Import Clients (uses the same validation & normalization helper as live preview)
+    const incomingClients = Array.isArray(payload.clients) ? payload.clients : [];
+    for (let index = 0; index < incomingClients.length; index++) {
+        const rawClient = incomingClients[index];
+        const rowNumber =
+            typeof rawClient?.row_number === "number" && Number.isFinite(rawClient.row_number)
+                ? rawClient.row_number
+                : index + 1;
+
+        const validated = validateAndNormalizeMigrationClient(rawClient, rowNumber);
+        if (!validated.valid) {
+            result.clients.failed++;
+            result.errors.push(validated.reason);
+            continue;
+        }
+
+        const c = validated.client;
         const nameKey = c.name.trim().toLowerCase();
         const emailKey = (c.email || "").trim().toLowerCase();
 
@@ -2957,32 +3078,39 @@ export function executeMigrationImport(
             continue;
         }
 
-        const newId = `client-${randomUUID()}`;
-        const addr = [c.address_line1, c.address_line2]
-            .map((s) => (s || "").trim())
-            .filter((s) => s && s !== "—")
-            .join(", ");
+        try {
+            const newId = `client-${randomUUID()}`;
+            const addr = [c.address_line1, c.address_line2]
+                .map((s) => (s || "").trim())
+                .filter((s) => s && s !== "—")
+                .join(", ");
 
-        const newClient: Client = {
-            id: newId,
-            name: c.name.trim(),
-            contact_person: String(c.contact_person || ""),
-            address_line1: addr,
-            postal_code: c.postal_code && c.postal_code !== "00000" ? String(c.postal_code) : "",
-            city: c.city && c.city !== "Unbekannt" ? String(c.city) : "",
-            country: normalizeCountry(c.country),
-            email: String(c.email || ""),
-            phone: String(c.phone || ""),
-            vat_id: String(c.vat_id || ""),
-            tax_number: String(c.tax_number || ""),
-            leitweg_id: String(c.leitweg_id || ""),
-            created_at: Date.now(),
-        };
+            const newClient: Client = {
+                id: newId,
+                name: c.name,
+                contact_person: String(c.contact_person || ""),
+                address_line1: addr,
+                postal_code: c.postal_code && c.postal_code !== "00000" ? String(c.postal_code) : "",
+                city: c.city && c.city !== "Unbekannt" ? String(c.city) : "",
+                country: toDesktopCountryIso(c.country),
+                email: String(c.email || ""),
+                phone: String(c.phone || ""),
+                vat_id: String(c.vat_id || ""),
+                tax_number: String(c.tax_number || ""),
+                leitweg_id: String(c.leitweg_id || ""),
+                created_at: Date.now(),
+            };
 
-        nextStore.clients.unshift(newClient);
-        clientByName.set(nameKey, newId);
-        if (emailKey) clientByEmail.set(emailKey, newId);
-        result.clients.inserted++;
+            nextStore.clients.unshift(newClient);
+            clientByName.set(nameKey, newId);
+            if (emailKey) clientByEmail.set(emailKey, newId);
+            result.clients.inserted++;
+        } catch (err) {
+            result.clients.failed++;
+            result.errors.push(
+                `Kunde "${c.name}": ${err instanceof Error ? err.message : "Fehler"}`,
+            );
+        }
     }
 
     // 4. Import Products

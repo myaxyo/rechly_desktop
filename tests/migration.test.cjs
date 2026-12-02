@@ -4,9 +4,11 @@ const zlib = require("node:zlib");
 const {
     autoDetectColumnMapping,
     createRechlyBackupBundle,
+    decodeFileBuffer,
     executeMigrationImport,
     extractXmlFromPdf,
     mapRowsToClients,
+    mapRowsToClientsWithIssues,
     mapRowsToExpenses,
     mapRowsToInvoices,
     mapRowsToProducts,
@@ -14,6 +16,7 @@ const {
     parseEInvoiceXmlForMigration,
     parseFlexibleDate,
     parseFlexibleNumber,
+    validateAndNormalizeMigrationClient,
 } = require("../out/migration");
 const { generateXRechnungXML } = require("../out/eRechnung");
 const { getDefaultStore } = require("../out/storeDefaults");
@@ -330,5 +333,145 @@ describe("Migration Importer & Competitor Format Detection", () => {
         assert.equal(secondRun.result.clients.skipped, bundle.clients.length);
         assert.equal(secondRun.result.invoices.inserted, 0);
         assert.equal(secondRun.result.invoices.skipped, bundle.invoices.length);
+    });
+
+    it("imports minimal BOHL client CSV across delimiters, BOM, and Windows/Mac line endings with skipDuplicates on and off", () => {
+        const variants = [
+            {
+                label: "semicolon + LF",
+                bytes: Buffer.from(
+                    "Name;Straße;PLZ;Ort\nBOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen",
+                    "utf8",
+                ),
+            },
+            {
+                label: "semicolon + UTF-8 BOM + CRLF",
+                bytes: Buffer.concat([
+                    Buffer.from([0xef, 0xbb, 0xbf]),
+                    Buffer.from(
+                        "Name;Straße;PLZ;Ort\r\nBOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen\r\n",
+                        "utf8",
+                    ),
+                ]),
+            },
+            {
+                label: "semicolon + classic Mac CR + Name/Firma header",
+                bytes: Buffer.from(
+                    "Name/Firma;Straße;PLZ;Ort\rBOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen\r",
+                    "utf8",
+                ),
+            },
+            {
+                label: "comma + LF",
+                bytes: Buffer.from(
+                    "Name,Straße,PLZ,Ort\nBOHL Bagger & Autokran,Neue Ziegelhütte 10,67699,Schneckenhausen",
+                    "utf8",
+                ),
+            },
+        ];
+
+        for (const { label, bytes } of variants) {
+            const parsed = parseCsvTextToRows(decodeFileBuffer(bytes));
+            assert.equal(parsed.detectedEntityType, "clients", label);
+            const mapping = autoDetectColumnMapping(parsed.headers, "clients");
+            const { clients, invalidRows } = mapRowsToClientsWithIssues(parsed.rows, mapping);
+            assert.equal(invalidRows.length, 0, label);
+            assert.equal(clients.length, 1, label);
+
+            const cleanStore = getDefaultStore();
+            cleanStore.clients = [];
+            cleanStore.products = [];
+            cleanStore.invoices = [];
+            cleanStore.offers = [];
+            cleanStore.expenses = [];
+
+            // Import with skipDuplicates: true -> inserted = 1
+            const first = executeMigrationImport(cleanStore, {
+                skipDuplicates: true,
+                clients,
+            });
+            assert.equal(first.result.clients.inserted, 1, label);
+            assert.equal(first.result.clients.skipped, 0, label);
+            assert.equal(first.result.clients.failed, 0, label);
+            assert.deepEqual(first.result.errors, [], label);
+
+            const validated = validateStore(first.updatedStore);
+            assert.equal(validated.clients.length, 1, label);
+            assert.equal(validated.clients[0].name, "BOHL Bagger & Autokran", label);
+            assert.equal(validated.clients[0].address_line1, "Neue Ziegelhütte 10", label);
+            assert.equal(validated.clients[0].postal_code, "67699", label);
+            assert.equal(validated.clients[0].city, "Schneckenhausen", label);
+            assert.equal(validated.clients[0].country, "DE", label);
+
+            // Second import with skipDuplicates: true -> skipped = 1
+            const second = executeMigrationImport(validated, {
+                skipDuplicates: true,
+                clients,
+            });
+            assert.equal(second.result.clients.inserted, 0, label);
+            assert.equal(second.result.clients.skipped, 1, label);
+            assert.equal(second.result.clients.failed, 0, label);
+
+            // Third import with skipDuplicates: false -> inserted = 1, skipped = 0
+            const third = executeMigrationImport(validated, {
+                skipDuplicates: false,
+                clients,
+            });
+            assert.equal(third.result.clients.inserted, 1, label);
+            assert.equal(third.result.clients.skipped, 0, label);
+            assert.equal(third.result.clients.failed, 0, label);
+            assert.equal(validateStore(third.updatedStore).clients.length, 2, label);
+        }
+    });
+
+    it("imports 2 valid rows and reports 1 failed with a clear reason when a 3-row CSV has 1 nameless row", () => {
+        const csv = [
+            "Name;Straße;PLZ;Ort",
+            "BOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen",
+            ";Hauptstraße 5;67655;Kaiserslautern",
+            "Nur Name GmbH;;;",
+        ].join("\r\n");
+
+        const parsed = parseCsvTextToRows(csv);
+        const mapping = autoDetectColumnMapping(parsed.headers, "clients");
+        const { clients, invalidRows } = mapRowsToClientsWithIssues(parsed.rows, mapping);
+
+        assert.equal(clients.length, 2);
+        assert.equal(invalidRows.length, 1);
+        assert.equal(invalidRows[0].rowNumber, 3);
+        assert.match(invalidRows[0].reason, /Kundenname \/ Firma fehlt/);
+
+        const cleanStore = getDefaultStore();
+        cleanStore.clients = [];
+        cleanStore.products = [];
+        cleanStore.invoices = [];
+        cleanStore.offers = [];
+        cleanStore.expenses = [];
+
+        const { result, updatedStore } = executeMigrationImport(cleanStore, {
+            skipDuplicates: false,
+            clients: [
+                ...clients,
+                ...invalidRows.map((r) => ({ name: "", row_number: r.rowNumber })),
+            ],
+        });
+
+        assert.equal(result.clients.inserted, 2);
+        assert.equal(result.clients.skipped, 0);
+        assert.equal(result.clients.failed, 1);
+        assert.equal(result.errors.length, 1);
+        assert.match(result.errors[0], /Zeile 3.*Kundenname \/ Firma fehlt/);
+
+        const validated = validateStore(updatedStore);
+        assert.equal(validated.clients.length, 2);
+        const minimal = validated.clients.find((c) => c.name === "Nur Name GmbH");
+        assert.ok(minimal);
+        assert.equal(minimal.country, "DE");
+        assert.equal(minimal.email, "");
+
+        // Shared validator sanity check
+        const invalidCheck = validateAndNormalizeMigrationClient({ name: "   " }, 4);
+        assert.equal(invalidCheck.valid, false);
+        assert.match(invalidCheck.reason, /Zeile 4/);
     });
 });
