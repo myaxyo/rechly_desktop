@@ -2455,6 +2455,7 @@
       openMappings: {},
       preview: {
         clients: [],
+        invalidClientRows: [],
         products: [],
         invoices: [],
         expenses: [],
@@ -2632,6 +2633,7 @@
       migState.importResult = null;
       migState.preview = {
         clients: [],
+        invalidClientRows: [],
         products: [],
         invoices: [],
         expenses: [],
@@ -2644,17 +2646,22 @@
 
     async function executeMigrationNow() {
       const p = migState.preview;
-      if (p.totalItems === 0 && !p.hasCompany) {
+      const invalidClients = Array.isArray(p.invalidClientRows) ? p.invalidClientRows : [];
+      if (p.totalItems === 0 && invalidClients.length === 0 && !p.hasCompany) {
         showToast('Keine Datensätze zum Importieren vorhanden.', 'error');
         return;
       }
       migState.importing = true;
       renderMigrationView(document.getElementById('content-container'));
       try {
+        const clientsPayload = [
+          ...p.clients,
+          ...invalidClients.map(r => ({ name: '', row_number: r.rowNumber })),
+        ];
         const result = await window.rechly.executeMigrationImport({
           skipDuplicates: migState.skipDuplicates,
           company: migState.backupBundle?.company || null,
-          clients: p.clients,
+          clients: clientsPayload,
           products: p.products,
           invoices: p.invoices,
           expenses: p.expenses,
@@ -2670,7 +2677,37 @@
           result.invoices.inserted +
           result.expenses.inserted +
           result.offers.inserted;
-        showToast(`Umzug abgeschlossen! ${totalInserted} Datensätze wurden importiert.`);
+        const totalSkipped =
+          result.clients.skipped +
+          result.products.skipped +
+          result.invoices.skipped +
+          result.expenses.skipped +
+          result.offers.skipped;
+        const totalFailed =
+          (result.clients.failed || 0) +
+          (result.products.failed || 0) +
+          (result.invoices.failed || 0) +
+          (result.expenses.failed || 0) +
+          (result.offers.failed || 0);
+        const firstErrors = Array.isArray(result.errors) ? result.errors.slice(0, 3).join('; ') : '';
+
+        if (totalFailed > 0 && totalInserted === 0 && !result.companyUpdated) {
+          showToast(
+            `Import fehlgeschlagen: 0 importiert, ${totalFailed} fehlgeschlagen${firstErrors ? ` (${firstErrors})` : ''}.`,
+            'error',
+          );
+        } else if (totalFailed > 0) {
+          showToast(
+            `Import teilweise abgeschlossen: ${totalInserted} importiert, ${totalSkipped} übersprungen, ${totalFailed} fehlgeschlagen${firstErrors ? ` (${firstErrors})` : ''}.`,
+            'error',
+          );
+        } else if (totalInserted === 0 && !result.companyUpdated && totalSkipped > 0) {
+          showToast(`Keine neuen Datensätze importiert (${totalSkipped} Duplikate übersprungen).`);
+        } else {
+          showToast(
+            `Umzug abgeschlossen! ${totalInserted} Datensätze wurden importiert${totalSkipped > 0 ? ` (${totalSkipped} Duplikate übersprungen)` : ''}.`,
+          );
+        }
       } catch (err) {
         showToast('Import fehlgeschlagen: ' + err.message, 'error');
       } finally {
@@ -2692,11 +2729,21 @@
       const p = migState.preview;
 
       let previewTableHtml = '';
+      const invalidClientRows = Array.isArray(p.invalidClientRows) ? p.invalidClientRows : [];
       if (migState.activePreviewTab === 'clients') {
+        const invalidBanner = invalidClientRows.length > 0 ? `
+          <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:10px 14px; font-size:12px; color:#92400e; margin-bottom:10px;">
+            <b>⚠️ ${invalidClientRows.length} fehlerhafte Kundenzeile(n) erkannt:</b>
+            <ul style="margin:6px 0 0 18px; padding:0;">
+              ${invalidClientRows.slice(0, 5).map(r => `<li>${esc(r.reason)}</li>`).join('')}
+              ${invalidClientRows.length > 5 ? `<li>… und ${invalidClientRows.length - 5} weitere</li>` : ''}
+            </ul>
+          </div>
+        ` : '';
         if (p.clients.length === 0) {
-          previewTableHtml = '<div style="padding:24px; text-align:center; color:#64748b;">Noch keine Kunden geladen</div>';
+          previewTableHtml = invalidBanner + '<div style="padding:24px; text-align:center; color:#64748b;">Noch keine Kunden geladen</div>';
         } else {
-          previewTableHtml = `
+          previewTableHtml = invalidBanner + `
             <table>
               <thead><tr><th>Name / Firma</th><th>Ansprechpartner</th><th>Adresse</th><th>E-Mail</th><th>USt-IdNr. / Leitweg-ID</th></tr></thead>
               <tbody>
@@ -2953,7 +3000,7 @@
           ` : ''}
 
           <!-- Live Data Preview -->
-          ${(p.totalItems > 0 || p.hasCompany) ? `
+          ${(p.totalItems > 0 || invalidClientRows.length > 0 || p.hasCompany) ? `
             <div style="margin-top:20px; padding-top:16px; border-top:1px solid #e2e8f0;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
                 <div>
@@ -2992,39 +3039,59 @@
         </div>
 
         <!-- Step 3: Import Result Breakdown -->
-        ${migState.importResult ? `
-          <div class="card" style="border: 2px solid #86efac; background: #f0fdf4;">
-            <div style="font-weight:800; font-size:16px; color:#14532d; margin-bottom:4px;">✅ Daten-Umzug erfolgreich abgeschlossen!</div>
-            <p style="font-size:13px; color:#166534; margin-bottom:14px;">Deine Daten wurden in deinen lokalen Rechly-Arbeitsbereich übernommen:</p>
+        ${migState.importResult ? (() => {
+          const r = migState.importResult;
+          const totalInserted =
+            r.clients.inserted + r.products.inserted + r.invoices.inserted + r.expenses.inserted + r.offers.inserted;
+          const totalSkipped =
+            r.clients.skipped + r.products.skipped + r.invoices.skipped + r.expenses.skipped + r.offers.skipped;
+          const totalFailed =
+            (r.clients.failed || 0) + (r.products.failed || 0) + (r.invoices.failed || 0) + (r.expenses.failed || 0) + (r.offers.failed || 0);
+          const allFailed = totalFailed > 0 && totalInserted === 0 && !r.companyUpdated;
+          const hasFailures = totalFailed > 0;
+          const cardBorder = allFailed ? '#fca5a5' : hasFailures ? '#fcd34d' : '#86efac';
+          const cardBg = allFailed ? '#fef2f2' : hasFailures ? '#fffbeb' : '#f0fdf4';
+          const headingColor = allFailed ? '#991b1b' : hasFailures ? '#92400e' : '#14532d';
+          const subColor = allFailed ? '#b91c1c' : hasFailures ? '#b45309' : '#166534';
+          const headingText = allFailed
+            ? '❌ Import fehlgeschlagen – keine Datensätze importiert'
+            : hasFailures
+              ? '⚠️ Import mit Fehlern abgeschlossen'
+              : '✅ Daten-Umzug erfolgreich abgeschlossen!';
+          const errors = Array.isArray(r.errors) ? r.errors : [];
+          const tile = (label, counters) => `
+              <div style="background:#ffffff; border:1px solid ${cardBorder}; border-radius:8px; padding:12px;">
+                <div style="font-size:11px; color:#64748b;">${label}</div>
+                <div style="font-size:18px; font-weight:800; color:#15803d;">+${counters.inserted}</div>
+                <div style="font-size:11px; color:#94a3b8;">${counters.skipped} Duplikate übersprungen</div>
+                ${(counters.failed || 0) > 0 ? `<div style="font-size:11px; color:#dc2626; font-weight:600;">${counters.failed} fehlgeschlagen</div>` : ''}
+              </div>`;
+          return `
+          <div class="card" style="border: 2px solid ${cardBorder}; background: ${cardBg};">
+            <div style="font-weight:800; font-size:16px; color:${headingColor}; margin-bottom:4px;">${headingText}</div>
+            <p style="font-size:13px; color:${subColor}; margin-bottom:14px;">${totalInserted} importiert, ${totalSkipped} übersprungen (Duplikate), ${totalFailed} fehlgeschlagen.</p>
             <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; margin-bottom:14px;">
-              <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:8px; padding:12px;">
-                <div style="font-size:11px; color:#64748b;">Kunden</div>
-                <div style="font-size:18px; font-weight:800; color:#15803d;">+${migState.importResult.clients.inserted}</div>
-                <div style="font-size:11px; color:#94a3b8;">${migState.importResult.clients.skipped} Duplikate übersprungen</div>
-              </div>
-              <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:8px; padding:12px;">
-                <div style="font-size:11px; color:#64748b;">Produkte</div>
-                <div style="font-size:18px; font-weight:800; color:#15803d;">+${migState.importResult.products.inserted}</div>
-                <div style="font-size:11px; color:#94a3b8;">${migState.importResult.products.skipped} Duplikate übersprungen</div>
-              </div>
-              <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:8px; padding:12px;">
-                <div style="font-size:11px; color:#64748b;">Rechnungen</div>
-                <div style="font-size:18px; font-weight:800; color:#15803d;">+${migState.importResult.invoices.inserted}</div>
-                <div style="font-size:11px; color:#94a3b8;">${migState.importResult.invoices.skipped} Duplikate übersprungen</div>
-              </div>
-              <div style="background:#ffffff; border:1px solid #bbf7d0; border-radius:8px; padding:12px;">
-                <div style="font-size:11px; color:#64748b;">Ausgaben</div>
-                <div style="font-size:18px; font-weight:800; color:#15803d;">+${migState.importResult.expenses.inserted}</div>
-                <div style="font-size:11px; color:#94a3b8;">${migState.importResult.expenses.skipped} Duplikate übersprungen</div>
-              </div>
+              ${tile('Kunden', r.clients)}
+              ${tile('Produkte', r.products)}
+              ${tile('Rechnungen', r.invoices)}
+              ${tile('Ausgaben', r.expenses)}
             </div>
+            ${errors.length > 0 ? `
+              <div style="background:#ffffff; border:1px solid #fecaca; border-radius:8px; padding:10px 12px; margin-bottom:14px; font-size:12px; color:#991b1b;">
+                <div style="font-weight:700; margin-bottom:4px;">Fehlerdetails:</div>
+                <ul style="margin:0 0 0 18px; padding:0;">
+                  ${errors.slice(0, 5).map(err => `<li>${esc(err)}</li>`).join('')}
+                  ${errors.length > 5 ? `<li>… und ${errors.length - 5} weitere Fehler</li>` : ''}
+                </ul>
+              </div>
+            ` : ''}
             <div style="display:flex; gap:8px;">
               <button class="btn btn-primary btn-sm" onclick="showView('clients')">Zu den Kunden</button>
               <button class="btn btn-secondary btn-sm" onclick="showView('invoices')">Zu den Rechnungen</button>
               <button class="btn btn-secondary btn-sm" onclick="showView('expenses')">Zu den Ausgaben</button>
             </div>
-          </div>
-        ` : ''}
+          </div>`;
+        })() : ''}
       `;
     }
 

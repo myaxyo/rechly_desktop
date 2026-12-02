@@ -39,13 +39,14 @@ import {
     executeMigrationImport,
     extractXmlFromPdf,
     generateSampleCsvTemplate,
-    mapRowsToClients,
+    mapRowsToClientsWithIssues,
     mapRowsToExpenses,
     mapRowsToInvoices,
     mapRowsToProducts,
     normalizeExpenseCategory,
     parseCsvTextToRows,
     parseEInvoiceXmlForMigration,
+    type InvalidClientRow,
     type MigrationEntityType,
     type MigrationImportPayload,
     type MigrationImportResult,
@@ -853,13 +854,16 @@ ipcMain.handle(
         },
     ) => {
         const clients: NormalizedMigrationClient[] = [];
+        const invalidClientRows: InvalidClientRow[] = [];
         const products: NormalizedMigrationProduct[] = [];
         const invoices: NormalizedMigrationInvoice[] = [];
         const expenses: NormalizedMigrationExpense[] = [];
 
         for (const csv of payload.csvFiles || []) {
             if (csv.entityType === "clients") {
-                clients.push(...mapRowsToClients(csv.rows, csv.mapping));
+                const mapped = mapRowsToClientsWithIssues(csv.rows, csv.mapping);
+                clients.push(...mapped.clients);
+                invalidClientRows.push(...mapped.invalidRows);
             } else if (csv.entityType === "products") {
                 products.push(...mapRowsToProducts(csv.rows, csv.mapping));
             } else if (csv.entityType === "invoices") {
@@ -924,6 +928,7 @@ ipcMain.handle(
 
         return {
             clients,
+            invalidClientRows,
             products,
             invoices,
             expenses,
