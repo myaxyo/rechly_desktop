@@ -952,9 +952,112 @@
       opacity: 1;
     }
 
+    /* ─── DIN 5008 Form B Classic Layout (Screen & Print) ─── */
+    .print-sheet:has(.din5008-document) {
+      width: auto;
+      max-width: 100%;
+      padding: 20px;
+    }
+    .din5008-document {
+      position: relative;
+      width: 210mm;
+      min-height: 297mm;
+      padding: 13mm 20mm 10mm 25mm;
+      box-sizing: border-box;
+      background: #ffffff;
+      color: #1e293b;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      font-size: 10pt;
+      line-height: 1.45;
+      margin: 0 auto;
+    }
+    .din5008-page-frame {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .din5008-page-frame > tbody > tr > td,
+    .din5008-page-frame > tfoot > tr > td {
+      padding: 0;
+      border: none;
+      vertical-align: top;
+    }
+    .din5008-letterhead {
+      height: 32mm;
+      box-sizing: border-box;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      padding-bottom: 2mm;
+    }
+    .din5008-header-row {
+      display: flex;
+      align-items: flex-start;
+      margin-bottom: 8mm;
+    }
+    .din5008-address-zone {
+      width: 85mm;
+      min-height: 45mm;
+      box-sizing: border-box;
+      flex: 0 0 85mm;
+    }
+    .din5008-return-address {
+      min-height: 5mm;
+      font-size: 7.5pt;
+      line-height: 1.25;
+      color: #64748b;
+      border-bottom: 1px solid #cbd5e1;
+      padding-bottom: 1.5mm;
+      margin-bottom: 3mm;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+    .din5008-return-address.compact {
+      font-size: 6.5pt;
+      line-height: 1.2;
+    }
+    .din5008-info-block {
+      margin-left: 15mm;
+      width: 65mm;
+      flex: 0 0 65mm;
+      box-sizing: border-box;
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 5px;
+      padding: 3.5mm 4mm;
+    }
+    .din5008-footer-spacer {
+      height: 24mm;
+    }
+    .din5008-footer {
+      position: absolute;
+      left: 25mm;
+      right: 20mm;
+      bottom: 10mm;
+      background: #ffffff;
+      border-top: 1px solid #cbd5e1;
+      padding-top: 3mm;
+      font-size: 7.5pt;
+      line-height: 1.35;
+      color: #64748b;
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 6mm;
+    }
+    .din5008-totals-block,
+    .din5008-payment-box {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+
     @page {
       size: A4 portrait;
       margin: 15mm 15mm 20mm 15mm;
+    }
+
+    @page din5008 {
+      size: A4 portrait;
+      margin: 15mm 20mm 10mm 25mm;
     }
 
     @media print {
@@ -997,11 +1100,32 @@
         width: 100% !important;
         max-width: 100% !important;
         margin: 0 !important;
-        padding: 0 2px !important;
+        padding: 0 !important;
         box-shadow: none !important;
         border: none !important;
         background: transparent !important;
         color: #000000 !important;
+      }
+
+      .din5008-document {
+        page: din5008;
+        width: 100% !important;
+        min-height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
+      }
+
+      .din5008-footer {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        background: #ffffff !important;
+        page-break-inside: avoid;
+      }
+
+      .din5008-footer-spacer {
+        height: 24mm !important;
       }
 
       table {
@@ -1009,6 +1133,7 @@
         width: 100% !important;
       }
       tr {
+        break-inside: avoid;
         page-break-inside: avoid;
         page-break-after: auto;
       }
@@ -1019,6 +1144,7 @@
         display: table-footer-group;
       }
       .print-footer-section {
+        break-inside: avoid;
         page-break-inside: avoid;
       }
     }

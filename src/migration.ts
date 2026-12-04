@@ -2820,6 +2820,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               invoice_template: storeData.company.invoice_template || "classic",
               show_payment_qr: Boolean(storeData.company.show_payment_qr),
               ...(storeData.company.logo_base64 ? { logo_base64: storeData.company.logo_base64 } : {}),
+              ...(storeData.company.logo_size ? { logo_size: storeData.company.logo_size } : {}),
               ...(storeData.company.invoice_number_pattern ? { invoice_number_pattern: storeData.company.invoice_number_pattern } : {}),
               ...(typeof storeData.company.next_invoice_number === "number" ? { next_invoice_number: storeData.company.next_invoice_number } : {}),
               ...(typeof storeData.company.intro_text_invoice === "string" ? { intro_text_invoice: storeData.company.intro_text_invoice } : {}),
@@ -3060,6 +3061,11 @@ export function executeMigrationImport(
                 updatedComp.logo_base64 = comp.logo_base64;
             } else if (nextStore.company?.logo_base64 && comp.logo_base64 !== null) {
                 updatedComp.logo_base64 = nextStore.company.logo_base64;
+            }
+            if (comp.logo_size === "small" || comp.logo_size === "medium" || comp.logo_size === "large") {
+                updatedComp.logo_size = comp.logo_size;
+            } else if (nextStore.company?.logo_size) {
+                updatedComp.logo_size = nextStore.company.logo_size;
             }
             nextStore.company = updatedComp;
             result.companyUpdated = true;

@@ -1646,126 +1646,186 @@
       ].filter(Boolean);
     }
 
+    function getTemplateLogoStyle(template, logoSize) {
+      const size = logoSize === 'small' || logoSize === 'large' ? logoSize : 'medium';
+      if (template === 'classic') {
+        const map = {
+          small: 'max-height: 15mm; max-width: 45mm;',
+          medium: 'max-height: 22mm; max-width: 60mm;',
+          large: 'max-height: 28mm; max-width: 78mm;',
+        };
+        return `${map[size]} object-fit: contain; display: block;`;
+      }
+      if (template === 'minimal') {
+        const map = {
+          small: 'max-height: 44px; max-width: 130px;',
+          medium: 'max-height: 64px; max-width: 190px;',
+          large: 'max-height: 84px; max-width: 240px;',
+        };
+        return `${map[size]} object-fit: contain; display: block;`;
+      }
+      const map = {
+        small: 'max-height: 46px; max-width: 135px;',
+        medium: 'max-height: 68px; max-width: 190px;',
+        large: 'max-height: 88px; max-width: 240px;',
+      };
+      return `${map[size]} object-fit: contain; display: block;`;
+    }
+
+    function formatForeignCountry(country) {
+      const raw = String(country ?? '').trim();
+      if (!raw) return '';
+      const lower = raw.toLowerCase();
+      if (lower === 'de' || lower === 'deutschland' || lower === 'germany') return '';
+      const labels = { at: 'Österreich', ch: 'Schweiz', fr: 'Frankreich', nl: 'Niederlande', be: 'Belgien', lu: 'Luxemburg', it: 'Italien', es: 'Spanien', pl: 'Polen', dk: 'Dänemark', cz: 'Tschechien', gb: 'Vereinigtes Königreich', uk: 'Vereinigtes Königreich', us: 'USA' };
+      return labels[lower] || raw;
+    }
+
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
-      const returnAddressRaw = `${comp.name || 'Meine Firma'} • ${comp.address_line1 || ''} • ${comp.postal_code || ''} ${comp.city || ''}`;
+      const returnAddressParts = [
+        comp.name || 'Meine Firma',
+        comp.address_line1 || '',
+        `${comp.postal_code || ''} ${comp.city || ''}`.trim(),
+      ].filter(Boolean);
+      const returnAddressRaw = returnAddressParts.join(' • ');
       const returnAddress = esc(returnAddressRaw);
+      const returnAddressCompact = returnAddressRaw.length > 62 ? ' compact' : '';
+      const foreignCountry = formatForeignCountry(client.country);
       const introText = resolveDocumentIntroText(activePreviewKind, inv.intro_text, comp);
       const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.');
       const invNum = esc(inv.invoice_number || '');
+      const logoStyle = getTemplateLogoStyle('classic', comp.logo_size);
       return `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; font-size: 10pt; line-height: 1.45;">
-          
-          <!-- DIN 5008 Header: Left Address Window & Right Meta Block -->
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 35px;">
-            
-            <!-- Left: Absenderzeile + Anschriftfeld DIN 5008 (45mm) -->
-            <div style="width: 58%; min-height: 48mm; padding-top: 8px;">
-              <div style="font-size: 8pt; color: #64748b; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 10px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${returnAddress}">
-                ${returnAddress}
-              </div>
-              <div style="font-size: 11pt; color: #0f172a; line-height: 1.4;">
-                <b>${esc(client.name || 'Kunde')}</b><br>
-                ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
-                ${esc(client.address_line1 || '')}<br>
-                ${esc(client.postal_code || '')} ${esc(client.city || '')}
-                ${client.leitweg_id ? `<br><span style="font-size:8.5pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
-              </div>
-            </div>
+        <div class="din5008-document">
+          <table class="din5008-page-frame">
+            <tbody>
+              <tr>
+                <td>
+                  <!-- DIN 5008 Form B Top Letterhead Band (30mm; +15mm page top = 45mm address window top) -->
+                  <div class="din5008-letterhead">
+                    <div>
+                      <div style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.2;">${esc(comp.name || 'Meine Firma')}</div>
+                      <div style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Unternehmen')}</div>
+                    </div>
+                    ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${logoStyle}"></div>` : ''}
+                  </div>
 
-            <!-- Right: DIN Meta Information Block -->
-            <div style="width: 38%; text-align: left; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px 16px;">
-              ${comp.logo_base64 ? `<div style="margin-bottom: 12px; display: flex; align-items: center;"><img src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="max-height: 52px; max-width: 100%; object-fit: contain; display: block;"></div>` : ''}
-              <div style="font-size: 15pt; font-weight: 800; color: #0f172a; margin-bottom: 2px;">${esc(comp.name || 'Meine Firma')}</div>
-              <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 12px;">${esc(comp.legal_form || 'Unternehmen')}</div>
-              
-              <table style="width: 100%; font-size: 9pt; border-collapse: collapse;">
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">${printLabels.number}:</td>
-                  <td style="font-weight: 700; text-align: right; padding: 2px 0;">${invNum}</td>
-                </tr>
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">${printLabels.date}:</td>
-                  <td style="text-align: right; padding: 2px 0;">${esc(dateLabel(inv.issue_date))}</td>
-                </tr>
-                ${printLabels.showDelivery ? `<tr>
-                  <td style="color: #64748b; padding: 2px 0;">Liefer-/Leistung:</td>
-                  <td style="text-align: right; padding: 2px 0;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</td>
-                </tr>` : ''}
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">${printLabels.due}:</td>
-                  <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${esc(dateLabel(inv.due_date))}</td>
-                </tr>
-                ${client.vat_id ? `
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">USt-IdNr. Kunde:</td>
-                  <td style="text-align: right; padding: 2px 0; font-size: 8pt;">${esc(client.vat_id)}</td>
-                </tr>` : ''}
-                ${documentReferenceEntries(inv).map(ref => `
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">${ref.label}:</td>
-                  <td style="text-align: right; padding: 2px 0; font-size: 8.5pt;">${esc(ref.value)}</td>
-                </tr>`).join('')}
-              </table>
-            </div>
-          </div>
+                  <!-- DIN 5008 Form B Header: Left Address Window (85x45mm @ 25mm left, 45mm top) & Right Info Block (@ 125mm left) -->
+                  <div class="din5008-header-row">
+                    <div class="din5008-address-zone">
+                      <div class="din5008-return-address${returnAddressCompact}" title="${returnAddress}">
+                        ${returnAddress}
+                      </div>
+                      <div style="font-size: 10.5pt; color: #0f172a; line-height: 1.4;">
+                        <b>${esc(client.name || 'Kunde')}</b><br>
+                        ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
+                        ${esc(client.address_line1 || '')}<br>
+                        ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                        ${foreignCountry ? `<br>${esc(foreignCountry)}` : ''}
+                        ${client.leitweg_id ? `<br><span style="font-size:8.5pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
+                      </div>
+                    </div>
 
-          <!-- Document Title -->
-          <div style="margin-bottom: 20px;">
-            <h1 style="font-size: 16pt; font-weight: 800; color: #0f172a; margin: ${introText ? '0 0 6px 0' : '0'};">
-              ${printLabels.title} ${invNum}
-            </h1>
-            ${introText ? `<p class="classic-intro-text" style="font-size: 9.5pt; color: #475569; margin: 0;">${formatIntroHtml(introText)}</p>` : ''}
-          </div>
+                    <div class="din5008-info-block">
+                      <table style="width: 100%; font-size: 8.5pt; border-collapse: collapse;">
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.number}:</td>
+                          <td style="font-weight: 700; text-align: right; padding: 2px 0; overflow-wrap: anywhere;">${invNum}</td>
+                        </tr>
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.date}:</td>
+                          <td style="text-align: right; padding: 2px 0;">${esc(dateLabel(inv.issue_date))}</td>
+                        </tr>
+                        ${printLabels.showDelivery ? `<tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">Liefer-/Leistung:</td>
+                          <td style="text-align: right; padding: 2px 0;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</td>
+                        </tr>` : ''}
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.due}:</td>
+                          <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${esc(dateLabel(inv.due_date))}</td>
+                        </tr>
+                        ${client.vat_id ? `
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">USt-IdNr. Kunde:</td>
+                          <td style="text-align: right; padding: 2px 0; font-size: 8pt; overflow-wrap: anywhere;">${esc(client.vat_id)}</td>
+                        </tr>` : ''}
+                        ${documentReferenceEntries(inv).map(ref => `
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${ref.label}:</td>
+                          <td style="text-align: right; padding: 2px 0; font-size: 8pt; overflow-wrap: anywhere;">${esc(ref.value)}</td>
+                        </tr>`).join('')}
+                      </table>
+                    </div>
+                  </div>
 
-          <!-- DIN Positions Table -->
-          <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
-            <thead>
-              <tr style="border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a; background: #f8fafc; font-size: 9pt;">
-                <th style="padding: 8px 6px; text-align: center; width: 35px;">Pos.</th>
-                <th style="padding: 8px 6px; text-align: left;">Bezeichnung / Beschreibung</th>
-                <th style="padding: 8px 6px; text-align: right; width: 85px;">Menge</th>
-                <th style="padding: 8px 6px; text-align: right; width: 105px;">Einzelpreis</th>
-                <th style="padding: 8px 6px; text-align: right; width: 105px;">Gesamt Netto</th>
+                  <!-- Document Title -->
+                  <div style="margin-bottom: 18px;">
+                    <h1 style="font-size: 15pt; font-weight: 800; color: #0f172a; margin: ${introText ? '0 0 6px 0' : '0'};">
+                      ${printLabels.title} ${invNum}
+                    </h1>
+                    ${introText ? `<p class="classic-intro-text" style="font-size: 9.5pt; color: #475569; margin: 0;">${formatIntroHtml(introText)}</p>` : ''}
+                  </div>
+
+                  <!-- DIN Positions Table -->
+                  <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+                    <thead>
+                      <tr style="border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a; background: #f8fafc; font-size: 9pt;">
+                        <th style="padding: 7px 6px; text-align: center; width: 32px;">Pos.</th>
+                        <th style="padding: 7px 6px; text-align: left;">Bezeichnung / Beschreibung</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 80px;">Menge</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 95px;">Einzelpreis</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 100px;">Gesamt Netto</th>
+                      </tr>
+                    </thead>
+                    <tbody style="font-size: 9.5pt;">
+                      ${itemsRows}
+                    </tbody>
+                  </table>
+
+                  <!-- Totals Block -->
+                  <div class="din5008-totals-block" style="display: flex; justify-content: flex-end; margin-bottom: 22px;">
+                    <div style="width: 280px; border-top: 1px solid #cbd5e1; padding-top: 8px;">
+                      <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 4px;">
+                        <span>Gesamtbetrag (Netto):</span>
+                        <span style="font-weight: 600;">${formatPdfAmount(inv.subtotal || 0)}</span>
+                      </div>
+                      ${comp.is_small_business ? `
+                      <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
+                        Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.
+                      </div>` : `
+                      <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
+                        <span>Umsatzsteuer:</span>
+                        <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
+                      </div>`}
+                      <div style="display: flex; justify-content: space-between; font-size: 12.5pt; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 5px 0; margin-top: 6px;">
+                        <span>${printLabels.total}</span>
+                        <span>${formatPdfAmount(inv.total_gross || 0)}</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Payment Terms -->
+                  <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 10px 12px; font-size: 9pt; color: #334155;">
+                    ${printLabels.showDelivery ? `
+                    <b>Zahlungshinweis:</b> ${paymentTermsText}<br>
+                    Bitte überweisen Sie den Gesamtbetrag unter Angabe der Rechnungsnummer <b>${invNum}</b> auf das unten genannte Konto.` : `
+                    <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${esc(dateLabel(inv.due_date))}</b>.<br>
+                    <b>Zahlungsbedingungen:</b> ${paymentTermsText}`}
+                  </div>
+
+                  <div class="print-qr-anchor"></div>
+                </td>
               </tr>
-            </thead>
-            <tbody style="font-size: 9.5pt;">
-              ${itemsRows}
             </tbody>
+            <tfoot>
+              <tr>
+                <td><div class="din5008-footer-spacer"></div></td>
+              </tr>
+            </tfoot>
           </table>
 
-          <!-- Totals Block -->
-          <div style="display: flex; justify-content: flex-end; margin-bottom: 30px;">
-            <div style="width: 290px; border-top: 1px solid #cbd5e1; padding-top: 10px;">
-              <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 4px;">
-                <span>Gesamtbetrag (Netto):</span>
-                <span style="font-weight: 600;">${formatPdfAmount(inv.subtotal || 0)}</span>
-              </div>
-              ${comp.is_small_business ? `
-              <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
-                Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.
-              </div>` : `
-              <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
-                <span>Umsatzsteuer:</span>
-                <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
-              </div>`}
-              <div style="display: flex; justify-content: space-between; font-size: 13pt; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 6px 0; margin-top: 6px;">
-                <span>${printLabels.total}</span>
-                <span>${formatPdfAmount(inv.total_gross || 0)}</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Payment Terms -->
-          <div style="margin-bottom: 35px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 12px 14px; font-size: 9pt; color: #334155;">
-            ${printLabels.showDelivery ? `
-            <b>Zahlungshinweis:</b> ${paymentTermsText}<br>
-            Bitte überweisen Sie den Gesamtbetrag unter Angabe der Rechnungsnummer <b>${invNum}</b> auf das unten genannte Konto.` : `
-            <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${esc(dateLabel(inv.due_date))}</b>.<br>
-            <b>Zahlungsbedingungen:</b> ${paymentTermsText}`}
-          </div>
-
-          <!-- DIN 3-Column GoBD Footer -->
-          <div class="print-footer-section" style="border-top: 1px solid #cbd5e1; padding-top: 14px; font-size: 8pt; color: #64748b; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px;">
+          <!-- DIN 3-Column GoBD Footer (pinned to page bottom on every printed page) -->
+          <div class="print-footer-section din5008-footer">
             <div>
               <b style="color: #334155;">${esc(comp.name || 'Meine Firma')}</b><br>
               ${esc(comp.address_line1 || '')}<br>
@@ -1785,7 +1845,6 @@
               BIC: ${esc(comp.bank_bic || '-')}
             </div>
           </div>
-
         </div>
       `;
     }
@@ -1799,7 +1858,7 @@
           <!-- Top Modern Header Banner -->
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
             <div style="display: flex; align-items: center; gap: 16px;">
-              ${comp.logo_base64 ? `<img src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="max-height: 55px; max-width: 150px; object-fit: contain; display: block;">` : ''}
+              ${comp.logo_base64 ? `<img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('modern', comp.logo_size)}">` : ''}
               <div>
                 <div style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">${esc(comp.name || 'Meine Firma')}</div>
                 <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Business')} • ${esc(comp.city || '')}</div>
@@ -1922,7 +1981,7 @@
           <!-- Minimal Header -->
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 45px;">
             <div>
-              ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="max-height: 48px; max-width: 160px; object-fit: contain; display: block;"></div>` : ''}
+              ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('minimal', comp.logo_size)}"></div>` : ''}
               <div style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${esc(comp.name || 'Meine Firma')}</div>
               <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${esc(comp.legal_form || '')}</div>
             </div>
@@ -2091,7 +2150,11 @@
           const qr = await window.rechly.getInvoicePaymentQr(id);
           if (qr) {
             const payment = `<section class="invoice-payment-qr" style="display:flex;align-items:center;gap:18px;break-inside:avoid;margin:20px 0"><img src="${qr}" width="132" height="132" alt="GiroCode für die Überweisung"><div style="font-size:10pt"><b>Einfach per Banking-App bezahlen</b><p>GiroCode scannen und Überweisungsdaten prüfen.</p></div></section>`;
-            templateHtml = templateHtml.replace('<div class="print-footer-section"', payment + '<div class="print-footer-section"');
+            if (templateHtml.includes('<div class="print-qr-anchor"></div>')) {
+              templateHtml = templateHtml.replace('<div class="print-qr-anchor"></div>', payment);
+            } else {
+              templateHtml = templateHtml.replace('<div class="print-footer-section"', payment + '<div class="print-footer-section"');
+            }
           } else paymentNotice = '<p class="no-print" role="status">Kein GiroCode: Bitte Kontoinhaber, IBAN, BIC, Betrag und Rechnungsnummer in den Einstellungen bzw. der Rechnung prüfen.</p>';
         } catch {
           paymentNotice = '<p class="no-print" role="alert">Der GiroCode konnte nicht erstellt werden. Schließen Sie die Vorschau und versuchen Sie es erneut.</p>';
@@ -3635,6 +3698,14 @@
                 <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">✕ Logo entfernen</button>
               </div>
               <span style="font-size:11px; color:#94a3b8;">Format: PNG, JPG oder WebP (max. 5 MB). Wird automatisch für den Druck optimiert.</span>
+              <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
+                <label for="set-logo-size" style="font-size:12px; font-weight:600; color:#334155; margin:0;">Logo-Größe im Dokument:</label>
+                <select id="set-logo-size" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
+                  <option value="small" ${comp.logo_size === 'small' ? 'selected' : ''}>Klein</option>
+                  <option value="medium" ${!comp.logo_size || comp.logo_size === 'medium' ? 'selected' : ''}>Mittel (Standard)</option>
+                  <option value="large" ${comp.logo_size === 'large' ? 'selected' : ''}>Groß</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -4043,6 +4114,7 @@
           invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || currentStore.company?.invoice_template || 'classic',
           intro_text_invoice: (document.getElementById('set-intro-invoice')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
           intro_text_offer: (document.getElementById('set-intro-offer')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
+          logo_size: document.getElementById('set-logo-size')?.value || currentStore.company?.logo_size || 'medium',
           logo_base64: currentSettingsLogo || undefined,
         };
         if (!currentSettingsLogo) {

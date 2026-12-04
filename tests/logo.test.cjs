@@ -103,5 +103,31 @@ describe("Company Logo Integration & Parity", () => {
         // Onboarding has logo upload
         assert.ok(uiHtml.includes('id="onb-logo-input"'), "Onboarding must have logo file input");
         assert.ok(uiHtml.includes('onbHandleLogoSelect'), "Onboarding must handle logo file selection");
+        assert.ok(uiHtml.includes('id="set-logo-size"'), "Settings must have logo size selector");
+    });
+
+    it("validates company logo_size enum and round-trips through backup bundle", () => {
+        for (const size of ["small", "medium", "large"]) {
+            const store = getDefaultStore();
+            store.company.logo_size = size;
+            const validated = validateStore(store);
+            assert.equal(validated.company.logo_size, size);
+        }
+
+        const invalidStore = getDefaultStore();
+        invalidStore.company.logo_size = "giant";
+        assert.throws(() => validateStore(invalidStore), /Logo-Größe ungültig/);
+
+        const source = getDefaultStore();
+        source.company.name = "Logo Size GmbH";
+        source.company.vat_id = "DE555444333";
+        source.company.logo_size = "large";
+        const bundle = createRechlyBackupBundle(source);
+        assert.equal(bundle.company.logo_size, "large");
+
+        const target = getDefaultStore();
+        const { updatedStore } = executeMigrationImport(target, { company: bundle.company });
+        assert.equal(updatedStore.company.logo_size, "large");
+        validateStore(updatedStore);
     });
 });

@@ -23,6 +23,7 @@ export interface Company {
     invoice_template?: string;
     show_payment_qr?: boolean;
     logo_base64?: string;
+    logo_size?: "small" | "medium" | "large";
     invoice_number_pattern?: string;
     invoice_number_prefix?: string;
     invoiceNumberPrefix?: string;

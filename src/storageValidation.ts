@@ -124,6 +124,7 @@ export function validateStore(raw: unknown): StoreData {
     "payment_terms_default",
     "invoice_template",
     "logo_base64",
+    "logo_size",
     "invoice_number_pattern",
     "invoice_number_prefix",
     "invoiceNumberPrefix",
@@ -147,6 +148,11 @@ export function validateStore(raw: unknown): StoreData {
   fields(data.aiSettings, Object.keys(getDefaultStore().aiSettings));
   if (data.company.show_payment_qr !== undefined && typeof data.company.show_payment_qr !== "boolean")
     fail("Zahlungs-QR-Einstellung ungültig.");
+  if (
+    data.company.logo_size !== undefined &&
+    !["small", "medium", "large"].includes(data.company.logo_size)
+  )
+    fail("Logo-Größe ungültig.");
   if (
     !["ollama", "openai", "anthropic"].includes(data.aiSettings.active_provider)
   )
