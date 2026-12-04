@@ -393,3 +393,212 @@ test('ZUGFeRD export hooks exist in the loaded UI, src/preload.ts, and src/main.
     assert.ok(preloadTs.includes('exportZugferd:'), 'preload.ts must expose exportZugferd');
     assert.ok(mainTs.includes('ipcMain.handle("export:zugferd"'), 'main.ts must register export:zugferd handler');
 });
+
+test('discount lines (is_discount AllowanceCharge & negative line item) produce schema-valid XML for single-rate, mixed-rate, and small business', () => {
+    // 1. Single-rate (19%) with is_discount line -> document-level SpecifiedTradeAllowanceCharge
+    const singleInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-1',
+        subtotal: 90,
+        total_vat: 17.1,
+        total_gross: 107.1,
+        items: [
+            { description: 'Leistung', quantity: 1, unit_of_measure: 'Pauschal', price: 100, tax_rate_percent: 19 },
+            { description: 'Treuerabatt', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 19, is_discount: true },
+        ],
+    };
+    const singleXml = generateXRechnungXML(singleInv, mockCompany, mockClient);
+    assert.match(singleXml, /<ram:SpecifiedTradeAllowanceCharge>/);
+    assert.match(singleXml, /<ram:ChargeIndicator><udt:Indicator>false<\/udt:Indicator><\/ram:ChargeIndicator>/);
+    assert.match(singleXml, /<ram:ActualAmount>10\.00<\/ram:ActualAmount>/);
+    assert.match(singleXml, /<ram:Reason>Treuerabatt<\/ram:Reason>/);
+    assert.match(singleXml, /<ram:LineTotalAmount>100\.00<\/ram:LineTotalAmount>/);
+    assert.match(singleXml, /<ram:AllowanceTotalAmount>10\.00<\/ram:AllowanceTotalAmount>/);
+    assert.match(singleXml, /<ram:TaxBasisTotalAmount>90\.00<\/ram:TaxBasisTotalAmount>/);
+    assert.match(singleXml, /<ram:TaxTotalAmount currencyID="EUR">17\.10<\/ram:TaxTotalAmount>/);
+    assert.match(singleXml, /<ram:GrandTotalAmount>107\.10<\/ram:GrandTotalAmount>/);
+    assertCiiXsd(singleXml);
+    assertCiiXsd(generateZugferdXML(singleInv, mockCompany, mockClient));
+
+    // 2. Non-flagged negative price line -> BR-27 safe positive ChargeAmount + negative BilledQuantity
+    const negLineInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-2',
+        subtotal: 90,
+        total_vat: 17.1,
+        total_gross: 107.1,
+        items: [
+            { description: 'Leistung', quantity: 1, unit_of_measure: 'Pauschal', price: 100, tax_rate_percent: 19 },
+            { description: 'Gutschrift Position', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 19 },
+        ],
+    };
+    const negLineXml = generateXRechnungXML(negLineInv, mockCompany, mockClient);
+    assert.match(negLineXml, /<ram:ChargeAmount>10\.000000<\/ram:ChargeAmount>/);
+    assert.match(negLineXml, /<ram:BilledQuantity unitCode="LS">-1<\/ram:BilledQuantity>/);
+    assert.match(negLineXml, /<ram:LineTotalAmount>-10\.00<\/ram:LineTotalAmount>/);
+    assert.doesNotMatch(negLineXml, /<ram:ChargeAmount>-/);
+    assertCiiXsd(negLineXml);
+
+    // 3. Mixed-rate (19% and 7%) with discount on each rate
+    const mixedInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-3',
+        subtotal: 270,
+        total_vat: 40.5,
+        total_gross: 310.5,
+        items: [
+            { description: 'Beratung', quantity: 1, unit_of_measure: 'Pauschal', price: 200, tax_rate_percent: 19 },
+            { description: 'Rabatt 19%', quantity: 1, unit_of_measure: 'Pauschal', price: -20, tax_rate_percent: 19, is_discount: true },
+            { description: 'Fachbuch', quantity: 1, unit_of_measure: 'Stück', price: 100, tax_rate_percent: 7 },
+            { description: 'Rabatt 7%', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 7, is_discount: true },
+        ],
+    };
+    const mixedXml = generateXRechnungXML(mixedInv, mockCompany, mockClient);
+    assert.match(mixedXml, /<ram:AllowanceTotalAmount>30\.00<\/ram:AllowanceTotalAmount>/);
+    assert.match(mixedXml, /<ram:BasisAmount>180\.00<\/ram:BasisAmount>/);
+    assert.match(mixedXml, /<ram:CalculatedAmount>34\.20<\/ram:CalculatedAmount>/);
+    assert.match(mixedXml, /<ram:BasisAmount>90\.00<\/ram:BasisAmount>/);
+    assert.match(mixedXml, /<ram:CalculatedAmount>6\.30<\/ram:CalculatedAmount>/);
+    assertCiiXsd(mixedXml);
+
+    // 4. Small business (§ 19 UStG) with discount line
+    const smallBizCompany = { ...mockCompany, is_small_business: true };
+    const smallBizInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-4',
+        subtotal: 90,
+        total_vat: 0,
+        total_gross: 90,
+        items: [
+            { description: 'Beratung', quantity: 1, unit_of_measure: 'Pauschal', price: 100, tax_rate_percent: 0 },
+            { description: 'Rabatt', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 0, is_discount: true },
+        ],
+    };
+    const smallBizXml = generateXRechnungXML(smallBizInv, smallBizCompany, mockClient);
+    assert.match(smallBizXml, /<ram:CategoryCode>E<\/ram:CategoryCode>/);
+    assert.match(smallBizXml, /<ram:ExemptionReason>Gemäß § 19 UStG/);
+    assert.match(smallBizXml, /<ram:TaxTotalAmount currencyID="EUR">0\.00<\/ram:TaxTotalAmount>/);
+    assertCiiXsd(smallBizXml);
+});
+
+test('order, contract, project, and buyer reference fields emit in strict CII D16B order and omit empty elements', () => {
+    // 1. All references present, client without Leitweg-ID -> buyer_reference becomes BT-10
+    const noLeitwegClient = { ...mockClient, leitweg_id: undefined };
+    const withAllRefs = {
+        ...mockInvoice,
+        invoice_number: 'RE-REF-ALL',
+        purchase_order_ref: 'PO & <2026>',
+        contract_ref: 'V-2026-99',
+        project_ref: 'BV Musterhaus "Nord"',
+        buyer_reference: 'AZ-4711/26',
+    };
+    const xmlAll = generateXRechnungXML(withAllRefs, mockCompany, noLeitwegClient);
+    const agreement = between(xmlAll, '<ram:ApplicableHeaderTradeAgreement>', '</ram:ApplicableHeaderTradeAgreement>');
+    assert.match(agreement, /<ram:BuyerReference>AZ-4711\/26<\/ram:BuyerReference>/);
+    assert.match(agreement, /<ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>PO &amp; &lt;2026&gt;<\/ram:IssuerAssignedID><\/ram:BuyerOrderReferencedDocument>/);
+    assert.match(agreement, /<ram:ContractReferencedDocument><ram:IssuerAssignedID>V-2026-99<\/ram:IssuerAssignedID><\/ram:ContractReferencedDocument>/);
+    assert.match(agreement, /<ram:SpecifiedProcuringProject><ram:ID>BV Musterhaus &quot;Nord&quot;<\/ram:ID><ram:Name>BV Musterhaus &quot;Nord&quot;<\/ram:Name><\/ram:SpecifiedProcuringProject>/);
+    const buyerEnd = agreement.indexOf('</ram:BuyerTradeParty>');
+    const poAt = agreement.indexOf('<ram:BuyerOrderReferencedDocument>');
+    const contractAt = agreement.indexOf('<ram:ContractReferencedDocument>');
+    const projAt = agreement.indexOf('<ram:SpecifiedProcuringProject>');
+    assert.ok(buyerEnd < poAt && poAt < contractAt && contractAt < projAt, 'References must follow CII D16B order');
+    assertCiiXsd(xmlAll);
+    assertCiiXsd(generateZugferdXML(withAllRefs, mockCompany, noLeitwegClient));
+
+    // 2. Client with Leitweg-ID: Leitweg-ID takes precedence for BT-10
+    const xmlWithLeitweg = generateXRechnungXML(withAllRefs, mockCompany, mockClient);
+    assert.match(xmlWithLeitweg, /<ram:BuyerReference>991-12345-73<\/ram:BuyerReference>/);
+    assertCiiXsd(xmlWithLeitweg);
+
+    // 3. Empty/absent references produce NO empty elements
+    const xmlNone = generateXRechnungXML({ ...mockInvoice, purchase_order_ref: '  ', project_ref: '', contract_ref: undefined }, mockCompany, mockClient);
+    assert.equal(xmlNone.includes('<ram:BuyerOrderReferencedDocument>'), false);
+    assert.equal(xmlNone.includes('<ram:ContractReferencedDocument>'), false);
+    assert.equal(xmlNone.includes('<ram:SpecifiedProcuringProject>'), false);
+    assertCiiXsd(xmlNone);
+});
+
+test('seller GLN (BT-29), buyer GLN (BT-46), and delivery location (ShipToTradeParty BT-70..77) validate in CII D16B', () => {
+    const compWithGln = {
+        ...mockCompany,
+        seller_identifier: { value: '4006381333931', scheme: '0088' },
+    };
+    const clientWithGln = {
+        ...mockClient,
+        buyer_identifier: { value: '4012345000009', scheme: '0088' },
+    };
+    const invWithDelivery = {
+        ...mockInvoice,
+        invoice_number: 'RE-GLN-1',
+        e_invoice: {
+            delivery: {
+                name: 'Filiale Hamburg',
+                street: 'Hafenstraße 12',
+                postal_code: '20095',
+                city: 'Hamburg',
+                country: 'DE',
+                identifier: { value: '0012345678905', scheme: '0088' },
+            },
+        },
+    };
+    const xml = generateXRechnungXML(invWithDelivery, compWithGln, clientWithGln);
+    const seller = between(xml, '<ram:SellerTradeParty>', '</ram:SellerTradeParty>');
+    const buyer = between(xml, '<ram:BuyerTradeParty>', '</ram:BuyerTradeParty>');
+    const delivery = between(xml, '<ram:ApplicableHeaderTradeDelivery>', '</ram:ApplicableHeaderTradeDelivery>');
+    assert.match(seller, /<ram:GlobalID schemeID="0088">4006381333931<\/ram:GlobalID>/);
+    assert.ok(seller.indexOf('<ram:GlobalID') < seller.indexOf('<ram:Name>'));
+    assert.match(buyer, /<ram:GlobalID schemeID="0088">4012345000009<\/ram:GlobalID>/);
+    assert.ok(buyer.indexOf('<ram:GlobalID') < buyer.indexOf('<ram:Name>'));
+    assert.match(delivery, /<ram:ShipToTradeParty>/);
+    assert.match(delivery, /<ram:GlobalID schemeID="0088">0012345678905<\/ram:GlobalID>/);
+    assert.match(delivery, /<ram:Name>Filiale Hamburg<\/ram:Name>/);
+    assert.ok(delivery.indexOf('<ram:ShipToTradeParty>') < delivery.indexOf('<ram:ActualDeliverySupplyChainEvent>'));
+    assertCiiXsd(xml);
+    assertCiiXsd(generateZugferdXML(invWithDelivery, compWithGln, clientWithGln));
+
+    // BR-CO-26: seller_identifier alone satisfies BT-29 even without vat_id/tax_number
+    assert.equal(eInvoiceSellerIdentifierWarning({ vat_id: '', tax_number: '', seller_identifier: { value: '4006381333931', scheme: '0088' } }), null);
+});
+
+test('credit notes emit TypeCode 381 and InvoiceReferencedDocument (BT-25/BT-26) in CII D16B order', () => {
+    const cn = {
+        ...mockInvoice,
+        document_type: 'credit_note',
+        invoice_number: 'GS-2026-001',
+        preceding_invoice_number: 'RE-2026-001',
+        preceding_invoice_date: '2026-11-06',
+    };
+    const xml = generateXRechnungXML(cn, mockCompany, mockClient);
+    assert.match(xml, /<ram:TypeCode>381<\/ram:TypeCode>/);
+    const settlement = between(xml, '<ram:ApplicableHeaderTradeSettlement>', '</ram:ApplicableHeaderTradeSettlement>');
+    assert.match(settlement, /<ram:InvoiceReferencedDocument>[\s\S]*<ram:IssuerAssignedID>RE-2026-001<\/ram:IssuerAssignedID>[\s\S]*<ram:FormattedIssueDateTime><qdt:DateTimeString format="102">20261106<\/qdt:DateTimeString><\/ram:FormattedIssueDateTime>[\s\S]*<\/ram:InvoiceReferencedDocument>/);
+    assert.ok(
+        settlement.indexOf('</ram:SpecifiedTradeSettlementHeaderMonetarySummation>') < settlement.indexOf('<ram:InvoiceReferencedDocument>'),
+        'InvoiceReferencedDocument must follow SpecifiedTradeSettlementHeaderMonetarySummation',
+    );
+    assertCiiXsd(xml);
+    assertCiiXsd(generateZugferdXML(cn, mockCompany, mockClient));
+});
+
+test('prepayments emit TotalPrepaidAmount (BT-113) between GrandTotalAmount and DuePayableAmount (BR-CO-16)', () => {
+    const finalInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-2026-FINAL',
+        prepayments: [
+            { date: '2026-10-01', amount: 300, invoice_number: 'RE-2026-A1', reference: '1. Abschlag' },
+            { date: '2026-11-01', amount: 250, invoice_number: 'RE-2026-A2', reference: '2. Abschlag' },
+        ],
+    };
+    const xml = generateXRechnungXML(finalInv, mockCompany, mockClient);
+    const sum = between(xml, '<ram:SpecifiedTradeSettlementHeaderMonetarySummation>', '</ram:SpecifiedTradeSettlementHeaderMonetarySummation>');
+    assert.match(sum, /<ram:GrandTotalAmount>1190\.00<\/ram:GrandTotalAmount>/);
+    assert.match(sum, /<ram:TotalPrepaidAmount>550\.00<\/ram:TotalPrepaidAmount>/);
+    assert.match(sum, /<ram:DuePayableAmount>640\.00<\/ram:DuePayableAmount>/);
+    const grandAt = sum.indexOf('<ram:GrandTotalAmount>');
+    const prepaidAt = sum.indexOf('<ram:TotalPrepaidAmount>');
+    const dueAt = sum.indexOf('<ram:DuePayableAmount>');
+    assert.ok(grandAt < prepaidAt && prepaidAt < dueAt, 'TotalPrepaidAmount must sit between GrandTotalAmount and DuePayableAmount');
+    assertCiiXsd(xml);
+    assertCiiXsd(generateZugferdXML(finalInv, mockCompany, mockClient));
+});

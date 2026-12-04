@@ -7,7 +7,9 @@ import {
 import { validateEvent, occurrences, exportCalendar, importCalendar, localStamp } from "./calendar";
 import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, documentHtml } from "./business";
 import { randomUUID } from "node:crypto";
-import { validateInvoice } from "./invoiceValidation";
+import { validateInvoice, validateOffer } from "./invoiceValidation";
+import { normalizeIntroText } from "./introText";
+import { parseDeliveryLocations, parseIdentifier } from "./identifiers";
 import { invoicePaymentQr } from "./invoicePayment";
 import {
     app,
@@ -15,6 +17,7 @@ import {
     BrowserWindow,
     Menu,
     dialog,
+    nativeImage,
     shell,
     ipcMain,
     type MenuItemConstructorOptions,
@@ -97,15 +100,28 @@ const SAMPLE_IDS = {
 
 let mainWindow: BrowserWindow | null = null;
 
+const APP_ICON_PATH = path.join(__dirname, "..", "ui", "logo.png");
+function getAppIconPath(): string | undefined {
+    return fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined;
+}
+function getAppIconImage(): Electron.NativeImage | undefined {
+    const iconPath = getAppIconPath();
+    if (!iconPath) return undefined;
+    const img = nativeImage.createFromPath(iconPath);
+    return img.isEmpty() ? undefined : img;
+}
+
 let storageFailure = "";
 const backupSelection = new BackupSelection();
 const createWindow = () => {
+    const appIconPath = getAppIconPath();
     mainWindow = new BrowserWindow({
         width: 1320,
         height: 880,
         minWidth: 980,
         minHeight: 650,
         title: "Rechly Desktop",
+        ...(appIconPath ? { icon: appIconPath } : {}),
         titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
         trafficLightPosition: { x: 16, y: 16 },
         backgroundColor: "#f8fafc",
@@ -217,6 +233,7 @@ const buildMenu = () => {
                     label: "Über Rechly Desktop",
                     click: () => dialog.showMessageBox({
                         type: "info", title: "Über Rechly",
+                        ...(getAppIconImage() ? { icon: getAppIconImage() } : {}),
                         message: `Rechly Desktop ${app.getVersion()}`,
                         detail: "Ihr persönlicher Offline-Arbeitsplatz. Updates werden manuell installiert; Ihre Daten bleiben im lokalen Tresor.",
                     }),
@@ -351,7 +368,8 @@ function checkCalendarReminders(): void {
             const key=`${event.id}:${event.occurrenceStart}:${event.updated_at}`;
             // Do not flood the user with missed reminders after a long shutdown.
             if(due>now.getTime()||due<now.getTime()-5*60000||seen.includes(key))continue;
-            const notification=new Notification({title:event.title,body:`${event.allDay?"Ganztägig":new Date(event.occurrenceStart).toLocaleString("de-DE")}${event.location?" · "+event.location:""}`});
+            const notificationIcon = getAppIconPath();
+            const notification=new Notification({title:event.title,body:`${event.allDay?"Ganztägig":new Date(event.occurrenceStart).toLocaleString("de-DE")}${event.location?" · "+event.location:""}`,...(notificationIcon?{icon:notificationIcon}:{})});
             notification.on("click",()=>{mainWindow?.show();mainWindow?.focus();});
             notification.show();seen.push(key);changed=true;
         }
@@ -393,7 +411,17 @@ ipcMain.handle("business:export", async (_e, id: string, format: unknown): Promi
 ipcMain.handle("store:get", () => store.getAll());
 ipcMain.handle("company:get", () => store.get("company"));
 ipcMain.handle("company:save", (_e, data: Company) => {
-    store.set("company", data);
+    const cleaned: Company = { ...data };
+    const invIntro = normalizeIntroText(cleaned.intro_text_invoice);
+    if (invIntro !== undefined) cleaned.intro_text_invoice = invIntro;
+    else delete cleaned.intro_text_invoice;
+    const offIntro = normalizeIntroText(cleaned.intro_text_offer);
+    if (offIntro !== undefined) cleaned.intro_text_offer = offIntro;
+    else delete cleaned.intro_text_offer;
+    const sellerId = parseIdentifier(cleaned.seller_identifier);
+    if (sellerId) cleaned.seller_identifier = sellerId;
+    else delete cleaned.seller_identifier;
+    store.set("company", cleaned);
     return true;
 });
 
@@ -441,11 +469,14 @@ ipcMain.handle("invoiceTemplates:save", (_e, data: InvoiceTemplate) => {
     const templates = store.get("invoiceTemplates") || [];
     const id = data.id || `tpl-${randomUUID()}`;
     const idx = templates.findIndex((t) => t.id === id);
+    const tplIntro = normalizeIntroText(data.intro_text);
     const item: InvoiceTemplate = {
         ...data,
         id,
         created_at: data.created_at || Date.now(),
     };
+    if (tplIntro !== undefined) item.intro_text = tplIntro;
+    else delete item.intro_text;
     if (idx !== -1) {
         templates[idx] = item;
     } else {
@@ -469,6 +500,12 @@ ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
         created_at: Date.now(),
         ...data,
     };
+    const buyerId = parseIdentifier(newClient.buyer_identifier);
+    if (buyerId) newClient.buyer_identifier = buyerId;
+    else delete newClient.buyer_identifier;
+    const locations = parseDeliveryLocations(newClient.delivery_locations);
+    if (locations) newClient.delivery_locations = locations;
+    else delete newClient.delivery_locations;
     clients.unshift(newClient);
     store.set("clients", clients);
     return newClient;
@@ -477,7 +514,18 @@ ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
     const clients = store.get("clients") || [];
     const idx = clients.findIndex((c) => c.id === id);
     if (idx !== -1) {
-        clients[idx] = { ...clients[idx], ...data };
+        const merged: Client = { ...clients[idx], ...data };
+        if ("buyer_identifier" in data) {
+            const buyerId = parseIdentifier(data.buyer_identifier);
+            if (buyerId) merged.buyer_identifier = buyerId;
+            else delete merged.buyer_identifier;
+        }
+        if ("delivery_locations" in data) {
+            const locations = parseDeliveryLocations(data.delivery_locations);
+            if (locations) merged.delivery_locations = locations;
+            else delete merged.delivery_locations;
+        }
+        clients[idx] = merged;
         store.set("clients", clients);
         return clients[idx];
     }
@@ -526,7 +574,11 @@ ipcMain.handle("products:delete", (_e, id: string) => {
 ipcMain.handle("offers:getAll", () => store.get("offers") || []);
 ipcMain.handle("offers:create", (_e, data: Draft<Offer>) => {
     const offers = store.get("offers") || [];
-    const newOffer: Offer = { id: `off-${Date.now()}`, created_at: Date.now(), ...data };
+    const newOffer = validateOffer(
+        { id: `off-${Date.now()}`, created_at: Date.now(), ...data },
+        offers,
+        (store.get("clients") || []).map((c) => c.id),
+    );
     offers.unshift(newOffer);
     store.set("offers", offers);
     return newOffer;
@@ -535,7 +587,12 @@ ipcMain.handle("offers:update", (_e, id: string, data: Draft<Offer>) => {
     const offers = store.get("offers") || [];
     const idx = offers.findIndex((o) => o.id === id);
     if (idx !== -1) {
-        offers[idx] = { ...offers[idx], ...data };
+        const merged = validateOffer(
+            { ...offers[idx], ...data, id },
+            offers,
+            (store.get("clients") || []).map((c) => c.id),
+        );
+        offers[idx] = merged;
         store.set("offers", offers);
         return offers[idx];
     }
@@ -569,6 +626,11 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
         total_gross: offer.total_gross || 0,
         notes: offer.notes || "",
         payment_terms: offer.payment_terms || "",
+        ...(offer.intro_text === "" ? { intro_text: "" } : {}),
+        ...(offer.purchase_order_ref ? { purchase_order_ref: offer.purchase_order_ref } : {}),
+        ...(offer.project_ref ? { project_ref: offer.project_ref } : {}),
+        ...(offer.contract_ref ? { contract_ref: offer.contract_ref } : {}),
+        ...(offer.buyer_reference ? { buyer_reference: offer.buyer_reference } : {}),
         created_at: Date.now(),
     };
     invoices.unshift(newInvoice);
@@ -1103,6 +1165,20 @@ app.on("second-instance", () => {
     }
 });
 app.whenReady().then(() => {
+    const appIconPath = getAppIconPath();
+    if (process.platform === "darwin" && appIconPath) {
+        try {
+            app.setAboutPanelOptions({
+                applicationName: "Rechly Desktop",
+                applicationVersion: app.getVersion(),
+                copyright: "© Rechly — AGPL-3.0",
+                iconPath: appIconPath,
+            });
+            app.dock?.setIcon(appIconPath);
+        } catch {
+            // Headless or restricted display environments may not support Dock icon updates.
+        }
+    }
     try { store.initialize(); }
     catch (error) { storageFailure = error instanceof Error ? error.message : String(error); }
     buildMenu();

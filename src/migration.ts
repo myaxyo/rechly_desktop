@@ -19,13 +19,19 @@ import * as zlib from "node:zlib";
 import type {
     Client,
     Company,
+    DeliveryLocation,
+    EInvoiceData,
     Expense,
     Invoice,
+    InvoiceDocumentType,
     InvoiceItem,
+    InvoicePrepayment,
     Offer,
+    PartyIdentifier,
     Product,
     StoreData,
 } from "./types";
+import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 
 export type MigrationEntityType =
     | "clients"
@@ -233,6 +239,9 @@ export interface NormalizedMigrationClient {
     vat_id?: string;
     tax_number?: string;
     leitweg_id?: string;
+    buyer_identifier?: PartyIdentifier;
+    delivery_locations?: DeliveryLocation[];
+    e_invoice?: EInvoiceData;
     payment_terms_days?: number;
     notes?: string;
     source_reference?: string;
@@ -256,6 +265,7 @@ export interface NormalizedMigrationInvoiceItem {
     subtotal: number;
     tax_amount: number;
     total: number;
+    is_discount?: boolean;
 }
 
 export interface NormalizedMigrationInvoice {
@@ -277,6 +287,16 @@ export interface NormalizedMigrationInvoice {
     total_gross: number;
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
+    e_invoice?: EInvoiceData;
+    document_type?: InvoiceDocumentType;
+    preceding_invoice_number?: string;
+    preceding_invoice_date?: string;
+    prepayments?: InvoicePrepayment[];
     items: NormalizedMigrationInvoiceItem[];
 }
 
@@ -322,6 +342,11 @@ export interface RechlyBackupBundle {
         total_gross: number;
         notes?: string;
         payment_terms?: string;
+        intro_text?: string;
+        purchase_order_ref?: string;
+        project_ref?: string;
+        contract_ref?: string;
+        buyer_reference?: string;
         items: NormalizedMigrationInvoiceItem[];
     }>;
     expenses: NormalizedMigrationExpense[];
@@ -2809,8 +2834,12 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               invoice_template: storeData.company.invoice_template || "classic",
               show_payment_qr: Boolean(storeData.company.show_payment_qr),
               ...(storeData.company.logo_base64 ? { logo_base64: storeData.company.logo_base64 } : {}),
+              ...(storeData.company.logo_size ? { logo_size: storeData.company.logo_size } : {}),
               ...(storeData.company.invoice_number_pattern ? { invoice_number_pattern: storeData.company.invoice_number_pattern } : {}),
               ...(typeof storeData.company.next_invoice_number === "number" ? { next_invoice_number: storeData.company.next_invoice_number } : {}),
+              ...(typeof storeData.company.intro_text_invoice === "string" ? { intro_text_invoice: storeData.company.intro_text_invoice } : {}),
+              ...(typeof storeData.company.intro_text_offer === "string" ? { intro_text_offer: storeData.company.intro_text_offer } : {}),
+              ...(storeData.company.seller_identifier ? { seller_identifier: storeData.company.seller_identifier, e_invoice: { seller_identifier: storeData.company.seller_identifier } } : {}),
           }
         : null;
 
@@ -2827,6 +2856,16 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
         vat_id: c.vat_id || undefined,
         tax_number: c.tax_number || undefined,
         leitweg_id: c.leitweg_id || undefined,
+        ...(c.buyer_identifier ? { buyer_identifier: c.buyer_identifier } : {}),
+        ...(c.delivery_locations?.length ? { delivery_locations: c.delivery_locations } : {}),
+        ...((c.buyer_identifier || c.delivery_locations?.length)
+            ? {
+                  e_invoice: {
+                      ...(c.buyer_identifier ? { buyer_identifier: c.buyer_identifier } : {}),
+                      ...(c.delivery_locations?.length ? { delivery_locations: c.delivery_locations } : {}),
+                  },
+              }
+            : {}),
     }));
 
     const products: NormalizedMigrationProduct[] = (storeData.products || []).map((p) => ({
@@ -2857,6 +2896,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 subtotal,
                 tax_amount: taxAmount,
                 total,
+                ...(it.is_discount ? { is_discount: true } : {}),
             };
         });
 
@@ -2879,6 +2919,16 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             total_gross: finiteNum(inv.total_gross, 0),
             notes: inv.notes || undefined,
             payment_terms: inv.payment_terms || undefined,
+            ...(typeof inv.intro_text === "string" ? { intro_text: inv.intro_text } : {}),
+            ...(inv.purchase_order_ref ? { purchase_order_ref: inv.purchase_order_ref } : {}),
+            ...(inv.project_ref ? { project_ref: inv.project_ref } : {}),
+            ...(inv.contract_ref ? { contract_ref: inv.contract_ref } : {}),
+            ...(inv.buyer_reference ? { buyer_reference: inv.buyer_reference } : {}),
+            ...(inv.e_invoice && Object.keys(inv.e_invoice).length ? { e_invoice: inv.e_invoice } : {}),
+            ...(inv.document_type === "credit_note" ? { document_type: "credit_note" as const } : {}),
+            ...(inv.preceding_invoice_number ? { preceding_invoice_number: inv.preceding_invoice_number } : {}),
+            ...(inv.preceding_invoice_date ? { preceding_invoice_date: inv.preceding_invoice_date } : {}),
+            ...(inv.prepayments?.length ? { prepayments: inv.prepayments } : {}),
             items,
         };
     });
@@ -2903,6 +2953,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 subtotal,
                 tax_amount: taxAmount,
                 total,
+                ...(it.is_discount ? { is_discount: true } : {}),
             };
         });
 
@@ -2918,6 +2969,11 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             total_gross: finiteNum(off.total_gross, 0),
             notes: off.notes || undefined,
             payment_terms: off.payment_terms || undefined,
+            ...(typeof off.intro_text === "string" ? { intro_text: off.intro_text } : {}),
+            ...(off.purchase_order_ref ? { purchase_order_ref: off.purchase_order_ref } : {}),
+            ...(off.project_ref ? { project_ref: off.project_ref } : {}),
+            ...(off.contract_ref ? { contract_ref: off.contract_ref } : {}),
+            ...(off.buyer_reference ? { buyer_reference: off.buyer_reference } : {}),
             items,
         };
     });
@@ -3028,12 +3084,26 @@ export function executeMigrationImport(
                 show_payment_qr: comp.show_payment_qr !== undefined ? Boolean(comp.show_payment_qr) : Boolean(nextStore.company?.show_payment_qr),
                 ...(comp.invoice_number_pattern ? { invoice_number_pattern: String(comp.invoice_number_pattern) } : (nextStore.company?.invoice_number_pattern ? { invoice_number_pattern: nextStore.company.invoice_number_pattern } : {})),
                 ...(typeof comp.next_invoice_number === "number" ? { next_invoice_number: comp.next_invoice_number } : (typeof nextStore.company?.next_invoice_number === "number" ? { next_invoice_number: nextStore.company.next_invoice_number } : {})),
+                ...(typeof comp.intro_text_invoice === "string" ? { intro_text_invoice: comp.intro_text_invoice.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : (typeof nextStore.company?.intro_text_invoice === "string" ? { intro_text_invoice: nextStore.company.intro_text_invoice } : {})),
+                ...(typeof comp.intro_text_offer === "string" ? { intro_text_offer: comp.intro_text_offer.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : (typeof nextStore.company?.intro_text_offer === "string" ? { intro_text_offer: nextStore.company.intro_text_offer } : {})),
             };
             if (typeof comp.logo_base64 === "string" && comp.logo_base64.startsWith("data:image/")) {
                 updatedComp.logo_base64 = comp.logo_base64;
             } else if (nextStore.company?.logo_base64 && comp.logo_base64 !== null) {
                 updatedComp.logo_base64 = nextStore.company.logo_base64;
             }
+            if (comp.logo_size === "small" || comp.logo_size === "medium" || comp.logo_size === "large") {
+                updatedComp.logo_size = comp.logo_size;
+            } else if (nextStore.company?.logo_size) {
+                updatedComp.logo_size = nextStore.company.logo_size;
+            }
+            try {
+                const incomingSellerId =
+                    parseIdentifier(comp.seller_identifier) ||
+                    parseIdentifier((comp.e_invoice as Record<string, unknown> | undefined)?.seller_identifier);
+                if (incomingSellerId) updatedComp.seller_identifier = incomingSellerId;
+                else if (nextStore.company?.seller_identifier) updatedComp.seller_identifier = nextStore.company.seller_identifier;
+            } catch { /* ignore invalid legacy payload */ }
             nextStore.company = updatedComp;
             result.companyUpdated = true;
         }
@@ -3098,6 +3168,20 @@ export function executeMigrationImport(
                 vat_id: String(c.vat_id || ""),
                 tax_number: String(c.tax_number || ""),
                 leitweg_id: String(c.leitweg_id || ""),
+                ...(() => {
+                    try {
+                        const rawC = rawClient as Record<string, unknown>;
+                        const eInv = rawC.e_invoice as Record<string, unknown> | undefined;
+                        const buyerId = parseIdentifier(rawC.buyer_identifier ?? eInv?.buyer_identifier);
+                        const locs = parseDeliveryLocations(rawC.delivery_locations ?? eInv?.delivery_locations);
+                        return {
+                            ...(buyerId ? { buyer_identifier: buyerId } : {}),
+                            ...(locs ? { delivery_locations: locs } : {}),
+                        };
+                    } catch {
+                        return {};
+                    }
+                })(),
                 created_at: Date.now(),
             };
 
@@ -3242,8 +3326,10 @@ export function executeMigrationImport(
                   ];
 
         const items: InvoiceItem[] = rawItems.map((it) => {
-            const qty = Math.max(0.01, finiteNum(it.quantity, 1));
-            const price = Math.max(0, finiteNum(it.price, 0));
+            const rawQty = finiteNum(it.quantity, 1);
+            const rawPrice = finiteNum(it.price, 0);
+            const qty = rawQty === 0 ? 1 : Math.abs(rawQty);
+            const price = rawQty < 0 && rawPrice > 0 ? -rawPrice : rawPrice;
             const tax = Math.min(100, Math.max(0, finiteNum(it.tax_rate_percent, 19)));
             const discount = Math.min(100, Math.max(0, finiteNum(it.discount_percent, 0)));
             const total = round2(qty * price * (1 - discount / 100));
@@ -3254,6 +3340,7 @@ export function executeMigrationImport(
                 price,
                 tax_rate_percent: tax,
                 discount_percent: discount,
+                ...(it.is_discount ? { is_discount: true } : {}),
                 total,
             };
         });
@@ -3268,6 +3355,34 @@ export function executeMigrationImport(
             status: toDesktopInvoiceStatus(inv.status),
             notes: String(inv.notes || ""),
             payment_terms: String(inv.payment_terms || ""),
+            ...(typeof inv.intro_text === "string" ? { intro_text: inv.intro_text.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : {}),
+            ...(typeof inv.purchase_order_ref === "string" && inv.purchase_order_ref.trim() ? { purchase_order_ref: inv.purchase_order_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.project_ref === "string" && inv.project_ref.trim() ? { project_ref: inv.project_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.contract_ref === "string" && inv.contract_ref.trim() ? { contract_ref: inv.contract_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.buyer_reference === "string" && inv.buyer_reference.trim() ? { buyer_reference: inv.buyer_reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(() => {
+                try {
+                    const parsed = parseEInvoiceData(inv.e_invoice);
+                    return Object.keys(parsed).length ? { e_invoice: parsed } : {};
+                } catch {
+                    return {};
+                }
+            })(),
+            ...(inv.document_type === "credit_note" ? { document_type: "credit_note" as const } : {}),
+            ...(typeof inv.preceding_invoice_number === "string" && inv.preceding_invoice_number.trim() ? { preceding_invoice_number: inv.preceding_invoice_number.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.preceding_invoice_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(inv.preceding_invoice_date.trim()) ? { preceding_invoice_date: inv.preceding_invoice_date.trim() } : {}),
+            ...(() => {
+                if (!Array.isArray(inv.prepayments)) return {};
+                const valid = inv.prepayments
+                    .filter((p) => p && typeof p.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && typeof p.amount === "number" && Number.isFinite(p.amount) && p.amount > 0)
+                    .map((p) => ({
+                        date: p.date,
+                        amount: round2(p.amount),
+                        ...(typeof p.reference === "string" && p.reference.trim() ? { reference: p.reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+                        ...(typeof p.invoice_number === "string" && p.invoice_number.trim() ? { invoice_number: p.invoice_number.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+                    }));
+                return valid.length ? { prepayments: valid } : {};
+            })(),
             items,
             subtotal: finiteNum(inv.subtotal, 0),
             total_vat: finiteNum(inv.total_vat, 0),
@@ -3310,8 +3425,10 @@ export function executeMigrationImport(
 
         const items: InvoiceItem[] = (Array.isArray(off.items) ? off.items : []).map(
             (it) => {
-                const qty = Math.max(0.01, finiteNum(it.quantity, 1));
-                const price = Math.max(0, finiteNum(it.price, 0));
+                const rawQty = finiteNum(it.quantity, 1);
+                const rawPrice = finiteNum(it.price, 0);
+                const qty = rawQty === 0 ? 1 : Math.abs(rawQty);
+                const price = rawQty < 0 && rawPrice > 0 ? -rawPrice : rawPrice;
                 const tax = Math.min(100, Math.max(0, finiteNum(it.tax_rate_percent, 19)));
                 const discount = Math.min(
                     100,
@@ -3325,6 +3442,7 @@ export function executeMigrationImport(
                     price,
                     tax_rate_percent: tax,
                     discount_percent: discount,
+                    ...(it.is_discount ? { is_discount: true } : {}),
                     total,
                 };
             },
@@ -3343,6 +3461,11 @@ export function executeMigrationImport(
             total_gross: finiteNum(off.total_gross, 0),
             notes: String(off.notes || ""),
             payment_terms: String(off.payment_terms || ""),
+            ...(typeof off.intro_text === "string" ? { intro_text: off.intro_text.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : {}),
+            ...(typeof off.purchase_order_ref === "string" && off.purchase_order_ref.trim() ? { purchase_order_ref: off.purchase_order_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof off.project_ref === "string" && off.project_ref.trim() ? { project_ref: off.project_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof off.contract_ref === "string" && off.contract_ref.trim() ? { contract_ref: off.contract_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof off.buyer_reference === "string" && off.buyer_reference.trim() ? { buyer_reference: off.buyer_reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
             created_at: Date.now(),
         };
 

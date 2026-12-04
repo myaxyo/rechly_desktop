@@ -3,7 +3,7 @@
  * both separators are present, e.g. 1.234,56 or 1,234.56.
  */
 function parseDecimalInput(value) {
-    let text = (value ?? "").trim().replace(/\s*€$/, "").trim();
+    let text = (value ?? "").trim().replace(/\s*€$/, "").trim().replace(/^\u2212/, "-");
     if (!text) return NaN;
     if (/^[+-]?\d{1,3}(?:\.\d{3})+,\d*$/.test(text)) text = text.replace(/\./g, "").replace(",", ".");
     else if (/^[+-]?\d{1,3}(?:,\d{3})+\.\d*$/.test(text)) text = text.replace(/,/g, "");

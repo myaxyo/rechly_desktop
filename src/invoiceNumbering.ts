@@ -1,6 +1,7 @@
 import type { Company, Invoice, StoreData } from "./types";
 
 export const DEFAULT_INVOICE_PATTERN = "RE-{YYYY}-{###}";
+export const DEFAULT_CREDIT_NOTE_PATTERN = "GS-{YYYY}-{###}";
 
 /**
  * Formats an invoice number based on a template pattern, sequential counter, and date.
@@ -132,11 +133,27 @@ export function getNextInvoiceNumber(
 ): string {
     const pattern = data.company?.invoice_number_pattern || data.company?.invoice_number_prefix || DEFAULT_INVOICE_PATTERN;
     const targetYear = year ?? date.getFullYear();
-    const maxExisting = getMaxExistingCounter(data.invoices || [], pattern, targetYear);
+    const regularInvoices = (data.invoices || []).filter((inv) => inv.document_type !== "credit_note");
+    const maxExisting = getMaxExistingCounter(regularInvoices, pattern, targetYear);
     const configuredCounter = data.company?.next_invoice_number ?? data.company?.nextInvoiceNumber ?? 1;
     const nextCounter = Math.max(configuredCounter, maxExisting + 1);
 
     return formatInvoiceNumber(pattern, nextCounter, date);
+}
+
+/**
+ * Computes the next gapless sequential credit note number (GS-YYYY-###).
+ */
+export function getNextCreditNoteNumber(
+    data: { invoices?: Invoice[] },
+    date: Date = new Date(),
+    year?: number,
+    pattern: string = DEFAULT_CREDIT_NOTE_PATTERN
+): string {
+    const targetYear = year ?? date.getFullYear();
+    const creditNotes = (data.invoices || []).filter((inv) => inv.document_type === "credit_note" || inv.invoice_number?.trim().startsWith("GS-"));
+    const maxExisting = getMaxExistingCounter(creditNotes, pattern, targetYear);
+    return formatInvoiceNumber(pattern, maxExisting + 1, date);
 }
 
 /**

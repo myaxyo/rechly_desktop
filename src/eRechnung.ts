@@ -3,7 +3,8 @@
  * 100% On-Device XML and CSV Generation without any external dependencies.
  */
 
-import type { Client, Company, Invoice } from "./types";
+import type { Client, Company, Invoice, PartyIdentifier } from "./types";
+import { parseEInvoiceData, parseIdentifier } from "./identifiers";
 
 function escapeXml(unsafe: string | number | null | undefined): string {
     if (!unsafe) return "";
@@ -50,10 +51,17 @@ function trimmed(value: string | null | undefined): string {
  * a file validators will reject.
  */
 export function eInvoiceSellerIdentifierWarning(
-    company: Pick<Company, "vat_id" | "tax_number"> | null | undefined
+    company: Pick<Company, "vat_id" | "tax_number" | "seller_identifier"> | null | undefined
 ): string | null {
-    if (trimmed(company?.vat_id) || trimmed(company?.tax_number)) return null;
-    return "E-Rechnung unvollständig (EN 16931, BR-CO-26): Es fehlt eine Verkäuferkennung. Hinterlegen Sie in den Einstellungen eine USt-IdNr. (BT-31) oder eine Steuernummer. Die USt-IdNr. wird als BT-31 geschrieben; eine Steuernummer ohne USt-IdNr. wird als Seller identifier (BT-29) und zusätzlich als Steuernummer (BT-32) geschrieben. Ohne eine dieser Angaben fehlen BT-29, BT-30 und BT-31, und der Export wird nicht gespeichert.";
+    if (trimmed(company?.vat_id) || trimmed(company?.tax_number) || trimmed(company?.seller_identifier?.value)) return null;
+    return "E-Rechnung unvollständig (EN 16931, BR-CO-26): Es fehlt eine Verkäuferkennung. Hinterlegen Sie in den Einstellungen eine USt-IdNr. (BT-31), eine Steuernummer oder eine Verkäufer-GLN (BT-29). Die USt-IdNr. wird als BT-31 geschrieben; eine Steuernummer ohne USt-IdNr. wird als Seller identifier (BT-29) und zusätzlich als Steuernummer (BT-32) geschrieben. Ohne eine dieser Angaben fehlen BT-29, BT-30 und BT-31, und der Export wird nicht gespeichert.";
+}
+
+function partyIdentifierXml(id?: PartyIdentifier): string {
+    if (!id?.value) return "";
+    return id.scheme
+        ? `<ram:GlobalID schemeID="${escapeXml(id.scheme)}">${escapeXml(id.value)}</ram:GlobalID>`
+        : `<ram:ID>${escapeXml(id.value)}</ram:ID>`;
 }
 
 type CiiProfile = "xrechnung" | "zugferd";
@@ -102,30 +110,113 @@ function generateCiiInvoiceXml(
             : "";
 
     // Match web export semantics: discounted net prices and one tax group per rate.
-    const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-    const groups = new Map<number, { net: number; tax: number }>();
-    for (const item of invoice.items || []) {
-        const rate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
-        const net = round(item.quantity * item.price * (1 - (item.discount_percent ?? 0) / 100));
-        const group = groups.get(rate) || { net: 0, tax: 0 };
-        group.net = round(group.net + net);
-        group.tax = round(group.tax + round(net * rate / 100));
-        groups.set(rate, group);
+    // Discount-line handling (EN 16931 / XRechnung 3.0.2 / KoSIT 1.6.3):
+    // - Lines flagged `is_discount: true` with negative net amount are emitted as document-level
+    //   `ram:SpecifiedTradeAllowanceCharge` (ChargeIndicator=false, BT-92..98) with matching
+    //   `AllowanceTotalAmount` (BT-107) whenever at least one regular line item remains (BR-16).
+    // - Other negative-amount lines (e.g. negative price or negative quantity) are emitted as
+    //   normal `IncludedSupplyChainTradeLineItem` with a positive `NetPriceProductTradePrice/ChargeAmount`
+    //   (EN 16931 BR-27 forbids negative BT-146) and negative `BilledQuantity` so
+    //   `BilledQuantity * ChargeAmount = LineTotalAmount` (PEPPOL-EN16931-R120).
+    const round = (value: number) => {
+        const r = Math.round((value + Number.EPSILON) * 100) / 100;
+        return r === 0 ? 0 : r;
+    };
+
+    const rawItems = invoice.items || [];
+    const preparedItems = rawItems.map((item) => {
+        let qty = Number(item.quantity) || 0;
+        let price = Number(item.price) || 0;
+        if (qty < 0 && price > 0) {
+            qty = Math.abs(qty);
+            price = -price;
+        }
+        const discountPct = item.discount_percent ?? 0;
+        const unitNet = price * (1 - discountPct / 100);
+        const lineNet = round(qty * unitNet);
+        const vatRate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
+        const vatCategory = company.is_small_business ? "E" : (vatRate === 0 ? "Z" : "S");
+        return { item, qty, price, unitNet, lineNet, vatRate, vatCategory };
+    });
+
+    const hasRegularLine = preparedItems.some((p) => !(p.item.is_discount && p.lineNet < 0));
+    const docAllowances = hasRegularLine
+        ? preparedItems.filter((p) => Boolean(p.item.is_discount) && p.lineNet < 0)
+        : [];
+    const lineEntries = hasRegularLine
+        ? preparedItems.filter((p) => !(Boolean(p.item.is_discount) && p.lineNet < 0))
+        : preparedItems;
+
+    const groups = new Map<number, { net: number; tax: number; category: string }>();
+    for (const entry of lineEntries) {
+        const group = groups.get(entry.vatRate) || { net: 0, tax: 0, category: entry.vatCategory };
+        group.net = round(group.net + entry.lineNet);
+        groups.set(entry.vatRate, group);
     }
+    for (const allowance of docAllowances) {
+        const group = groups.get(allowance.vatRate) || { net: 0, tax: 0, category: allowance.vatCategory };
+        // allowance.lineNet is negative, reducing the VAT basis amount (BT-116) for this tax rate.
+        group.net = round(group.net + allowance.lineNet);
+        groups.set(allowance.vatRate, group);
+    }
+    for (const [rate, group] of groups) {
+        group.tax = round((group.net * rate) / 100);
+    }
+
+    const lineTotalSum = round(lineEntries.reduce((acc, e) => acc + e.lineNet, 0));
+    const allowanceTotalSum = round(docAllowances.reduce((acc, a) => acc + Math.abs(a.lineNet), 0));
+    const taxBasisTotalSum = round(lineTotalSum - allowanceTotalSum);
+    const taxTotalSum = round([...groups.values()].reduce((acc, g) => acc + g.tax, 0));
+    const grandTotalSum = round(taxBasisTotalSum + taxTotalSum);
+    const totalPrepaidSum = round(
+        (invoice.prepayments || []).reduce(
+            (acc, p) => acc + (Number.isFinite(p?.amount) && p.amount > 0 ? round(p.amount) : 0),
+            0,
+        ),
+    );
+    const duePayableSum = round(grandTotalSum - totalPrepaidSum);
+
+    // EN 16931 standard credit note representation: TypeCode 381 with positive amounts.
+    const isCreditNote = invoice.document_type === "credit_note";
+    const documentTypeCode = isCreditNote ? "381" : "380";
+    const precedingInvNumber = trimmed(invoice.preceding_invoice_number);
+    const precedingInvDate = invoice.preceding_invoice_date
+        ? invoice.preceding_invoice_date.slice(0, 10).replace(/-/g, "")
+        : "";
+    const invoiceReferencedDocXml = precedingInvNumber
+        ? `<ram:InvoiceReferencedDocument>
+        <ram:IssuerAssignedID>${escapeXml(precedingInvNumber)}</ram:IssuerAssignedID>${precedingInvDate ? `\n        <ram:FormattedIssueDateTime><qdt:DateTimeString format="102">${precedingInvDate}</qdt:DateTimeString></ram:FormattedIssueDateTime>` : ""}
+      </ram:InvoiceReferencedDocument>`
+        : "";
+
     const headerTaxXml = [...groups].map(([rate, group]) => `<ram:ApplicableTradeTax>
         <ram:CalculatedAmount>${group.tax.toFixed(2)}</ram:CalculatedAmount>
         <ram:TypeCode>VAT</ram:TypeCode>
         ${company.is_small_business ? '<ram:ExemptionReason>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</ram:ExemptionReason>' : ''}
         <ram:BasisAmount>${group.net.toFixed(2)}</ram:BasisAmount>
-        <ram:CategoryCode>${company.is_small_business ? 'E' : rate === 0 ? 'Z' : 'S'}</ram:CategoryCode>
+        <ram:CategoryCode>${group.category}</ram:CategoryCode>
         <ram:RateApplicablePercent>${rate}</ram:RateApplicablePercent>
       </ram:ApplicableTradeTax>`).join('\n');
 
+    const docAllowancesXml = docAllowances.map((a) => `<ram:SpecifiedTradeAllowanceCharge>
+        <ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator>
+        <ram:ActualAmount>${Math.abs(a.lineNet).toFixed(2)}</ram:ActualAmount>
+        <ram:Reason>${escapeXml(a.item.description || "Rabatt")}</ram:Reason>
+        <ram:CategoryTradeTax>
+          <ram:TypeCode>VAT</ram:TypeCode>
+          <ram:CategoryCode>${a.vatCategory}</ram:CategoryCode>
+          <ram:RateApplicablePercent>${a.vatRate}</ram:RateApplicablePercent>
+        </ram:CategoryTradeTax>
+      </ram:SpecifiedTradeAllowanceCharge>`).join("\n      ");
+
     // Line items
-    const lineItemsXml = (invoice.items || []).map((item, index) => {
-        const lineNet = round(item.quantity * item.price * (1 - (item.discount_percent || 0) / 100));
-        const vatRate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
-        const vatCategory = company.is_small_business ? "E" : (vatRate === 0 ? "Z" : "S");
+    const lineItemsXml = lineEntries.map((entry, index) => {
+        const { item, vatRate, vatCategory, lineNet } = entry;
+        // BR-27: NetPriceProductTradePrice/ChargeAmount (BT-146) must not be negative.
+        // Express negative lines via positive ChargeAmount and negative BilledQuantity.
+        const isNegativeLine = entry.unitNet < 0;
+        const xmlChargeAmount = Math.abs(entry.unitNet);
+        const xmlQuantity = isNegativeLine ? -Math.abs(entry.qty) : entry.qty;
         const itemDeliveryDate = item.delivery_date ? item.delivery_date.slice(0, 10).replace(/-/g, "") : "";
         const itemDeliveryUntil = item.delivery_date_until ? item.delivery_date_until.slice(0, 10).replace(/-/g, "") : "";
         // EN 16931 CII-SR-170: line-level ActualDeliverySupplyChainEvent is not allowed.
@@ -153,11 +244,11 @@ function generateCiiInvoiceXml(
       </ram:SpecifiedTradeProduct>
       <ram:SpecifiedLineTradeAgreement>
         <ram:NetPriceProductTradePrice>
-          <ram:ChargeAmount>${(item.price * (1 - (item.discount_percent ?? 0) / 100)).toFixed(6)}</ram:ChargeAmount>
+          <ram:ChargeAmount>${xmlChargeAmount.toFixed(6)}</ram:ChargeAmount>
         </ram:NetPriceProductTradePrice>
       </ram:SpecifiedLineTradeAgreement>
       <ram:SpecifiedLineTradeDelivery>
-        <ram:BilledQuantity unitCode="${unitCode(item.unit_of_measure)}">${item.quantity}</ram:BilledQuantity>
+        <ram:BilledQuantity unitCode="${unitCode(item.unit_of_measure)}">${xmlQuantity}</ram:BilledQuantity>
       </ram:SpecifiedLineTradeDelivery>
       <ram:SpecifiedLineTradeSettlement>
         <ram:ApplicableTradeTax>
@@ -172,11 +263,34 @@ function generateCiiInvoiceXml(
     </ram:IncludedSupplyChainTradeLineItem>`;
     }).join("");
 
-    const buyerReference = client.leitweg_id
-        ? `<ram:BuyerReference>${escapeXml(client.leitweg_id)}</ram:BuyerReference>`
+    // BT-10 BuyerReference precedence: a client's Leitweg-ID wins for public-sector buyers;
+    // otherwise an explicit invoice buyer_reference (Aktenzeichen/Käuferreferenz) is used
+    // before falling back to "N/A" (XRechnung only).
+    const leitwegId = trimmed(client.leitweg_id);
+    const invBuyerRef = trimmed(invoice.buyer_reference);
+    const effectiveBuyerRef = leitwegId || invBuyerRef;
+    const buyerReference = effectiveBuyerRef
+        ? `<ram:BuyerReference>${escapeXml(effectiveBuyerRef)}</ram:BuyerReference>`
         : profile === "xrechnung"
             ? `<ram:BuyerReference>N/A</ram:BuyerReference>`
             : "";
+
+    // Optional CII HeaderTradeAgreement references in strict XSD order:
+    // BuyerOrderReferencedDocument (BT-13) -> ContractReferencedDocument (BT-12) -> SpecifiedProcuringProject (BT-11).
+    const poRef = trimmed(invoice.purchase_order_ref);
+    const contractRef = trimmed(invoice.contract_ref);
+    const projectRef = trimmed(invoice.project_ref);
+    const agreementRefsXml = [
+        poRef
+            ? `<ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>${escapeXml(poRef)}</ram:IssuerAssignedID></ram:BuyerOrderReferencedDocument>`
+            : "",
+        contractRef
+            ? `<ram:ContractReferencedDocument><ram:IssuerAssignedID>${escapeXml(contractRef)}</ram:IssuerAssignedID></ram:ContractReferencedDocument>`
+            : "",
+        projectRef
+            ? `<ram:SpecifiedProcuringProject><ram:ID>${escapeXml(projectRef)}</ram:ID><ram:Name>${escapeXml(projectRef)}</ram:Name></ram:SpecifiedProcuringProject>`
+            : "",
+    ].filter(Boolean).join("\n      ");
 
     const contextXml = profile === "xrechnung"
         ? `<rsm:ExchangedDocumentContext>
@@ -193,11 +307,35 @@ function generateCiiInvoiceXml(
     </ram:GuidelineSpecifiedDocumentContextParameter>
   </rsm:ExchangedDocumentContext>`;
 
+    const invEInvoice = parseEInvoiceData(invoice.e_invoice);
+    const sellerIdFromCompany = parseIdentifier(company.seller_identifier);
+    const buyerIdFromClient = parseIdentifier(client.buyer_identifier);
+    const effectiveSellerId = invEInvoice.seller_identifier || sellerIdFromCompany;
+    const effectiveBuyerId = invEInvoice.buyer_identifier || buyerIdFromClient;
+    const deliveryLocation = invEInvoice.delivery;
+
     const sellerVatId = trimmed(company.vat_id);
     const sellerTaxNumber = trimmed(company.tax_number);
-    // schemeID FC is BT-32 only. Repeat the Steuernummer as BT-29 when BT-31 is absent.
-    const sellerIdentifierXml = !sellerVatId && sellerTaxNumber
-        ? `<ram:ID>${escapeXml(sellerTaxNumber)}</ram:ID>\n        `
+    // schemeID FC is BT-32 only. Emit explicit BT-29 (GlobalID/ID) when configured,
+    // or repeat the Steuernummer as BT-29 when BT-31 is absent (BR-CO-26).
+    const sellerIdentifierXml = effectiveSellerId
+        ? `${partyIdentifierXml(effectiveSellerId)}\n        `
+        : (!sellerVatId && sellerTaxNumber
+            ? `<ram:ID>${escapeXml(sellerTaxNumber)}</ram:ID>\n        `
+            : "");
+    const buyerIdentifierXml = effectiveBuyerId
+        ? `${partyIdentifierXml(effectiveBuyerId)}\n        `
+        : "";
+    const shipToTradePartyXml = deliveryLocation
+        ? `<ram:ShipToTradeParty>
+        ${deliveryLocation.identifier ? `${partyIdentifierXml(deliveryLocation.identifier)}\n        ` : ""}<ram:Name>${escapeXml(deliveryLocation.name)}</ram:Name>
+        <ram:PostalTradeAddress>
+          <ram:PostcodeCode>${escapeXml(deliveryLocation.postal_code)}</ram:PostcodeCode>
+          <ram:LineOne>${escapeXml(deliveryLocation.street)}</ram:LineOne>
+          <ram:CityName>${escapeXml(deliveryLocation.city)}</ram:CityName>
+          <ram:CountryID>${countryCode(deliveryLocation.country)}</ram:CountryID>
+        </ram:PostalTradeAddress>
+      </ram:ShipToTradeParty>\n      `
         : "";
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -211,7 +349,7 @@ function generateCiiInvoiceXml(
 
   <rsm:ExchangedDocument>
     <ram:ID>${escapeXml(invoice.invoice_number)}</ram:ID>
-    <ram:TypeCode>380</ram:TypeCode>
+    <ram:TypeCode>${documentTypeCode}</ram:TypeCode>
     <ram:IssueDateTime>
       <udt:DateTimeString format="102">${issueDate}</udt:DateTimeString>
     </ram:IssueDateTime>
@@ -243,7 +381,7 @@ function generateCiiInvoiceXml(
       </ram:SellerTradeParty>
 
       <ram:BuyerTradeParty>
-        <ram:Name>${escapeXml(client.name)}</ram:Name>
+        ${buyerIdentifierXml}<ram:Name>${escapeXml(client.name)}</ram:Name>
         ${client.contact_person || client.phone || client.email?.trim() ? `<ram:DefinedTradeContact>
           <ram:PersonName>${escapeXml(client.contact_person || client.name)}</ram:PersonName>
           ${client.phone ? `<ram:TelephoneUniversalCommunication><ram:CompleteNumber>${escapeXml(client.phone)}</ram:CompleteNumber></ram:TelephoneUniversalCommunication>` : ""}
@@ -257,11 +395,11 @@ function generateCiiInvoiceXml(
         </ram:PostalTradeAddress>
         ${client.email?.trim() ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${escapeXml(client.email.trim())}</ram:URIID></ram:URIUniversalCommunication>` : (client.leitweg_id ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0204">${escapeXml(client.leitweg_id)}</ram:URIID></ram:URIUniversalCommunication>` : (client.vat_id ? `<ram:URIUniversalCommunication><ram:URIID schemeID="9930">${escapeXml(client.vat_id.replace(/\s+/g, ""))}</ram:URIID></ram:URIUniversalCommunication>` : ""))}
         ${client.vat_id ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${escapeXml(client.vat_id)}</ram:ID></ram:SpecifiedTaxRegistration>` : ""}
-      </ram:BuyerTradeParty>
+      </ram:BuyerTradeParty>${agreementRefsXml ? `\n      ${agreementRefsXml}` : ""}
     </ram:ApplicableHeaderTradeAgreement>
 
     <ram:ApplicableHeaderTradeDelivery>
-      <ram:ActualDeliverySupplyChainEvent>
+      ${shipToTradePartyXml}<ram:ActualDeliverySupplyChainEvent>
         <ram:OccurrenceDateTime>
           <udt:DateTimeString format="102">${deliveryDate}</udt:DateTimeString>
         </ram:OccurrenceDateTime>
@@ -274,15 +412,18 @@ function generateCiiInvoiceXml(
       ${paymentMeansXml}
       ${headerTaxXml}
       ${billingPeriodXml}
+      ${docAllowancesXml}
       ${paymentTermsXml}
 
       <ram:SpecifiedTradeSettlementHeaderMonetarySummation>
-        <ram:LineTotalAmount>${(invoice.subtotal || 0).toFixed(2)}</ram:LineTotalAmount>
-        <ram:TaxBasisTotalAmount>${(invoice.subtotal || 0).toFixed(2)}</ram:TaxBasisTotalAmount>
-        <ram:TaxTotalAmount currencyID="EUR">${(invoice.total_vat || 0).toFixed(2)}</ram:TaxTotalAmount>
-        <ram:GrandTotalAmount>${(invoice.total_gross || 0).toFixed(2)}</ram:GrandTotalAmount>
-        <ram:DuePayableAmount>${(invoice.total_gross || 0).toFixed(2)}</ram:DuePayableAmount>
-      </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+        <ram:LineTotalAmount>${lineTotalSum.toFixed(2)}</ram:LineTotalAmount>
+        ${allowanceTotalSum > 0 ? `<ram:AllowanceTotalAmount>${allowanceTotalSum.toFixed(2)}</ram:AllowanceTotalAmount>` : ""}
+        <ram:TaxBasisTotalAmount>${taxBasisTotalSum.toFixed(2)}</ram:TaxBasisTotalAmount>
+        <ram:TaxTotalAmount currencyID="EUR">${taxTotalSum.toFixed(2)}</ram:TaxTotalAmount>
+        <ram:GrandTotalAmount>${grandTotalSum.toFixed(2)}</ram:GrandTotalAmount>
+        ${totalPrepaidSum > 0 ? `<ram:TotalPrepaidAmount>${totalPrepaidSum.toFixed(2)}</ram:TotalPrepaidAmount>` : ""}
+        <ram:DuePayableAmount>${duePayableSum.toFixed(2)}</ram:DuePayableAmount>
+      </ram:SpecifiedTradeSettlementHeaderMonetarySummation>${invoiceReferencedDocXml ? `\n      ${invoiceReferencedDocXml}` : ""}
     </ram:ApplicableHeaderTradeSettlement>
   </rsm:SupplyChainTradeTransaction>
 </rsm:CrossIndustryInvoice>`;
@@ -342,7 +483,8 @@ export function generateDatevExport(invoices: Invoice[], company: Company): stri
         const amount = (inv.total_gross || 0).toFixed(2).replace(".", ",");
         const date = (inv.issue_date || "").slice(0, 10).replace(/-/g, "").slice(4); // MMDD
         const invNum = (inv.invoice_number || "").slice(0, 36);
-        const text = `Rechnung ${invNum}`.slice(0, 60);
+        const isCredit = inv.document_type === "credit_note";
+        const text = `${isCredit ? "Gutschrift" : "Rechnung"} ${invNum}`.slice(0, 60);
 
         // Standard SKR03: Erlöskonto 8400 (19% USt) or 8195 (Kleinunternehmer), Gegenkonto 10000 (Forderungen)
         const revenueAccount = company.is_small_business ? "8195" : "8400";
@@ -350,7 +492,7 @@ export function generateDatevExport(invoices: Invoice[], company: Company): stri
 
         return [
             amount,
-            `"S"`,
+            isCredit ? `"H"` : `"S"`,
             `"EUR"`,
             debtorAccount,
             revenueAccount,

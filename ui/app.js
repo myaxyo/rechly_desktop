@@ -401,13 +401,36 @@
     }
 
     // ─── View 0: Startup Menu / Home Dashboard ───
-    const money = value => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(value) || 0);
+    const money = value => {
+      const n = Number(value);
+      const safe = !Number.isFinite(n) || n === 0 ? 0 : n;
+      return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(safe);
+    };
+    function formatPdfAmount(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n === 0) return '0.00 €';
+      return n < 0 ? `−${Math.abs(n).toFixed(2)} €` : `${n.toFixed(2)} €`;
+    }
     const dateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.split('-').reverse().join('.') : '—';
     function localToday() {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     }
-    function isOverdue(inv) { return inv.status === 'sent' && inv.due_date && inv.due_date < localToday(); }
+    function invoiceTotalPrepaid(inv) {
+      if (!Array.isArray(inv?.prepayments) || !inv.prepayments.length) return 0;
+      const sum = inv.prepayments.reduce((acc, p) => acc + (Number.isFinite(Number(p?.amount)) && Number(p.amount) > 0 ? Math.round((Number(p.amount) + Number.EPSILON) * 100) / 100 : 0), 0);
+      return Math.round((sum + Number.EPSILON) * 100) / 100;
+    }
+    function invoiceDuePayable(inv) {
+      const gross = Number(inv?.total_gross) || 0;
+      const diff = Math.round(((gross - invoiceTotalPrepaid(inv)) + Number.EPSILON) * 100) / 100;
+      return diff === 0 ? 0 : diff;
+    }
+    function signedGross(inv) {
+      const gross = Number(inv?.total_gross) || 0;
+      return inv?.document_type === 'credit_note' ? -Math.abs(gross) : gross;
+    }
+    function isOverdue(inv) { return inv.document_type !== 'credit_note' && inv.status === 'sent' && inv.due_date && inv.due_date < localToday(); }
     function openInvoiceFilter(status) {
       invoiceFilter = status;
       document.getElementById('global-search').value = '';
@@ -416,10 +439,11 @@
     function renderDashboardView(container) {
       const invoices = currentStore.invoices || [];
       const clients = currentStore.clients || [];
-      const paid = invoices.filter(i => i.status === 'paid');
-      const open = invoices.filter(i => i.status === 'sent');
+      const paid = invoices.filter(i => i.status === 'paid' || (i.document_type === 'credit_note' && i.status !== 'draft'));
+      const open = invoices.filter(i => i.document_type !== 'credit_note' && i.status === 'sent');
       const overdue = invoices.filter(isOverdue);
-      const sum = list => list.reduce((n,i) => n + (Number(i.total_gross) || 0), 0);
+      const sum = list => list.reduce((n,i) => n + signedGross(i), 0);
+      const sumOpen = list => list.reduce((n,i) => n + invoiceDuePayable(i), 0);
       const recent = [...invoices].sort((a,b) => (b.created_at || 0) - (a.created_at || 0)).slice(0,5);
       const hour = new Date().getHours();
       container.innerHTML = `
@@ -428,14 +452,14 @@
           <p class="page-subtitle">Alles Wichtige auf einen Blick. Alle Beträge brutto, über den gesamten Datenbestand.</p></div>
           <button class="btn btn-primary" onclick="createNewInvoice()">+ Neue Rechnung</button></div>
         <div class="metrics-grid">
-          <button class="metric-card" onclick="openInvoiceFilter('paid')"><span class="metric-label">Bezahlt</span><strong class="metric-value">${money(sum(paid))}</strong><span class="metric-sub">${paid.length} Rechnungen · Zahlungseingänge</span></button>
-          <button class="metric-card" onclick="openInvoiceFilter('sent')"><span class="metric-label">Offene Forderungen</span><strong class="metric-value">${money(sum(open))}</strong><span class="metric-sub">${open.length} Rechnungen · noch ausstehend</span></button>
-          <button class="metric-card attention" onclick="openInvoiceFilter('overdue')"><span class="metric-label">Überfällig</span><strong class="metric-value">${money(sum(overdue))}</strong><span class="metric-sub">${overdue.length} Rechnungen · Zahlung prüfen</span></button>
+          <button class="metric-card" onclick="openInvoiceFilter('paid')"><span class="metric-label">Bezahlt (netto nach Gutschriften)</span><strong class="metric-value">${money(sum(paid))}</strong><span class="metric-sub">${paid.length} Dokumente · Zahlungseingänge</span></button>
+          <button class="metric-card" onclick="openInvoiceFilter('sent')"><span class="metric-label">Offene Forderungen</span><strong class="metric-value">${money(sumOpen(open))}</strong><span class="metric-sub">${open.length} Rechnungen · noch ausstehend</span></button>
+          <button class="metric-card attention" onclick="openInvoiceFilter('overdue')"><span class="metric-label">Überfällig</span><strong class="metric-value">${money(sumOpen(overdue))}</strong><span class="metric-sub">${overdue.length} Rechnungen · Zahlung prüfen</span></button>
           <button class="metric-card" onclick="showView('expenses')"><span class="metric-label">Erfasste Ausgaben</span><strong class="metric-value">${money((currentStore.expenses || []).reduce((n,e)=>n+(Number(e.amount_gross)||0),0))}</strong><span class="metric-sub">${(currentStore.expenses || []).length} Belege im Überblick</span></button>
         </div>
         <div class="workspace-grid"><section class="card recent-card"><div class="section-heading"><div><h2>Letzte Rechnungen</h2><p>Ihre zuletzt erstellten Dokumente</p></div><button class="btn btn-secondary btn-sm" onclick="openInvoiceFilter('all')">Alle anzeigen →</button></div>
           <div class="table-scroll"><table><thead><tr><th>Rechnung / Kunde</th><th>Fälligkeit</th><th class="numeric">Betrag</th><th>Status</th></tr></thead><tbody>
-          ${recent.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button><span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(i.total_gross)}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty-state"><h3>Platz für Ihre erste Rechnung</h3><p>Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.</p><button class="btn btn-primary" onclick="createNewInvoice()">Rechnung erstellen</button></div></td></tr>'}
+          ${recent.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button>${i.document_type === 'credit_note' ? ' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">Gutschrift</span>' : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(signedGross(i))}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty-state"><h3>Platz für Ihre erste Rechnung</h3><p>Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.</p><button class="btn btn-primary" onclick="createNewInvoice()">Rechnung erstellen</button></div></td></tr>'}
           </tbody></table></div></section>
           <aside class="card workflow-card"><div class="eyebrow">NÄCHSTE SCHRITTE</div><h2>Gut organisiert.</h2><p>Von der ersten Anfrage bis zur fertigen Abrechnung.</p>
           <button class="workflow-action" onclick="createNewOffer()"><span>01</span><div><b>Angebot erstellen</b><small>Leistungen planen und kalkulieren</small></div><span>→</span></button>
@@ -492,7 +516,7 @@
 
       let maxExisting = 0;
       for (const inv of (currentStore.invoices || [])) {
-        if (!inv.invoice_number) continue;
+        if (!inv.invoice_number || inv.document_type === 'credit_note') continue;
         const m = inv.invoice_number.trim().match(regex);
         if (m && m[1]) {
           const val = parseInt(m[1], 10);
@@ -504,6 +528,64 @@
       const nextCounter = Math.max(configuredCounter, maxExisting + 1);
 
       return formatInvoiceNumberString(pattern, nextCounter, date);
+    }
+
+    function getCalculatedNextCreditNoteNumber(date = new Date()) {
+      const year = date.getFullYear();
+      const pattern = 'GS-{YYYY}-{###}';
+      const regex = new RegExp(`^GS-${year}-(\\d+)$`);
+      let maxExisting = 0;
+      for (const inv of (currentStore.invoices || [])) {
+        const m = (inv.invoice_number || '').trim().match(regex);
+        if (m && m[1]) {
+          const val = parseInt(m[1], 10);
+          if (Number.isSafeInteger(val) && val > maxExisting) maxExisting = val;
+        }
+      }
+      return formatInvoiceNumberString(pattern, maxExisting + 1, date);
+    }
+
+    function createCreditNoteFromInvoice(id) {
+      const source = (currentStore.invoices || []).find(inv => inv.id === id);
+      if (!source) {
+        showToast('Rechnung nicht gefunden.', 'error');
+        return;
+      }
+      editingInvoiceId = null;
+      editorDocType = 'invoice';
+      const today = localToday();
+      invoiceDraftPrefill = {
+        document_type: 'credit_note',
+        client_id: source.client_id || '',
+        invoice_number: getCalculatedNextCreditNoteNumber(),
+        preceding_invoice_number: source.invoice_number || '',
+        preceding_invoice_date: source.issue_date || '',
+        issue_date: today,
+        due_date: today,
+        delivery_date: source.delivery_date || '',
+        delivery_date_until: source.delivery_date_until || '',
+        status: 'paid',
+        notes: source.notes || '',
+        payment_terms: `Gutschrift zu Rechnung ${source.invoice_number || ''}.`,
+        ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
+        ...(source.purchase_order_ref ? { purchase_order_ref: source.purchase_order_ref } : {}),
+        ...(source.project_ref ? { project_ref: source.project_ref } : {}),
+        ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
+        ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        items: (source.items || []).map(it => ({
+          description: it.description || '',
+          quantity: it.quantity || 1,
+          unit_of_measure: it.unit_of_measure || 'Stunde',
+          price: it.price || 0,
+          tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company?.is_small_business ? 0 : 19),
+          discount_percent: it.discount_percent || 0,
+          ...(it.is_discount ? { is_discount: true } : {}),
+          delivery_date: it.delivery_date || '',
+          delivery_date_until: it.delivery_date_until || '',
+        })),
+      };
+      showView('create-invoice');
+      showToast(`Gutschrift zu Rechnung ${source.invoice_number || ''} vorbereitet.`);
     }
 
     function formatServicePeriod(start, end) {
@@ -534,6 +616,11 @@
         status: 'draft',
         notes: source.notes || '',
         payment_terms: source.payment_terms || currentStore.company?.payment_terms_default || '',
+        ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
+        ...(source.purchase_order_ref ? { purchase_order_ref: source.purchase_order_ref } : {}),
+        ...(source.project_ref ? { project_ref: source.project_ref } : {}),
+        ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
+        ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
         items: (source.items || []).map(it => ({
           description: it.description || '',
           quantity: it.quantity || 1,
@@ -541,6 +628,7 @@
           price: it.price || 0,
           tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company?.is_small_business ? 0 : 19),
           discount_percent: it.discount_percent || 0,
+          ...(it.is_discount ? { is_discount: true } : {}),
           delivery_date: it.delivery_date || '',
           delivery_date_until: it.delivery_date_until || '',
         })),
@@ -629,6 +717,11 @@
         status: 'draft',
         notes: tpl.notes || '',
         payment_terms: tpl.payment_terms || currentStore.company?.payment_terms_default || '',
+        ...(typeof tpl.intro_text === 'string' ? { intro_text: tpl.intro_text } : {}),
+        ...(tpl.purchase_order_ref ? { purchase_order_ref: tpl.purchase_order_ref } : {}),
+        ...(tpl.project_ref ? { project_ref: tpl.project_ref } : {}),
+        ...(tpl.contract_ref ? { contract_ref: tpl.contract_ref } : {}),
+        ...(tpl.buyer_reference ? { buyer_reference: tpl.buyer_reference } : {}),
         items: (tpl.items || []).map(it => ({
           description: it.description || '',
           quantity: it.quantity || 1,
@@ -636,6 +729,7 @@
           price: it.price || 0,
           tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company?.is_small_business ? 0 : 19),
           discount_percent: it.discount_percent || 0,
+          ...(it.is_discount ? { is_discount: true } : {}),
           delivery_date: it.delivery_date || '',
           delivery_date_until: it.delivery_date_until || '',
         })),
@@ -658,6 +752,14 @@
         const termsInput = document.getElementById('inv-terms');
         if (termsInput) termsInput.value = tpl.payment_terms;
       }
+      if (typeof tpl.intro_text === 'string') {
+        const introInput = document.getElementById('inv-intro');
+        if (introInput) introInput.value = tpl.intro_text;
+      }
+      for (const [field, id] of [['purchase_order_ref','inv-po-ref'],['project_ref','inv-project-ref'],['contract_ref','inv-contract-ref'],['buyer_reference','inv-buyer-ref']]) {
+        const el = document.getElementById(id);
+        if (el && tpl[field]) el.value = tpl[field];
+      }
 
       const tbody = document.getElementById('inv-items-body');
       if (tbody && Array.isArray(tpl.items) && tpl.items.length > 0) {
@@ -670,7 +772,8 @@
             it.price || 0,
             it.tax_rate_percent !== undefined ? it.tax_rate_percent : 19,
             it.delivery_date || '',
-            it.delivery_date_until || ''
+            it.delivery_date_until || '',
+            Boolean(it.is_discount)
           );
         }
         calculateTotals();
@@ -707,18 +810,29 @@
             price,
             tax_rate_percent: vat,
           };
+          if (tr.dataset.discount === '1') item.is_discount = true;
           if (dDate) item.delivery_date = dDate;
           if (dUntil) item.delivery_date_until = dUntil;
           items.push(item);
         }
       });
 
+      const introInputEl = document.getElementById('inv-intro');
+      const poRefTpl = document.getElementById('inv-po-ref')?.value.trim() || '';
+      const projRefTpl = document.getElementById('inv-project-ref')?.value.trim() || '';
+      const contractRefTpl = document.getElementById('inv-contract-ref')?.value.trim() || '';
+      const buyerRefTpl = document.getElementById('inv-buyer-ref')?.value.trim() || '';
       const template = {
         id: `tpl-${Date.now()}`,
         name: name.trim(),
         client_id: clientId || null,
         items,
         payment_terms: document.getElementById('inv-terms')?.value || '',
+        ...(introInputEl ? { intro_text: introInputEl.value.replace(/\r\n?/g, '\n').trim() } : {}),
+        ...(poRefTpl ? { purchase_order_ref: poRefTpl } : {}),
+        ...(projRefTpl ? { project_ref: projRefTpl } : {}),
+        ...(contractRefTpl ? { contract_ref: contractRefTpl } : {}),
+        ...(buyerRefTpl ? { buyer_reference: buyerRefTpl } : {}),
         created_at: Date.now(),
       };
 
@@ -751,7 +865,7 @@
         <select aria-label="Rechnungen sortieren" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest','Zuletzt erstellt'],['due','Fälligkeit aufsteigend'],['amount','Betrag absteigend']].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <p class="result-count" role="status">${invoices.length} von ${all.length} Rechnungen${term ? ` · Suche: „${esc(term)}“` : ''}</p>
         <div class="table-scroll"><table><thead><tr><th>Rechnung / Kunde</th><th>Datum</th><th>Fällig</th><th class="numeric">Betrag</th><th>Status</th><th>Aktionen</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button><span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(i.total_gross)}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">XRechnung (XML)</button><button class="btn btn-secondary btn-sm" title="Rechnung duplizieren" onclick="duplicateInvoice('${i.id}')">📋 Duplizieren</button><button class="btn btn-danger-outline btn-sm" aria-label="Rechnung ${esc(i.invoice_number)} löschen" onclick="deleteInvoice('${i.id}')">Löschen</button></div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?'Keine passenden Rechnungen':'Ihre erste Rechnung beginnt hier'}</h3><p>${all.length?'Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.':'Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.'}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?'Filter zurücksetzen':'Rechnung erstellen'}</button></div></td></tr>`}
+        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button>${i.document_type === 'credit_note' ? ' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">Gutschrift</span>' : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}${i.preceding_invoice_number ? ` · zu ${esc(i.preceding_invoice_number)}` : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">Offen: ${money(invoiceDuePayable(i))}</span>` : ''}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">XRechnung (XML)</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="Gutschrift zu dieser Rechnung erstellen" onclick="createCreditNoteFromInvoice('${i.id}')">↩️ Gutschrift</button>` : ''}<button class="btn btn-secondary btn-sm" title="Rechnung duplizieren" onclick="duplicateInvoice('${i.id}')">📋 Duplizieren</button><button class="btn btn-danger-outline btn-sm" aria-label="Rechnung ${esc(i.invoice_number)} löschen" onclick="deleteInvoice('${i.id}')">Löschen</button></div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?'Keine passenden Rechnungen':'Ihre erste Rechnung beginnt hier'}</h3><p>${all.length?'Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.':'Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.'}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?'Filter zurücksetzen':'Rechnung erstellen'}</button></div></td></tr>`}
         </tbody></table></div></div>`;
     }
 
@@ -783,7 +897,29 @@
       const deliveryDateValue = inv ? (inv.delivery_date || '') : (prefill?.delivery_date || '');
       const deliveryUntilValue = inv ? (inv.delivery_date_until || '') : (prefill?.delivery_date_until || '');
       const termsValue = inv ? (inv.payment_terms || '') : (prefill?.payment_terms || (currentStore.company.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'));
+      const introValue = inv
+        ? resolveDocumentIntroText(docType, inv.intro_text, currentStore.company)
+        : (prefill && typeof prefill.intro_text === 'string'
+            ? prefill.intro_text
+            : resolveDocumentIntroText(docType, undefined, currentStore.company));
       const statusValue = inv ? inv.status : (prefill?.status || (isOffer ? 'draft' : 'sent'));
+      const invDocType = !isOffer ? ((inv?.document_type || prefill?.document_type) === 'credit_note' ? 'credit_note' : 'invoice') : 'offer';
+      const precedingNumValue = inv ? (inv.preceding_invoice_number || '') : (prefill?.preceding_invoice_number || '');
+      const precedingDateValue = inv ? (inv.preceding_invoice_date || '') : (prefill?.preceding_invoice_date || '');
+      const initialPrepayments = (!isOffer && Array.isArray(inv?.prepayments)) ? inv.prepayments : (!isOffer && Array.isArray(prefill?.prepayments) ? prefill.prepayments : []);
+      const poRefValue = inv ? (inv.purchase_order_ref || '') : (prefill?.purchase_order_ref || '');
+      const projectRefValue = inv ? (inv.project_ref || '') : (prefill?.project_ref || '');
+      const contractRefValue = inv ? (inv.contract_ref || '') : (prefill?.contract_ref || '');
+      const buyerRefValue = inv ? (inv.buyer_reference || '') : (prefill?.buyer_reference || '');
+      const hasAnyRef = Boolean(poRefValue || projectRefValue || contractRefValue || buyerRefValue);
+      const selectedClientObj = (currentStore.clients || []).find(c => c.id === selectedClientId) || null;
+      const invEInvoice = (!isOffer && inv?.e_invoice) ? inv.e_invoice : {};
+      const buyerGlnObj = invEInvoice.buyer_identifier || selectedClientObj?.buyer_identifier || null;
+      const deliveryObj = invEInvoice.delivery || null;
+      const hasAnyEInvoice = Boolean(buyerGlnObj?.value || deliveryObj?.name);
+      const clientDeliveryOptions = (selectedClientObj?.delivery_locations || [])
+        .map((loc, idx) => `<option value="${idx}">${esc(loc.name)} – ${esc(loc.city)}${loc.identifier?.value ? ` (GLN: ${esc(loc.identifier.value)})` : ''}</option>`)
+        .join('');
 
       const titleText = isEditing && inv ? `${docLabel} ${docNumber || ''} bearbeiten` : `${isOffer ? 'Neues Angebot' : 'Neue Rechnung'} erstellen`;
       const submitText = isEditing ? '💾 Änderungen speichern' : `${docLabel} speichern`;
@@ -817,6 +953,7 @@
           unit_of_measure: it.unit_of_measure || 'Stunde',
           price: it.price ?? 0,
           tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19),
+          is_discount: Boolean(it.is_discount),
           delivery_date: it.delivery_date || '',
           delivery_date_until: it.delivery_date_until || '',
         })).join('');
@@ -870,7 +1007,7 @@
           <div class="form-grid">
             <div class="form-group">
               <label>Kunde auswählen <button class="btn btn-secondary btn-sm" style="padding:1px 6px; font-size:11px;" onclick="showNewClientModal()">+ Neu</button></label>
-              <select id="inv-client">${clientOptions || '<option value="">Keine Kunden angelegt</option>'}</select>
+              <select id="inv-client" onchange="onInvoiceClientSelectionChange()">${clientOptions || '<option value="">Keine Kunden angelegt</option>'}</select>
             </div>
             <div class="form-group">
               <label>${isOffer ? 'Angebotsnummer' : 'Rechnungsnummer'}</label>
@@ -898,7 +1035,101 @@
               <label>Status</label>
               <select id="inv-status">${isOffer ? offerStatusOptions(statusValue) : invoiceStatusOptions(statusValue)}</select>
             </div>
+            ${!isOffer ? `
+            <div class="form-group">
+              <label for="inv-doc-type">Dokumenttyp</label>
+              <select id="inv-doc-type" onchange="onInvoiceDocumentTypeChange()">
+                <option value="invoice" ${invDocType !== 'credit_note' ? 'selected' : ''}>Rechnung (Typ 380)</option>
+                <option value="credit_note" ${invDocType === 'credit_note' ? 'selected' : ''}>Gutschrift / Storno (Typ 381)</option>
+              </select>
+            </div>
+            <div class="form-group" id="inv-preceding-num-group" style="display:${invDocType === 'credit_note' ? 'flex' : 'none'}; flex-direction:column;">
+              <label for="inv-preceding-num">Bezugsrechnung (BT-25, optional)</label>
+              <input type="text" id="inv-preceding-num" maxlength="200" value="${esc(precedingNumValue)}" placeholder="z. B. RE-2026-001">
+            </div>
+            <div class="form-group" id="inv-preceding-date-group" style="display:${invDocType === 'credit_note' ? 'flex' : 'none'}; flex-direction:column;">
+              <label for="inv-preceding-date">Datum Bezugsrechnung (BT-26)</label>
+              <input type="date" id="inv-preceding-date" value="${esc(precedingDateValue)}">
+            </div>` : ''}
           </div>
+
+          <details id="inv-references-section" ${hasAnyRef ? 'open' : ''} style="margin-top:16px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
+            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">Referenzen (optional) – Bestellnummer, Projekt, Vertrag, Aktenzeichen</summary>
+            <div class="form-grid" style="margin-top:12px;">
+              <div class="form-group">
+                <label for="inv-po-ref">Bestellnummer / Bestellreferenz (BT-13)</label>
+                <input type="text" id="inv-po-ref" maxlength="200" value="${esc(poRefValue)}" placeholder="z. B. PO-2026-1042">
+              </div>
+              <div class="form-group">
+                <label for="inv-project-ref">Projekt / Bauvorhaben (BT-11)</label>
+                <input type="text" id="inv-project-ref" maxlength="200" value="${esc(projectRefValue)}" placeholder="z. B. BV Hauptstraße 12">
+              </div>
+              <div class="form-group">
+                <label for="inv-contract-ref">Vertragsnummer (BT-12)</label>
+                <input type="text" id="inv-contract-ref" maxlength="200" value="${esc(contractRefValue)}" placeholder="z. B. V-2026-88">
+              </div>
+              <div class="form-group">
+                <label for="inv-buyer-ref">Aktenzeichen / Käuferreferenz (BT-10)</label>
+                <input type="text" id="inv-buyer-ref" maxlength="200" value="${esc(buyerRefValue)}" placeholder="z. B. AZ 4711/26">
+                <small style="font-size:11px; color:#64748b;">Wird als Käuferreferenz (BT-10) exportiert, sofern beim Kunden keine Leitweg-ID hinterlegt ist.</small>
+              </div>
+            </div>
+          </details>
+          ${!isOffer ? `
+          <details id="inv-einvoice-section" ${hasAnyEInvoice ? 'open' : ''} style="margin-top:10px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
+            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">E-Rechnung (optional) – Käufer-GLN & Lieferort</summary>
+            <div class="form-grid" style="margin-top:12px;">
+              <div class="form-group">
+                <label for="inv-buyer-gln-value">Käufer-GLN / Käuferkennung</label>
+                <input type="text" id="inv-buyer-gln-value" maxlength="200" value="${esc(buyerGlnObj?.value || '')}" placeholder="z. B. 4012345000009">
+              </div>
+              <div class="form-group">
+                <label for="inv-buyer-gln-scheme">Schema Käuferkennung</label>
+                <select id="inv-buyer-gln-scheme">
+                  <option value="0088" ${!buyerGlnObj?.value || buyerGlnObj?.scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+                  <option value="" ${buyerGlnObj?.value && !buyerGlnObj?.scheme ? 'selected' : ''}>Ohne Schema (interne Kennung)</option>
+                </select>
+              </div>
+              <div class="form-group" style="grid-column: span 2;">
+                <label for="inv-delivery-preset">Gespeicherte Lieferfiliale des Kunden übernehmen</label>
+                <select id="inv-delivery-preset" onchange="applyClientDeliveryPreset(this.value)">
+                  <option value="">— Keine Lieferfiliale vorausgewählt —</option>
+                  ${clientDeliveryOptions}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-name">Lieferort Name / Filiale</label>
+                <input type="text" id="inv-deliv-name" maxlength="200" value="${esc(deliveryObj?.name || '')}" placeholder="z. B. Lager Nord">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-street">Lieferort Straße & Nr.</label>
+                <input type="text" id="inv-deliv-street" maxlength="200" value="${esc(deliveryObj?.street || '')}" placeholder="Werkstraße 5">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-plz">Lieferort PLZ</label>
+                <input type="text" id="inv-deliv-plz" maxlength="20" value="${esc(deliveryObj?.postal_code || '')}" placeholder="20095">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-city">Lieferort Ort</label>
+                <input type="text" id="inv-deliv-city" maxlength="200" value="${esc(deliveryObj?.city || '')}" placeholder="Hamburg">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-country">Lieferort Land (ISO-2)</label>
+                <input type="text" id="inv-deliv-country" maxlength="2" value="${esc(deliveryObj?.country || 'DE')}" placeholder="DE">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-gln-value">Lieferort-GLN (optional)</label>
+                <input type="text" id="inv-deliv-gln-value" maxlength="200" value="${esc(deliveryObj?.identifier?.value || '')}" placeholder="z. B. 4012345000016">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-gln-scheme">Schema Lieferort-Kennung</label>
+                <select id="inv-deliv-gln-scheme">
+                  <option value="0088" ${!deliveryObj?.identifier?.value || deliveryObj?.identifier?.scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+                  <option value="" ${deliveryObj?.identifier?.value && !deliveryObj?.identifier?.scheme ? 'selected' : ''}>Ohne Schema</option>
+                </select>
+              </div>
+            </div>
+          </details>` : ''}
 
           <div style="display:flex; justify-content:space-between; align-items:center; margin: 20px 0 10px 0;">
             <div style="font-weight:700; font-size:14px;">${isOffer ? 'Angebotspositionen' : 'Rechnungspositionen'}</div>
@@ -930,6 +1161,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="addInvoiceItemRow()">+ Freie Position</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="add-discount-row-btn" onclick="addDiscountItemRow()">+ Rabattposition</button>
               ${products.length > 0 ? `
               <select id="inv-product-picker" class="product-picker" onchange="addProductItem(this.value); this.value = '';">
                 <option value="">📦 Aus Leistungen & Artikeln hinzufügen…</option>
@@ -945,9 +1177,32 @@
           </div>
 
           <div class="form-group" style="margin-top:20px;">
-            <label>Zahlungsbedingungen</label>
-            <textarea id="inv-terms" rows="2">${termsValue}</textarea>
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <label for="inv-intro" style="margin:0;">Einleitungstext (optional, DIN 5008 Klassisch)</label>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="setDocumentIntroField('')">Kein Text</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="setDocumentIntroField(resolveDocumentIntroText(editorDocType, undefined, currentStore.company))">Standard</button>
+              </div>
+            </div>
+            <textarea id="inv-intro" rows="2" maxlength="1000" placeholder="Leer lassen, um keinen Einleitungstext anzuzeigen">${esc(introValue)}</textarea>
           </div>
+
+          <div class="form-group" style="margin-top:16px;">
+            <label>Zahlungsbedingungen</label>
+            <textarea id="inv-terms" rows="2">${esc(termsValue)}</textarea>
+          </div>
+
+          ${!isOffer ? `
+          <details id="inv-prepayments-section" ${initialPrepayments.length ? 'open' : ''} style="margin-top:14px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
+            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">Anzahlungen / Abschläge abziehen (optional, Schlussrechnung · BT-113)</summary>
+            <p style="font-size:11.5px; color:#64748b; margin:8px 0 10px 0;">
+              Bereits geleistete Anzahlungen werden vom Zahlbetrag abgezogen (TotalPrepaidAmount / BT-113). Hinweis: Die umsatzsteuerliche Behandlung von Anzahlungs- und Schlussrechnungen liegt in Ihrer Verantwortung.
+            </p>
+            <div id="inv-prepayments-list" style="display:flex; flex-direction:column; gap:8px;">
+              ${initialPrepayments.map(p => buildPrepaymentRowHtml(p)).join('')}
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="add-prepayment-row-btn" style="margin-top:8px;" onclick="addPrepaymentRow()">+ Anzahlung / Abschlag hinzufügen</button>
+          </details>` : ''}
 
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:24px; padding-top:16px; border-top:1px solid var(--border);">
             <div id="inv-totals-display" style="font-size:14px; color:#475569;">
@@ -1004,8 +1259,9 @@
       const vat = item.tax_rate_percent !== undefined ? item.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19);
       const dDate = item.delivery_date || '';
       const dUntil = item.delivery_date_until || '';
+      const isDiscount = Boolean(item.is_discount);
       return `
-        <tr${isPlaceholder ? ' data-placeholder="1"' : ''}>
+        <tr${isPlaceholder ? ' data-placeholder="1"' : ''}${isDiscount ? ' data-discount="1"' : ''}>
           <td style="text-align:center;"><input type="checkbox" class="item-select-cb" aria-label="Position auswählen" onchange="updateInvoiceItemBulkBar()"></td>
           <td>
             <input type="text" class="item-desc" value="${esc(item.description || '')}" style="width:100%">
@@ -1018,7 +1274,7 @@
           </td>
           <td><input type="text" inputmode="decimal" class="item-qty" value="${esc(qty)}" style="width:70px" oninput="calculateTotals()"></td>
           <td><input type="text" class="item-unit" value="${esc(unit)}" style="width:80px"></td>
-          <td><input type="text" inputmode="decimal" class="item-price" value="${esc(price)}" step="0.01" style="width:90px" oninput="calculateTotals()"></td>
+          <td><input type="text" inputmode="decimal" class="item-price" value="${esc(price)}" placeholder="${isDiscount ? '-50,00' : '0,00'}" step="0.01" style="width:90px" oninput="calculateTotals()"></td>
           <td><input type="text" inputmode="decimal" class="item-vat" value="${esc(vat)}" style="width:70px" oninput="calculateTotals()"></td>
           <td>
             <div style="display:flex; gap:4px; white-space:nowrap;">
@@ -1043,12 +1299,13 @@
         unit_of_measure: tr.querySelector('.item-unit')?.value ?? 'Stunde',
         price: tr.querySelector('.item-price')?.value ?? 0,
         tax_rate_percent: tr.querySelector('.item-vat')?.value ?? 0,
+        is_discount: tr.dataset.discount === '1',
         delivery_date: tr.querySelector('.item-delivery-date')?.value ?? '',
         delivery_date_until: tr.querySelector('.item-delivery-until')?.value ?? '',
       };
     }
 
-    function addInvoiceItemRow(desc = '', qty = 1, unit = 'Stunde', price = 0, vat = 19, dDate = '', dUntil = '') {
+    function addInvoiceItemRow(desc = '', qty = 1, unit = 'Stunde', price = 0, vat = 19, dDate = '', dUntil = '', isDiscount = false) {
       const tbody = document.getElementById('inv-items-body');
       if (!tbody) return;
       const tr = createInvoiceItemRowElement({
@@ -1057,12 +1314,47 @@
         unit_of_measure: unit,
         price,
         tax_rate_percent: currentStore.company.is_small_business ? 0 : vat,
+        is_discount: isDiscount,
         delivery_date: dDate,
         delivery_date_until: dUntil,
       });
       tbody.appendChild(tr);
       calculateTotals();
       updateInvoiceItemBulkBar();
+      return tr;
+    }
+
+    function getDominantInvoiceVatRate() {
+      if (currentStore.company?.is_small_business) return 0;
+      const totalsByRate = new Map();
+      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+        const qty = parseDecimalInput(tr.querySelector('.item-qty')?.value);
+        const price = parseDecimalInput(tr.querySelector('.item-price')?.value);
+        const vat = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+        if (Number.isFinite(qty) && Number.isFinite(price) && Number.isFinite(vat) && qty * price > 0) {
+          totalsByRate.set(vat, (totalsByRate.get(vat) || 0) + qty * price);
+        }
+      });
+      if (!totalsByRate.size) return 19;
+      let bestRate = 19;
+      let bestTotal = -1;
+      for (const [rate, total] of totalsByRate) {
+        if (total > bestTotal) {
+          bestTotal = total;
+          bestRate = rate;
+        }
+      }
+      return bestRate;
+    }
+
+    function addDiscountItemRow() {
+      const rate = getDominantInvoiceVatRate();
+      const tr = addInvoiceItemRow('Rabatt', 1, 'Pauschal', '', rate, '', '', true);
+      const priceInput = tr?.querySelector('.item-price');
+      if (priceInput) {
+        priceInput.focus();
+        priceInput.select();
+      }
     }
 
     function duplicateInvoiceItemRow(btn) {
@@ -1141,25 +1433,100 @@
       if (lastQty) { lastQty.focus(); lastQty.select(); }
     }
 
+    function onInvoiceDocumentTypeChange() {
+      const docType = document.getElementById('inv-doc-type')?.value || 'invoice';
+      const isCredit = docType === 'credit_note';
+      const numGroup = document.getElementById('inv-preceding-num-group');
+      const dateGroup = document.getElementById('inv-preceding-date-group');
+      if (numGroup) numGroup.style.display = isCredit ? 'flex' : 'none';
+      if (dateGroup) dateGroup.style.display = isCredit ? 'flex' : 'none';
+      if (!editingInvoiceId) {
+        const numInput = document.getElementById('inv-num');
+        if (numInput) {
+          if (isCredit && !numInput.value.startsWith('GS-')) {
+            numInput.value = getCalculatedNextCreditNoteNumber();
+          } else if (!isCredit && numInput.value.startsWith('GS-')) {
+            numInput.value = getCalculatedNextInvoiceNumber();
+          }
+        }
+      }
+      calculateTotals();
+    }
+
+    function buildPrepaymentRowHtml(prep = {}) {
+      return `
+        <div class="prepayment-row" style="display:grid; grid-template-columns: 140px 120px 1fr 1fr auto; gap:8px; align-items:center;">
+          <input type="date" class="prep-date" value="${esc(prep.date || localToday())}" title="Zahlungsdatum">
+          <input type="text" inputmode="decimal" class="prep-amount" value="${esc(prep.amount !== undefined ? prep.amount : '')}" placeholder="Betrag (€)" oninput="calculateTotals()">
+          <input type="text" class="prep-inv-num" maxlength="200" value="${esc(prep.invoice_number || '')}" placeholder="Abschlags-Nr. (optional)">
+          <input type="text" class="prep-ref" maxlength="200" value="${esc(prep.reference || '')}" placeholder="Verwendungszweck / Hinweis">
+          <button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="this.closest('.prepayment-row').remove(); calculateTotals();">✕</button>
+        </div>
+      `;
+    }
+
+    function addPrepaymentRow(prep = {}) {
+      const list = document.getElementById('inv-prepayments-list');
+      if (!list) return;
+      const wrap = document.createElement('div');
+      wrap.innerHTML = buildPrepaymentRowHtml(prep).trim();
+      list.appendChild(wrap.firstElementChild);
+      calculateTotals();
+    }
+
+    function readPrepaymentsFromDom() {
+      const result = [];
+      document.querySelectorAll('#inv-prepayments-list .prepayment-row').forEach(row => {
+        const date = row.querySelector('.prep-date')?.value?.trim() || '';
+        const amtRaw = row.querySelector('.prep-amount')?.value?.trim() || '';
+        const invNum = row.querySelector('.prep-inv-num')?.value?.trim() || '';
+        const ref = row.querySelector('.prep-ref')?.value?.trim() || '';
+        if (!amtRaw && !invNum && !ref) return;
+        const amount = parseDecimalInput(amtRaw);
+        result.push({
+          date,
+          amount,
+          ...(invNum ? { invoice_number: invNum } : {}),
+          ...(ref ? { reference: ref } : {}),
+        });
+      });
+      return result;
+    }
+
     function calculateTotals() {
+      const roundCents = n => {
+        const r = Math.round((n + Number.EPSILON) * 100) / 100;
+        return r === 0 ? 0 : r;
+      };
+      const groups = new Map();
+      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+        const qtyRaw = parseDecimalInput(tr.querySelector('.item-qty')?.value);
+        const priceRaw = parseDecimalInput(tr.querySelector('.item-price')?.value);
+        const vatRaw = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+        const qty = Number.isFinite(qtyRaw) ? qtyRaw : 0;
+        const price = Number.isFinite(priceRaw) ? priceRaw : 0;
+        const vat = Number.isFinite(vatRaw) ? vatRaw : 0;
+        const net = roundCents(qty * price);
+        groups.set(vat, roundCents((groups.get(vat) || 0) + net));
+      });
       let subtotal = 0;
       let totalVat = 0;
-      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
-        const qty = parseDecimalInput(tr.querySelector('.item-qty')?.value) || 0;
-        const price = parseDecimalInput(tr.querySelector('.item-price')?.value) || 0;
-        const vat = parseDecimalInput(tr.querySelector('.item-vat')?.value) || 0;
-        const net = Math.round((qty * price + Number.EPSILON) * 100) / 100;
-        subtotal += net;
-        totalVat += Math.round((net * vat / 100 + Number.EPSILON) * 100) / 100;
-      });
-      subtotal = Math.round(subtotal * 100) / 100;
-      totalVat = Math.round(totalVat * 100) / 100;
-      const gross = Math.round((subtotal + totalVat) * 100) / 100;
+      for (const [rate, net] of groups) {
+        subtotal = roundCents(subtotal + net);
+        totalVat = roundCents(totalVat + roundCents((net * rate) / 100));
+      }
+      const gross = roundCents(subtotal + totalVat);
+      const prepayments = readPrepaymentsFromDom();
+      const totalPrepaid = roundCents(prepayments.reduce((acc, p) => acc + (Number.isFinite(p.amount) && p.amount > 0 ? roundCents(p.amount) : 0), 0));
+      const duePayable = roundCents(gross - totalPrepaid);
       const el = document.getElementById('inv-totals-display');
       if (el) {
-        el.innerHTML = `Gesamt Netto: <b>${money(subtotal)}</b> | MwSt: <b>${money(totalVat)}</b> | Brutto: <b style="color:#0f172a; font-size:16px;">${money(gross)}</b>`;
+        const prepaidInfo = totalPrepaid > 0
+          ? ` | Abschläge: <b>−${money(totalPrepaid)}</b> | Noch zu zahlen: <b style="color:#2563eb; font-size:16px;">${money(duePayable)}</b>`
+          : '';
+        el.innerHTML = `Gesamt Netto: <b>${money(subtotal)}</b> | MwSt: <b>${money(totalVat)}</b> | Brutto: <b style="color:#0f172a; font-size:16px;">${money(gross)}</b>${prepaidInfo}`;
       }
-      return { subtotal, totalVat, totalGross: gross };
+      return { subtotal, totalVat, totalGross: gross, totalPrepaid, duePayable };
     }
 
     async function executeAiQuickFill() {
@@ -1231,12 +1598,60 @@
       const rows = [...document.querySelectorAll('#inv-items-body tr')];
       if (!rows.length) return {message:'Bitte fügen Sie mindestens eine Position hinzu.'};
       for (const row of rows) {
-        for (const [selector, valid, message] of [
-          ['.item-desc', v => v.trim().length > 0, 'Bitte beschreiben Sie jede Position.'],
-          ['.item-qty', v => v !== '' && Number.isFinite(parseDecimalInput(v)) && parseDecimalInput(v)>0, 'Die Menge muss größer als null sein.'],
-          ['.item-price', v => v !== '' && Number.isFinite(parseDecimalInput(v)) && parseDecimalInput(v)>=0, 'Bitte geben Sie einen gültigen, nicht negativen Preis ein.'],
-          ['.item-vat', v => v !== '' && Number.isFinite(parseDecimalInput(v)) && parseDecimalInput(v)>=0 && parseDecimalInput(v)<=100, 'Der Steuersatz muss zwischen 0 und 100 liegen.']
-        ]) { const element=row.querySelector(selector); if (!valid(element.value)) return {element,message}; }
+        const descEl = row.querySelector('.item-desc');
+        if (!descEl.value.trim().length) return { element: descEl, message: 'Bitte beschreiben Sie jede Position.' };
+        const qtyEl = row.querySelector('.item-qty');
+        const qty = parseDecimalInput(qtyEl.value);
+        if (qtyEl.value.trim() === '' || !Number.isFinite(qty) || qty === 0) {
+          return { element: qtyEl, message: 'Die Menge muss eine gültige Zahl ungleich null sein.' };
+        }
+        const priceEl = row.querySelector('.item-price');
+        const price = parseDecimalInput(priceEl.value);
+        if (priceEl.value.trim() === '' || !Number.isFinite(price)) {
+          return { element: priceEl, message: 'Bitte geben Sie einen gültigen Preis ein.' };
+        }
+        if (qty < 0 && price < 0) {
+          return { element: priceEl, message: 'Menge und Preis dürfen nicht beide negativ sein.' };
+        }
+        const vatEl = row.querySelector('.item-vat');
+        const vat = parseDecimalInput(vatEl.value);
+        if (vatEl.value.trim() === '' || !Number.isFinite(vat) || vat < 0 || vat > 100) {
+          return { element: vatEl, message: 'Der Steuersatz muss zwischen 0 und 100 liegen.' };
+        }
+      }
+      const totals = calculateTotals();
+      if (totals.totalGross < 0) {
+        return { message: 'Der Gesamtbetrag darf nicht negativ sein.' };
+      }
+      if (!isOffer) {
+        const preps = readPrepaymentsFromDom();
+        for (const prep of preps) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(prep.date)) {
+            return { message: 'Bitte geben Sie ein gültiges Datum für jede Anzahlung an.' };
+          }
+          if (!Number.isFinite(prep.amount) || prep.amount <= 0) {
+            return { message: 'Der Betrag jeder Anzahlung muss größer als null sein.' };
+          }
+        }
+        if (totals.totalPrepaid > totals.totalGross) {
+          return { message: 'Die Summe der Anzahlungen darf den Bruttobetrag nicht übersteigen.' };
+        }
+      }
+      const introEl = document.getElementById('inv-intro');
+      if (introEl && introEl.value.replace(/\r\n?/g, '\n').trim().length > MAX_INTRO_TEXT_LENGTH) {
+        return { element: introEl, message: `Der Einleitungstext darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.` };
+      }
+      for (const [id, label] of [
+        ['inv-po-ref', 'Die Bestellnummer'],
+        ['inv-project-ref', 'Die Projekt-/Bauvorhaben-Referenz'],
+        ['inv-contract-ref', 'Die Vertragsnummer'],
+        ['inv-buyer-ref', 'Das Aktenzeichen / die Käuferreferenz'],
+      ]) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        const val = el.value.trim();
+        if (val.length > 200) return { element: el, message: `${label} darf maximal 200 Zeichen lang sein.` };
+        if (/[\x00-\x1F\x7F]/.test(val)) return { element: el, message: `${label} darf keine Steuerzeichen enthalten.` };
       }
       return null;
     }
@@ -1256,12 +1671,18 @@
         const items = [];
         document.querySelectorAll('#inv-items-body tr').forEach(tr => {
           const desc = tr.querySelector('.item-desc').value.trim();
-          const qty = parseDecimalInput(tr.querySelector('.item-qty').value) || 1;
-          const unit = tr.querySelector('.item-unit').value.trim() || 'Stück';
-          const price = parseDecimalInput(tr.querySelector('.item-price').value) || 0;
+          let qty = parseDecimalInput(tr.querySelector('.item-qty').value);
+          let price = parseDecimalInput(tr.querySelector('.item-price').value);
           const vat = parseDecimalInput(tr.querySelector('.item-vat').value) || 0;
+          const unit = tr.querySelector('.item-unit').value.trim() || 'Stück';
           const itDDate = tr.querySelector('.item-delivery-date')?.value?.trim();
           const itDUntil = tr.querySelector('.item-delivery-until')?.value?.trim();
+          if (!Number.isFinite(qty) || qty === 0) qty = 1;
+          if (!Number.isFinite(price)) price = 0;
+          if (qty < 0 && price > 0) {
+            qty = Math.abs(qty);
+            price = -price;
+          }
           if (desc) {
             const itObj = {
               description: desc,
@@ -1270,6 +1691,7 @@
               price,
               tax_rate_percent: vat,
             };
+            if (tr.dataset.discount === '1') itObj.is_discount = true;
             if (itDDate) itObj.delivery_date = itDDate;
             if (itDUntil) itObj.delivery_date_until = itDUntil;
             items.push(itObj);
@@ -1279,12 +1701,69 @@
         const totals = calculateTotals();
         const deliveryDate = document.getElementById('inv-delivery-date')?.value?.trim();
         const deliveryDateUntil = document.getElementById('inv-delivery-until')?.value?.trim();
+        const introEl = document.getElementById('inv-intro');
+        const introText = introEl ? introEl.value.replace(/\r\n?/g, '\n').trim() : undefined;
+        const poRef = document.getElementById('inv-po-ref')?.value.trim() || '';
+        const projectRef = document.getElementById('inv-project-ref')?.value.trim() || '';
+        const contractRef = document.getElementById('inv-contract-ref')?.value.trim() || '';
+        const buyerRef = document.getElementById('inv-buyer-ref')?.value.trim() || '';
+        const refPatch = {
+          purchase_order_ref: poRef,
+          project_ref: projectRef,
+          contract_ref: contractRef,
+          buyer_reference: buyerRef,
+        };
+        let invoiceEInvoice;
+        if (editorDocType !== 'offer') {
+          const buyerGlnVal = document.getElementById('inv-buyer-gln-value')?.value.trim() || '';
+          const buyerGlnScheme = document.getElementById('inv-buyer-gln-scheme')?.value || '';
+          const delivName = document.getElementById('inv-deliv-name')?.value.trim() || '';
+          const delivStreet = document.getElementById('inv-deliv-street')?.value.trim() || '';
+          const delivPlz = document.getElementById('inv-deliv-plz')?.value.trim() || '';
+          const delivCity = document.getElementById('inv-deliv-city')?.value.trim() || '';
+          const delivCountry = (document.getElementById('inv-deliv-country')?.value.trim() || 'DE').toUpperCase();
+          const delivGlnVal = document.getElementById('inv-deliv-gln-value')?.value.trim() || '';
+          const delivGlnScheme = document.getElementById('inv-deliv-gln-scheme')?.value || '';
+          const builtEInvoice = {};
+          if (buyerGlnVal) {
+            builtEInvoice.buyer_identifier = validatePartyIdentifierInput(buyerGlnVal, buyerGlnScheme);
+          }
+          if (currentStore.company?.seller_identifier?.value) {
+            builtEInvoice.seller_identifier = currentStore.company.seller_identifier;
+          }
+          if (delivName || delivStreet || delivPlz || delivCity || delivGlnVal) {
+            if (!delivName || !delivStreet || !delivPlz || !delivCity || !/^[A-Z]{2}$/.test(delivCountry)) {
+              showToast('Lieferort: Name, Straße, PLZ, Ort und zweistelliges Länderkürzel erforderlich.', 'error');
+              return;
+            }
+            builtEInvoice.delivery = {
+              name: delivName,
+              street: delivStreet,
+              postal_code: delivPlz,
+              city: delivCity,
+              country: delivCountry,
+              ...(delivGlnVal ? { identifier: validatePartyIdentifierInput(delivGlnVal, delivGlnScheme) } : {}),
+            };
+          }
+          if (Object.keys(builtEInvoice).length) invoiceEInvoice = builtEInvoice;
+        }
+        const docTypeSelected = editorDocType !== 'offer' ? (document.getElementById('inv-doc-type')?.value || 'invoice') : undefined;
+        const precedingNum = editorDocType !== 'offer' ? (document.getElementById('inv-preceding-num')?.value.trim() || '') : '';
+        const precedingDate = editorDocType !== 'offer' ? (document.getElementById('inv-preceding-date')?.value.trim() || '') : '';
+        const prepayments = editorDocType !== 'offer' ? readPrepaymentsFromDom() : [];
         const invoiceData = {
           client_id: clientId,
+          document_type: docTypeSelected,
+          preceding_invoice_number: precedingNum,
+          preceding_invoice_date: precedingDate,
+          prepayments: prepayments.length ? prepayments : null,
           invoice_number: document.getElementById('inv-num').value.trim(),
           issue_date: document.getElementById('inv-date').value,
           due_date: document.getElementById('inv-due').value,
           payment_terms: document.getElementById('inv-terms').value,
+          ...(introText !== undefined ? { intro_text: introText } : {}),
+          ...refPatch,
+          e_invoice: invoiceEInvoice || null,
           items,
           subtotal: totals.subtotal,
           total_vat: totals.totalVat,
@@ -1301,6 +1780,8 @@
             issue_date: invoiceData.issue_date,
             valid_until: invoiceData.due_date,
             payment_terms: invoiceData.payment_terms,
+            ...(introText !== undefined ? { intro_text: introText } : {}),
+            ...refPatch,
             items,
             subtotal: totals.subtotal,
             total_vat: totals.totalVat,
@@ -1387,177 +1868,413 @@
     let activePreviewInvoiceId = null;
     let activePreviewKind = 'invoice';
 
+    const MAX_INTRO_TEXT_LENGTH = 1000;
+    const INTRO_PRESETS = {
+      invoice: {
+        wir: 'Sehr geehrte Damen und Herren, wir bedanken uns für Ihren Auftrag und stellen folgende Positionen in Rechnung:',
+        ich: 'Sehr geehrte Damen und Herren, ich bedanke mich für Ihren Auftrag und stelle folgende Positionen in Rechnung:',
+        none: '',
+      },
+      offer: {
+        wir: 'Sehr geehrte Damen und Herren, vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:',
+        ich: 'Sehr geehrte Damen und Herren, vielen Dank für Ihre Anfrage. Gerne biete ich Ihnen folgende Leistungen an:',
+        none: '',
+      },
+    };
+
+    function resolveDocumentIntroText(kind, docIntroText, comp) {
+      const safeKind = kind === 'offer' ? 'offer' : 'invoice';
+      if (typeof docIntroText === 'string') {
+        return docIntroText.replace(/\r\n?/g, '\n').trim();
+      }
+      const companyDefault = safeKind === 'offer' ? comp?.intro_text_offer : comp?.intro_text_invoice;
+      if (typeof companyDefault === 'string') {
+        return companyDefault.replace(/\r\n?/g, '\n').trim();
+      }
+      return INTRO_PRESETS[safeKind].wir;
+    }
+
+    function formatIntroHtml(text) {
+      const cleaned = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+      if (!cleaned) return '';
+      return esc(cleaned).replace(/\n/g, '<br>');
+    }
+
+    function setDocumentIntroField(value) {
+      const el = document.getElementById('inv-intro');
+      if (el) el.value = value ?? '';
+    }
+
+    function applySettingsIntroPreset(kind, preset) {
+      const id = kind === 'offer' ? 'set-intro-offer' : 'set-intro-invoice';
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.value = INTRO_PRESETS[kind === 'offer' ? 'offer' : 'invoice'][preset] ?? '';
+    }
+
     const PRINT_LABELS = {
       invoice: {
         number: 'Rechnungs-Nr.', date: 'Rechnungsdatum', due: 'Zahlbar bis', dueShort: 'Fälligkeitsdatum', dueCaps: 'FÄLLIGKEIT',
         title: 'Rechnung', titleCaps: 'RECHNUNG', recipientCaps: 'RECHNUNGSEMPFÄNGER', detailsCaps: 'RECHNUNGSDETAILS',
-        intro: 'Sehr geehrte Damen und Herren, wir bedanken uns für Ihren Auftrag und stellen folgende Positionen in Rechnung:',
+        intro: INTRO_PRESETS.invoice.wir,
         total: 'Zahlbetrag:', paymentBox: '💳 Zahlungsanweisung & Bankverbindung', showDelivery: true,
       },
       offer: {
         number: 'Angebots-Nr.', date: 'Angebotsdatum', due: 'Gültig bis', dueShort: 'Gültig bis', dueCaps: 'GÜLTIG BIS',
         title: 'Angebot', titleCaps: 'ANGEBOT', recipientCaps: 'EMPFÄNGER', detailsCaps: 'ANGEBOTSDETAILS',
-        intro: 'Sehr geehrte Damen und Herren, vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:',
-        total: 'Angebotssumme:', paymentBox: '💳 Zahlungsbedingungen & Bankverbindung', showDelivery: false,
+        intro: INTRO_PRESETS.offer.wir,
+        total: 'Angebotssumme:', paymentBox: '💳 Zahlungsbedingungen & Bankverbindung', showDelivery: false, isCreditNote: false,
+      },
+      credit_note: {
+        number: 'Gutschrift-Nr.', date: 'Gutschriftdatum', due: 'Datum', dueShort: 'Datum', dueCaps: 'DATUM',
+        title: 'Gutschrift', titleCaps: 'GUTSCHRIFT', recipientCaps: 'EMPFÄNGER', detailsCaps: 'GUTSCHRIFTSDETAILS',
+        intro: 'Sehr geehrte Damen und Herren, wir schreiben Ihnen folgende Positionen gut:',
+        total: 'Gutschriftbetrag:', paymentBox: '💳 Gutschrifts- & Erstattungshinweis', showDelivery: true, isCreditNote: true,
       },
     };
     let printLabels = PRINT_LABELS.invoice;
 
-    function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
-      const returnAddress = `${comp.name || 'Meine Firma'} • ${comp.address_line1 || ''} • ${comp.postal_code || ''} ${comp.city || ''}`;
+    function validGtinDigits(value) {
+      if (!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(value)) return false;
+      let sum = 0;
+      for (let i = value.length - 2, weight = 3; i >= 0; i--, weight = 4 - weight) {
+        sum += Number(value[i]) * weight;
+      }
+      return (10 - (sum % 10)) % 10 === Number(value.charAt(value.length - 1));
+    }
+
+    function validatePartyIdentifierInput(rawValue, rawScheme) {
+      const value = String(rawValue ?? '').trim();
+      if (!value) return undefined;
+      const scheme = String(rawScheme ?? '').trim();
+      if (scheme && scheme !== '0088') {
+        throw new Error('Unterstütztes Schema: GLN (0088) oder ohne Schema.');
+      }
+      if (scheme === '0088' && (value.length !== 13 || !validGtinDigits(value))) {
+        throw new Error('GLN: 13 Ziffern mit gültiger Prüfziffer erforderlich.');
+      }
+      return { value, ...(scheme ? { scheme: '0088' } : {}) };
+    }
+
+    function formatPartyIdentifierPlain(id) {
+      if (!id?.value) return '';
+      return id.scheme === '0088' ? `GLN: ${id.value}` : `Kennung: ${id.value}`;
+    }
+
+    function formatDeliveryLocationPlain(delivery) {
+      if (!delivery) return '';
+      const parts = [
+        delivery.name,
+        delivery.street,
+        `${delivery.postal_code || ''} ${delivery.city || ''}`.trim(),
+        delivery.country && String(delivery.country).toUpperCase() !== 'DE' ? delivery.country : '',
+      ].filter(Boolean);
+      const base = parts.join(', ');
+      if (!delivery.identifier?.value) return base;
+      return `${base} (${formatPartyIdentifierPlain(delivery.identifier)})`;
+    }
+
+    function onInvoiceClientSelectionChange() {
+      const clientId = document.getElementById('inv-client')?.value;
+      const client = (currentStore.clients || []).find(c => c.id === clientId);
+      const glnInput = document.getElementById('inv-buyer-gln-value');
+      const schemeSelect = document.getElementById('inv-buyer-gln-scheme');
+      if (glnInput && schemeSelect) {
+        glnInput.value = client?.buyer_identifier?.value || '';
+        schemeSelect.value = client?.buyer_identifier?.value ? (client.buyer_identifier.scheme || '') : '0088';
+      }
+      const preset = document.getElementById('inv-delivery-preset');
+      if (preset) {
+        const opts = (client?.delivery_locations || [])
+          .map((loc, idx) => `<option value="${idx}">${esc(loc.name)} – ${esc(loc.city)}${loc.identifier?.value ? ` (GLN: ${esc(loc.identifier.value)})` : ''}</option>`)
+          .join('');
+        preset.innerHTML = `<option value="">— Keine Lieferfiliale vorausgewählt —</option>${opts}`;
+      }
+    }
+
+    function applyClientDeliveryPreset(indexStr) {
+      if (indexStr === '') return;
+      const clientId = document.getElementById('inv-client')?.value;
+      const client = (currentStore.clients || []).find(c => c.id === clientId);
+      const loc = (client?.delivery_locations || [])[Number(indexStr)];
+      if (!loc) return;
+      document.getElementById('inv-deliv-name').value = loc.name || '';
+      document.getElementById('inv-deliv-street').value = loc.street || '';
+      document.getElementById('inv-deliv-plz').value = loc.postal_code || '';
+      document.getElementById('inv-deliv-city').value = loc.city || '';
+      document.getElementById('inv-deliv-country').value = loc.country || 'DE';
+      document.getElementById('inv-deliv-gln-value').value = loc.identifier?.value || '';
+      document.getElementById('inv-deliv-gln-scheme').value = loc.identifier?.value ? (loc.identifier.scheme || '') : '0088';
+    }
+
+    function documentReferenceEntries(inv) {
+      return [
+        inv.preceding_invoice_number ? { label: 'Bezugsrechnung', value: inv.preceding_invoice_date ? `${inv.preceding_invoice_number} (${dateLabel(inv.preceding_invoice_date)})` : inv.preceding_invoice_number } : null,
+        inv.purchase_order_ref ? { label: 'Bestellnummer', value: inv.purchase_order_ref } : null,
+        inv.project_ref ? { label: 'Projekt / Bauvorhaben', value: inv.project_ref } : null,
+        inv.contract_ref ? { label: 'Vertragsnummer', value: inv.contract_ref } : null,
+        inv.buyer_reference ? { label: 'Aktenzeichen', value: inv.buyer_reference } : null,
+      ].filter(Boolean);
+    }
+
+    function buildPrepaymentsSummaryHtml(inv, styleVariant = 'classic') {
+      const preps = Array.isArray(inv?.prepayments) ? inv.prepayments.filter(p => Number(p?.amount) > 0) : [];
+      if (!preps.length) return '';
+      const totalPrepaid = invoiceTotalPrepaid(inv);
+      const duePayable = invoiceDuePayable(inv);
+      const rows = preps.map(p => {
+        const meta = [dateLabel(p.date), p.invoice_number, p.reference].filter(Boolean).join(' · ');
+        return `<div style="display:flex; justify-content:space-between; font-size:8.5pt; color:#64748b; margin-top:4px;"><span>Abschlag (${esc(meta)})</span><span>${formatPdfAmount(-Math.abs(p.amount))}</span></div>`;
+      }).join('');
+      const dueRow = styleVariant === 'modern'
+        ? `<div style="display:flex; justify-content:space-between; align-items:center; background:#0f172a; color:#ffffff; padding:8px 12px; border-radius:6px; margin-top:8px;"><span style="font-size:9.5pt; font-weight:700;">Noch zu zahlen:</span><span style="font-size:12pt; font-weight:800;">${formatPdfAmount(duePayable)}</span></div>`
+        : `<div style="display:flex; justify-content:space-between; font-size:11.5pt; font-weight:800; color:#0f172a; border-top:1.5px solid #0f172a; padding-top:5px; margin-top:6px;"><span>Noch zu zahlen:</span><span>${formatPdfAmount(duePayable)}</span></div>`;
       return `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; font-size: 10pt; line-height: 1.45;">
-          
-          <!-- DIN 5008 Header: Left Address Window & Right Meta Block -->
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 35px;">
-            
-            <!-- Left: Absenderzeile + Anschriftfeld DIN 5008 (45mm) -->
-            <div style="width: 58%; min-height: 48mm; padding-top: 8px;">
-              <div style="font-size: 8pt; color: #64748b; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 10px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-                ${returnAddress}
-              </div>
-              <div style="font-size: 11pt; color: #0f172a; line-height: 1.4;">
-                <b>${client.name || 'Kunde'}</b><br>
-                ${client.contact_person ? `${client.contact_person}<br>` : ''}
-                ${client.address_line1 || ''}<br>
-                ${client.postal_code || ''} ${client.city || ''}
-                ${client.leitweg_id ? `<br><span style="font-size:8.5pt; color:#64748b;">Leitweg-ID: ${client.leitweg_id}</span>` : ''}
-              </div>
-            </div>
-
-            <!-- Right: DIN Meta Information Block -->
-            <div style="width: 38%; text-align: left; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px 16px;">
-              ${comp.logo_base64 ? `<div style="margin-bottom: 12px; display: flex; align-items: center;"><img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 52px; max-width: 100%; object-fit: contain; display: block;"></div>` : ''}
-              <div style="font-size: 15pt; font-weight: 800; color: #0f172a; margin-bottom: 2px;">${comp.name || 'Meine Firma'}</div>
-              <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 12px;">${comp.legal_form || 'Unternehmen'}</div>
-              
-              <table style="width: 100%; font-size: 9pt; border-collapse: collapse;">
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">${printLabels.number}:</td>
-                  <td style="font-weight: 700; text-align: right; padding: 2px 0;">${inv.invoice_number}</td>
-                </tr>
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">${printLabels.date}:</td>
-                  <td style="text-align: right; padding: 2px 0;">${dateLabel(inv.issue_date)}</td>
-                </tr>
-                ${printLabels.showDelivery ? `<tr>
-                  <td style="color: #64748b; padding: 2px 0;">Liefer-/Leistung:</td>
-                  <td style="text-align: right; padding: 2px 0;">${formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date)}</td>
-                </tr>` : ''}
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">${printLabels.due}:</td>
-                  <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${dateLabel(inv.due_date)}</td>
-                </tr>
-                ${client.vat_id ? `
-                <tr>
-                  <td style="color: #64748b; padding: 2px 0;">USt-IdNr. Kunde:</td>
-                  <td style="text-align: right; padding: 2px 0; font-size: 8pt;">${client.vat_id}</td>
-                </tr>` : ''}
-              </table>
-            </div>
+        <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #cbd5e1;">
+          ${rows}
+          <div style="display:flex; justify-content:space-between; font-size:9pt; font-weight:600; color:#475569; margin-top:6px;">
+            <span>Bereits geleistete Zahlungen / Abschläge:</span>
+            <span>${formatPdfAmount(-totalPrepaid)}</span>
           </div>
+          ${dueRow}
+        </div>
+      `;
+    }
 
-          <!-- Document Title -->
-          <div style="margin-bottom: 20px;">
-            <h1 style="font-size: 16pt; font-weight: 800; color: #0f172a; margin: 0 0 6px 0;">
-              ${printLabels.title} ${inv.invoice_number}
-            </h1>
-            <p style="font-size: 9.5pt; color: #475569; margin: 0;">
-              ${printLabels.intro}
-            </p>
-          </div>
+    function getTemplateLogoStyle(template, logoSize) {
+      const size = logoSize === 'small' || logoSize === 'large' ? logoSize : 'medium';
+      if (template === 'classic') {
+        const map = {
+          small: 'max-height: 15mm; max-width: 45mm;',
+          medium: 'max-height: 22mm; max-width: 60mm;',
+          large: 'max-height: 28mm; max-width: 78mm;',
+        };
+        return `${map[size]} object-fit: contain; display: block;`;
+      }
+      if (template === 'minimal') {
+        const map = {
+          small: 'max-height: 44px; max-width: 130px;',
+          medium: 'max-height: 64px; max-width: 190px;',
+          large: 'max-height: 84px; max-width: 240px;',
+        };
+        return `${map[size]} object-fit: contain; display: block;`;
+      }
+      const map = {
+        small: 'max-height: 46px; max-width: 135px;',
+        medium: 'max-height: 68px; max-width: 190px;',
+        large: 'max-height: 88px; max-width: 240px;',
+      };
+      return `${map[size]} object-fit: contain; display: block;`;
+    }
 
-          <!-- DIN Positions Table -->
-          <table style="width: 100%; border-collapse: collapse; margin-bottom: 24px;">
-            <thead>
-              <tr style="border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a; background: #f8fafc; font-size: 9pt;">
-                <th style="padding: 8px 6px; text-align: center; width: 35px;">Pos.</th>
-                <th style="padding: 8px 6px; text-align: left;">Bezeichnung / Beschreibung</th>
-                <th style="padding: 8px 6px; text-align: right; width: 85px;">Menge</th>
-                <th style="padding: 8px 6px; text-align: right; width: 105px;">Einzelpreis</th>
-                <th style="padding: 8px 6px; text-align: right; width: 105px;">Gesamt Netto</th>
+    function formatForeignCountry(country) {
+      const raw = String(country ?? '').trim();
+      if (!raw) return '';
+      const lower = raw.toLowerCase();
+      if (lower === 'de' || lower === 'deutschland' || lower === 'germany') return '';
+      const labels = { at: 'Österreich', ch: 'Schweiz', fr: 'Frankreich', nl: 'Niederlande', be: 'Belgien', lu: 'Luxemburg', it: 'Italien', es: 'Spanien', pl: 'Polen', dk: 'Dänemark', cz: 'Tschechien', gb: 'Vereinigtes Königreich', uk: 'Vereinigtes Königreich', us: 'USA' };
+      return labels[lower] || raw;
+    }
+
+    function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
+      const returnAddressParts = [
+        comp.name || 'Meine Firma',
+        comp.address_line1 || '',
+        `${comp.postal_code || ''} ${comp.city || ''}`.trim(),
+      ].filter(Boolean);
+      const returnAddressRaw = returnAddressParts.join(' • ');
+      const returnAddress = esc(returnAddressRaw);
+      const returnAddressCompact = returnAddressRaw.length > 62 ? ' compact' : '';
+      const foreignCountry = formatForeignCountry(client.country);
+      const introText = resolveDocumentIntroText(activePreviewKind, inv.intro_text, comp);
+      const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.');
+      const invNum = esc(inv.invoice_number || '');
+      const logoStyle = getTemplateLogoStyle('classic', comp.logo_size);
+      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
+      const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
+      const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
+      return `
+        <div class="din5008-document">
+          <table class="din5008-page-frame">
+            <tbody>
+              <tr>
+                <td>
+                  <!-- DIN 5008 Form B Top Letterhead Band (30mm; +15mm page top = 45mm address window top) -->
+                  <div class="din5008-letterhead">
+                    <div>
+                      <div style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.2;">${esc(comp.name || 'Meine Firma')}</div>
+                      <div style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Unternehmen')}${sellerIdText ? ` · ${esc(sellerIdText)}` : ''}</div>
+                    </div>
+                    ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${logoStyle}"></div>` : ''}
+                  </div>
+
+                  <!-- DIN 5008 Form B Header: Left Address Window (85x45mm @ 25mm left, 45mm top) & Right Info Block (@ 125mm left) -->
+                  <div class="din5008-header-row">
+                    <div class="din5008-address-zone">
+                      <div class="din5008-return-address${returnAddressCompact}" title="${returnAddress}">
+                        ${returnAddress}
+                      </div>
+                      <div style="font-size: 10.5pt; color: #0f172a; line-height: 1.4;">
+                        <b>${esc(client.name || 'Kunde')}</b><br>
+                        ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
+                        ${esc(client.address_line1 || '')}<br>
+                        ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                        ${foreignCountry ? `<br>${esc(foreignCountry)}` : ''}
+                        ${buyerIdText ? `<br><span style="font-size:8.5pt; color:#64748b;">${esc(buyerIdText)}</span>` : ''}
+                        ${client.leitweg_id ? `<br><span style="font-size:8.5pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
+                      </div>
+                    </div>
+
+                    <div class="din5008-info-block">
+                      <table style="width: 100%; font-size: 8.5pt; border-collapse: collapse;">
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.number}:</td>
+                          <td style="font-weight: 700; text-align: right; padding: 2px 0; overflow-wrap: anywhere;">${invNum}</td>
+                        </tr>
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.date}:</td>
+                          <td style="text-align: right; padding: 2px 0;">${esc(dateLabel(inv.issue_date))}</td>
+                        </tr>
+                        ${printLabels.showDelivery ? `<tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">Liefer-/Leistung:</td>
+                          <td style="text-align: right; padding: 2px 0;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</td>
+                        </tr>` : ''}
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.due}:</td>
+                          <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${esc(dateLabel(inv.due_date))}</td>
+                        </tr>
+                        ${client.vat_id ? `
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">USt-IdNr. Kunde:</td>
+                          <td style="text-align: right; padding: 2px 0; font-size: 8pt; overflow-wrap: anywhere;">${esc(client.vat_id)}</td>
+                        </tr>` : ''}
+                        ${documentReferenceEntries(inv).map(ref => `
+                        <tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${ref.label}:</td>
+                          <td style="text-align: right; padding: 2px 0; font-size: 8pt; overflow-wrap: anywhere;">${esc(ref.value)}</td>
+                        </tr>`).join('')}
+                      </table>
+                    </div>
+                  </div>
+
+                  <!-- Document Title -->
+                  <div style="margin-bottom: 18px;">
+                    <h1 style="font-size: 15pt; font-weight: 800; color: #0f172a; margin: ${introText || deliveryText ? '0 0 6px 0' : '0'};">
+                      ${printLabels.title} ${invNum}
+                    </h1>
+                    ${deliveryText ? `<div style="font-size: 8.5pt; color: #475569; margin: 0 0 ${introText ? '6px' : '0'} 0;"><b>Lieferort:</b> ${esc(deliveryText)}</div>` : ''}
+                    ${introText ? `<p class="classic-intro-text" style="font-size: 9.5pt; color: #475569; margin: 0;">${formatIntroHtml(introText)}</p>` : ''}
+                  </div>
+
+                  <!-- DIN Positions Table -->
+                  <table style="width: 100%; border-collapse: collapse; margin-bottom: 20px;">
+                    <thead>
+                      <tr style="border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a; background: #f8fafc; font-size: 9pt;">
+                        <th style="padding: 7px 6px; text-align: center; width: 32px;">Pos.</th>
+                        <th style="padding: 7px 6px; text-align: left;">Bezeichnung / Beschreibung</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 80px;">Menge</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 95px;">Einzelpreis</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 100px;">Gesamt Netto</th>
+                      </tr>
+                    </thead>
+                    <tbody style="font-size: 9.5pt;">
+                      ${itemsRows}
+                    </tbody>
+                  </table>
+
+                  <!-- Totals Block -->
+                  <div class="din5008-totals-block" style="display: flex; justify-content: flex-end; margin-bottom: 22px;">
+                    <div style="width: 280px; border-top: 1px solid #cbd5e1; padding-top: 8px;">
+                      <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 4px;">
+                        <span>Gesamtbetrag (Netto):</span>
+                        <span style="font-weight: 600;">${formatPdfAmount(inv.subtotal || 0)}</span>
+                      </div>
+                      ${comp.is_small_business ? `
+                      <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
+                        Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.
+                      </div>` : `
+                      <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
+                        <span>Umsatzsteuer:</span>
+                        <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
+                      </div>`}
+                      <div style="display: flex; justify-content: space-between; font-size: 12.5pt; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 5px 0; margin-top: 6px;">
+                        <span>${printLabels.total}</span>
+                        <span>${formatPdfAmount(inv.total_gross || 0)}</span>
+                      </div>
+                      ${buildPrepaymentsSummaryHtml(inv, 'classic')}
+                    </div>
+                  </div>
+
+                  <!-- Payment Terms -->
+                  <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 10px 12px; font-size: 9pt; color: #334155;">
+                    ${printLabels.isCreditNote ? `
+                    <b>Gutschriftshinweis:</b> ${paymentTermsText}<br>
+                    Der Gutschriftbetrag wird Ihrem Kundenkonto gutgeschrieben bzw. erstattet.` : printLabels.showDelivery ? `
+                    <b>Zahlungshinweis:</b> ${paymentTermsText}<br>
+                    Bitte überweisen Sie den ${invoiceTotalPrepaid(inv) > 0 ? 'offenen Restbetrag' : 'Gesamtbetrag'} unter Angabe der Rechnungsnummer <b>${invNum}</b> auf das unten genannte Konto.` : `
+                    <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${esc(dateLabel(inv.due_date))}</b>.<br>
+                    <b>Zahlungsbedingungen:</b> ${paymentTermsText}`}
+                  </div>
+
+                  <div class="print-qr-anchor"></div>
+                </td>
               </tr>
-            </thead>
-            <tbody style="font-size: 9.5pt;">
-              ${itemsRows}
             </tbody>
+            <tfoot>
+              <tr>
+                <td><div class="din5008-footer-spacer"></div></td>
+              </tr>
+            </tfoot>
           </table>
 
-          <!-- Totals Block -->
-          <div style="display: flex; justify-content: flex-end; margin-bottom: 30px;">
-            <div style="width: 290px; border-top: 1px solid #cbd5e1; padding-top: 10px;">
-              <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 4px;">
-                <span>Gesamtbetrag (Netto):</span>
-                <span style="font-weight: 600;">${(inv.subtotal || 0).toFixed(2)} €</span>
-              </div>
-              ${comp.is_small_business ? `
-              <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
-                Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.
-              </div>` : `
-              <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
-                <span>Umsatzsteuer:</span>
-                <span style="font-weight: 600;">${(inv.total_vat || 0).toFixed(2)} €</span>
-              </div>`}
-              <div style="display: flex; justify-content: space-between; font-size: 13pt; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 6px 0; margin-top: 6px;">
-                <span>${printLabels.total}</span>
-                <span>${(inv.total_gross || 0).toFixed(2)} €</span>
-              </div>
-            </div>
-          </div>
-
-          <!-- Payment Terms -->
-          <div style="margin-bottom: 35px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 12px 14px; font-size: 9pt; color: #334155;">
-            ${printLabels.showDelivery ? `
-            <b>Zahlungshinweis:</b> ${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'}<br>
-            Bitte überweisen Sie den Gesamtbetrag unter Angabe der Rechnungsnummer <b>${inv.invoice_number}</b> auf das unten genannte Konto.` : `
-            <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${dateLabel(inv.due_date)}</b>.<br>
-            <b>Zahlungsbedingungen:</b> ${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'}`}
-          </div>
-
-          <!-- DIN 3-Column GoBD Footer -->
-          <div class="print-footer-section" style="border-top: 1px solid #cbd5e1; padding-top: 14px; font-size: 8pt; color: #64748b; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px;">
+          <!-- DIN 3-Column GoBD Footer (pinned to page bottom on every printed page) -->
+          <div class="print-footer-section din5008-footer">
             <div>
-              <b style="color: #334155;">${comp.name || 'Meine Firma'}</b><br>
-              ${comp.address_line1 || ''}<br>
-              ${comp.postal_code || ''} ${comp.city || ''}<br>
-              ${comp.email ? `E-Mail: ${comp.email}` : ''}
+              <b style="color: #334155;">${esc(comp.name || 'Meine Firma')}</b><br>
+              ${esc(comp.address_line1 || '')}<br>
+              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}<br>
+              ${comp.email ? `E-Mail: ${esc(comp.email)}` : ''}
             </div>
             <div>
               <b style="color: #334155;">Steuer- & Unternehmensangaben</b><br>
-              ${comp.vat_id ? `USt-IdNr.: ${comp.vat_id}<br>` : ''}
-              ${comp.tax_number ? `Steuernr.: ${comp.tax_number}<br>` : ''}
-              ${comp.legal_form ? `Rechtsform: ${comp.legal_form}` : ''}
+              ${comp.vat_id ? `USt-IdNr.: ${esc(comp.vat_id)}<br>` : ''}
+              ${comp.tax_number ? `Steuernr.: ${esc(comp.tax_number)}<br>` : ''}
+              ${comp.legal_form ? `Rechtsform: ${esc(comp.legal_form)}` : ''}
             </div>
             <div>
               <b style="color: #334155;">Bankverbindung</b><br>
-              Bank: ${comp.bank_name || '-'}<br>
-              IBAN: ${comp.bank_iban || '-'}<br>
-              BIC: ${comp.bank_bic || '-'}
+              Bank: ${esc(comp.bank_name || '-')}<br>
+              IBAN: ${esc(comp.bank_iban || '-')}<br>
+              BIC: ${esc(comp.bank_bic || '-')}
             </div>
           </div>
-
         </div>
       `;
     }
 
     function getModernInvoiceHtml(inv, comp, client, itemsRows) {
+      const invNum = esc(inv.invoice_number || '');
+      const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.');
+      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
+      const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
+      const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;">
           
           <!-- Top Modern Header Banner -->
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
             <div style="display: flex; align-items: center; gap: 16px;">
-              ${comp.logo_base64 ? `<img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 55px; max-width: 150px; object-fit: contain; display: block;">` : ''}
+              ${comp.logo_base64 ? `<img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('modern', comp.logo_size)}">` : ''}
               <div>
-                <div style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">${comp.name || 'Meine Firma'}</div>
-                <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${comp.legal_form || 'Business'} • ${comp.city || ''}</div>
+                <div style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">${esc(comp.name || 'Meine Firma')}</div>
+                <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Business')} • ${esc(comp.city || '')}${sellerIdText ? ` • ${esc(sellerIdText)}` : ''}</div>
               </div>
             </div>
             <div style="text-align: right;">
               <div style="display: inline-block; background: #2563eb; color: #ffffff; font-weight: 800; font-size: 11pt; padding: 4px 12px; border-radius: 6px; letter-spacing: 0.5px; margin-bottom: 4px;">
                 ${printLabels.titleCaps}
               </div>
-              <div style="font-size: 12pt; font-weight: 700; color: #0f172a;">${inv.invoice_number}</div>
+              <div style="font-size: 12pt; font-weight: 700; color: #0f172a;">${invNum}</div>
             </div>
           </div>
 
@@ -1565,12 +2282,14 @@
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px;">
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
               <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: #2563eb; margin-bottom: 6px; letter-spacing: 0.5px;">👤 ${printLabels.recipientCaps}</div>
-              <div style="font-size: 11pt; font-weight: 700; color: #0f172a; margin-bottom: 3px;">${client.name || 'Kunde'}</div>
+              <div style="font-size: 11pt; font-weight: 700; color: #0f172a; margin-bottom: 3px;">${esc(client.name || 'Kunde')}</div>
               <div style="font-size: 9.5pt; color: #475569; line-height: 1.4;">
-                ${client.contact_person ? `${client.contact_person}<br>` : ''}
-                ${client.address_line1 || ''}<br>
-                ${client.postal_code || ''} ${client.city || ''}
-                ${client.leitweg_id ? `<br><span style="font-size:8pt; color:#64748b;">Leitweg-ID: ${client.leitweg_id}</span>` : ''}
+                ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
+                ${esc(client.address_line1 || '')}<br>
+                ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                ${buyerIdText ? `<br><span style="font-size:8pt; color:#64748b;">${esc(buyerIdText)}</span>` : ''}
+                ${client.leitweg_id ? `<br><span style="font-size:8pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
+                ${deliveryText ? `<br><span style="font-size:8pt; color:#475569;"><b>Lieferort:</b> ${esc(deliveryText)}</span>` : ''}
               </div>
             </div>
 
@@ -1579,20 +2298,25 @@
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 9pt;">
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.date}</span>
-                  <b>${dateLabel(inv.issue_date)}</b>
+                  <b>${esc(dateLabel(inv.issue_date))}</b>
                 </div>
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.dueShort}</span>
-                  <b style="color: #dc2626;">${dateLabel(inv.due_date)}</b>
+                  <b style="color: #dc2626;">${esc(dateLabel(inv.due_date))}</b>
                 </div>
                 ${printLabels.showDelivery ? `<div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">Liefer-/Leistung</span>
-                  <b>${formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date)}</b>
+                  <b>${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</b>
                 </div>` : ''}
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">Status</span>
                   <b style="color: #10b981;">GoBD-Valide</b>
                 </div>
+                ${documentReferenceEntries(inv).map(ref => `
+                <div>
+                  <span style="color: #64748b; font-size: 8pt; display: block;">${ref.label}</span>
+                  <b>${esc(ref.value)}</b>
+                </div>`).join('')}
               </div>
             </div>
           </div>
@@ -1618,7 +2342,7 @@
             <div style="width: 320px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px;">
               <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
                 <span>Summe Netto:</span>
-                <span style="font-weight: 600;">${(inv.subtotal || 0).toFixed(2)} €</span>
+                <span style="font-weight: 600;">${formatPdfAmount(inv.subtotal || 0)}</span>
               </div>
               ${comp.is_small_business ? `
               <div style="font-size: 8pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
@@ -1626,30 +2350,31 @@
               </div>` : `
               <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 8px;">
                 <span>MwSt.:</span>
-                <span style="font-weight: 600;">${(inv.total_vat || 0).toFixed(2)} €</span>
+                <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
               </div>`}
               <div style="display: flex; justify-content: space-between; align-items: center; background: #2563eb; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
-                <span style="font-size: 10pt; font-weight: 700;">Gesamtbetrag (Brutto):</span>
-                <span style="font-size: 13pt; font-weight: 800;">${(inv.total_gross || 0).toFixed(2)} €</span>
+                <span style="font-size: 10pt; font-weight: 700;">${printLabels.isCreditNote ? 'Gutschriftbetrag (Brutto):' : 'Gesamtbetrag (Brutto):'}</span>
+                <span style="font-size: 13pt; font-weight: 800;">${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
+              ${buildPrepaymentsSummaryHtml(inv, 'modern')}
             </div>
           </div>
 
           <!-- Payment & Banking Box -->
           <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: #1e3a8a;">
             <div style="font-weight: 700; margin-bottom: 4px;">${printLabels.paymentBox}</div>
-            <div style="margin-bottom: 6px;">${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.'}</div>
+            <div style="margin-bottom: 6px;">${paymentTermsText}</div>
             <div style="display: flex; gap: 20px; font-size: 8.5pt; font-family: monospace;">
-              <span>IBAN: <b>${comp.bank_iban || '-'}</b></span>
-              <span>BIC: <b>${comp.bank_bic || '-'}</b></span>
-              <span>Bank: <b>${comp.bank_name || '-'}</b></span>
+              <span>IBAN: <b>${esc(comp.bank_iban || '-')}</b></span>
+              <span>BIC: <b>${esc(comp.bank_bic || '-')}</b></span>
+              <span>Bank: <b>${esc(comp.bank_name || '-')}</b></span>
             </div>
           </div>
 
           <!-- Modern Footer -->
           <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 8pt; color: #64748b; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
-            <div><b>${comp.name || 'Meine Firma'}</b> • ${comp.address_line1 || ''}, ${comp.postal_code || ''} ${comp.city || ''}</div>
-            <div>USt-IdNr.: ${comp.vat_id || comp.tax_number || '-'}</div>
+            <div><b>${esc(comp.name || 'Meine Firma')}</b> • ${esc(comp.address_line1 || '')}, ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</div>
+            <div>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</div>
           </div>
 
         </div>
@@ -1657,19 +2382,24 @@
     }
 
     function getMinimalInvoiceHtml(inv, comp, client, itemsRows) {
+      const invNum = esc(inv.invoice_number || '');
+      const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.');
+      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
+      const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
+      const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;">
           
           <!-- Minimal Header -->
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 45px;">
             <div>
-              ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 48px; max-width: 160px; object-fit: contain; display: block;"></div>` : ''}
-              <div style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${comp.name || 'Meine Firma'}</div>
-              <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${comp.legal_form || ''}</div>
+              ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('minimal', comp.logo_size)}"></div>` : ''}
+              <div style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${esc(comp.name || 'Meine Firma')}</div>
+              <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${esc(comp.legal_form || '')}${sellerIdText ? `${comp.legal_form ? ' · ' : ''}${esc(sellerIdText)}` : ''}</div>
             </div>
             <div style="text-align: right;">
               <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600;">${printLabels.titleCaps}</div>
-              <div style="font-size: 14pt; font-weight: 600; color: #0f172a;">#${inv.invoice_number}</div>
+              <div style="font-size: 14pt; font-weight: 600; color: #0f172a;">#${invNum}</div>
             </div>
           </div>
 
@@ -1677,22 +2407,30 @@
           <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; border-top: 1px solid #0f172a; border-bottom: 1px solid #e2e8f0; padding: 14px 0; margin-bottom: 35px; font-size: 9pt;">
             <div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">EMPFÄNGER</div>
-              <div style="font-weight: 600; color: #0f172a;">${client.name || 'Kunde'}</div>
-              <div style="color: #64748b; font-size: 8.5pt;">${client.city || ''}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(client.name || 'Kunde')}</div>
+              ${client.contact_person ? `<div style="color: #64748b; font-size: 8.5pt;">${esc(client.contact_person)}</div>` : ''}
+              <div style="color: #64748b; font-size: 8.5pt;">${esc(client.city || '')}</div>
+              ${buyerIdText ? `<div style="color: #94a3b8; font-size: 7.5pt;">${esc(buyerIdText)}</div>` : ''}
+              ${client.leitweg_id ? `<div style="color: #94a3b8; font-size: 7.5pt;">Leitweg-ID: ${esc(client.leitweg_id)}</div>` : ''}
             </div>
             <div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">DATUM</div>
-              <div style="font-weight: 600; color: #0f172a;">${dateLabel(inv.issue_date)}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(dateLabel(inv.issue_date))}</div>
             </div>
             <div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">${printLabels.dueCaps}</div>
-              <div style="font-weight: 600; color: #0f172a;">${dateLabel(inv.due_date)}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(dateLabel(inv.due_date))}</div>
             </div>
             ${printLabels.showDelivery ? `<div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">LEISTUNGSZEITRAUM</div>
-              <div style="font-weight: 600; color: #0f172a;">${formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date)}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</div>
             </div>` : '<div></div>'}
           </div>
+          ${documentReferenceEntries(inv).length || deliveryText ? `
+          <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: -22px; margin-bottom: 28px; font-size: 8.5pt; color: #475569;">
+            ${deliveryText ? `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">Lieferort:</span> <b style="color:#0f172a;">${esc(deliveryText)}</b></span>` : ''}
+            ${documentReferenceEntries(inv).map(ref => `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">${ref.label}:</span> <b style="color:#0f172a;">${esc(ref.value)}</b></span>`).join('')}
+          </div>` : ''}
 
           <!-- Minimalist Table with no vertical borders -->
           <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px;">
@@ -1715,30 +2453,31 @@
             <div style="width: 260px;">
               <div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
                 <span>Netto</span>
-                <span style="color: #0f172a;">${(inv.subtotal || 0).toFixed(2)} €</span>
+                <span style="color: #0f172a;">${formatPdfAmount(inv.subtotal || 0)}</span>
               </div>
               ${comp.is_small_business ? '' : `
               <div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
                 <span>MwSt.</span>
-                <span style="color: #0f172a;">${(inv.total_vat || 0).toFixed(2)} €</span>
+                <span style="color: #0f172a;">${formatPdfAmount(inv.total_vat || 0)}</span>
               </div>`}
               <div style="display: flex; justify-content: space-between; font-size: 14pt; font-weight: 600; color: #0f172a; border-top: 1px solid #0f172a; padding: 10px 0 0 0; margin-top: 6px;">
-                <span>Gesamt</span>
-                <span>${(inv.total_gross || 0).toFixed(2)} €</span>
+                <span>${printLabels.isCreditNote ? 'Gutschrift' : 'Gesamt'}</span>
+                <span>${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
+              ${buildPrepaymentsSummaryHtml(inv, 'minimal')}
             </div>
           </div>
 
           <!-- Minimal Notes -->
           <div style="margin-bottom: 45px; font-size: 9pt; color: #64748b; line-height: 1.6;">
-            ${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.'}<br>
-            Bank: <b>${comp.bank_name || '-'}</b> • IBAN: <b>${comp.bank_iban || '-'}</b> • BIC: <b>${comp.bank_bic || '-'}</b>
+            ${paymentTermsText}<br>
+            Bank: <b>${esc(comp.bank_name || '-')}</b> • IBAN: <b>${esc(comp.bank_iban || '-')}</b> • BIC: <b>${esc(comp.bank_bic || '-')}</b>
           </div>
 
           <!-- Minimal Footer -->
           <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between;">
-            <span>${comp.name || ''} • ${comp.address_line1 || ''} • ${comp.postal_code || ''} ${comp.city || ''}</span>
-            <span>USt-IdNr.: ${comp.vat_id || comp.tax_number || '-'}</span>
+            <span>${esc(comp.name || '')} • ${esc(comp.address_line1 || '')} • ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</span>
+            <span>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</span>
           </div>
 
         </div>
@@ -1777,6 +2516,9 @@
         inv = (currentStore.invoices || []).find(i => i.id === id);
       }
       if (!inv) return;
+      printLabels = kind === 'offer'
+        ? PRINT_LABELS.offer
+        : (inv.document_type === 'credit_note' ? PRINT_LABELS.credit_note : PRINT_LABELS.invoice);
       const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || { name: 'Kunde' };
       const comp = currentStore.company || {};
       const currentTpl = comp.invoice_template || 'classic';
@@ -1787,9 +2529,9 @@
           <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
             <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 12px;"><b>${invoicePositionDescription(it, comp)}</b></td>
-            <td style="padding: 10px 12px; text-align: right;">${it.quantity} ${it.unit_of_measure || ''}</td>
-            <td style="padding: 10px 12px; text-align: right;">${(it.price || 0).toFixed(2)} €</td>
-            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${invoicePositionAmount(it).toFixed(2)} €</td>
+            <td style="padding: 10px 12px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
+            <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
+            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
         `).join('');
         templateHtml = getModernInvoiceHtml(inv, comp, client, modernItems);
@@ -1798,9 +2540,9 @@
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
             <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp)}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${it.quantity} ${it.unit_of_measure || ''}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${(it.price || 0).toFixed(2)} €</td>
-            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${invoicePositionAmount(it).toFixed(2)} €</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(it.price || 0)}</td>
+            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
         `).join('');
         templateHtml = getMinimalInvoiceHtml(inv, comp, client, minimalItems);
@@ -1810,23 +2552,27 @@
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 6px;"><b>${invoicePositionDescription(it, comp)}</b></td>
-            <td style="padding: 10px 6px; text-align: right;">${it.quantity} ${it.unit_of_measure || ''}</td>
-            <td style="padding: 10px 6px; text-align: right;">${(it.price || 0).toFixed(2)} €</td>
-            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${invoicePositionAmount(it).toFixed(2)} €</td>
+            <td style="padding: 10px 6px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
+            <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
+            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
         `).join('');
         templateHtml = getClassicInvoiceHtml(inv, comp, client, classicItems);
       }
 
       let paymentNotice = '';
-      if (kind === 'invoice' && comp.show_payment_qr && inv.status !== 'paid' && inv.total_gross > 0) {
+      if (kind === 'invoice' && comp.show_payment_qr && inv.status !== 'paid' && inv.document_type !== 'credit_note' && invoiceDuePayable(inv) >= 0.01) {
         // Clear the previous preview while local QR generation is pending.
         document.getElementById('print-modal').style.display = 'none';
         try {
           const qr = await window.rechly.getInvoicePaymentQr(id);
           if (qr) {
             const payment = `<section class="invoice-payment-qr" style="display:flex;align-items:center;gap:18px;break-inside:avoid;margin:20px 0"><img src="${qr}" width="132" height="132" alt="GiroCode für die Überweisung"><div style="font-size:10pt"><b>Einfach per Banking-App bezahlen</b><p>GiroCode scannen und Überweisungsdaten prüfen.</p></div></section>`;
-            templateHtml = templateHtml.replace('<div class="print-footer-section"', payment + '<div class="print-footer-section"');
+            if (templateHtml.includes('<div class="print-qr-anchor"></div>')) {
+              templateHtml = templateHtml.replace('<div class="print-qr-anchor"></div>', payment);
+            } else {
+              templateHtml = templateHtml.replace('<div class="print-footer-section"', payment + '<div class="print-footer-section"');
+            }
           } else paymentNotice = '<p class="no-print" role="status">Kein GiroCode: Bitte Kontoinhaber, IBAN, BIC, Betrag und Rechnungsnummer in den Einstellungen bzw. der Rechnung prüfen.</p>';
         } catch {
           paymentNotice = '<p class="no-print" role="alert">Der GiroCode konnte nicht erstellt werden. Schließen Sie die Vorschau und versuchen Sie es erneut.</p>';
@@ -1911,6 +2657,35 @@
       `;
     }
 
+    function buildClientDeliveryRowHtml(loc = {}) {
+      const scheme = loc.identifier?.value ? (loc.identifier.scheme || '') : '0088';
+      return `
+        <div class="client-delivery-row" style="border:1px solid #cbd5e1; border-radius:6px; padding:8px; background:#fff;">
+          <div class="form-grid" style="gap:6px;">
+            <input type="text" class="cd-name" placeholder="Name / Filiale *" value="${esc(loc.name || '')}">
+            <input type="text" class="cd-street" placeholder="Straße & Nr. *" value="${esc(loc.street || '')}">
+            <input type="text" class="cd-plz" placeholder="PLZ *" value="${esc(loc.postal_code || '')}">
+            <input type="text" class="cd-city" placeholder="Ort *" value="${esc(loc.city || '')}">
+            <input type="text" class="cd-country" placeholder="Land (DE) *" maxlength="2" value="${esc(loc.country || 'DE')}">
+            <input type="text" class="cd-gln" placeholder="Lieferort-GLN (optional)" value="${esc(loc.identifier?.value || '')}">
+            <select class="cd-gln-scheme">
+              <option value="0088" ${scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+              <option value="" ${scheme === '' ? 'selected' : ''}>Ohne Schema</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="this.closest('.client-delivery-row').remove()">Entfernen</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function addClientDeliveryRow(loc = {}) {
+      const list = document.getElementById('modal-client-delivery-list');
+      if (!list) return;
+      const wrap = document.createElement('div');
+      wrap.innerHTML = buildClientDeliveryRowHtml(loc).trim();
+      list.appendChild(wrap.firstElementChild);
+    }
+
     function showNewClientModal() {
       editingClientId = null;
       const title = document.getElementById('modal-client-title');
@@ -1923,6 +2698,14 @@
       document.getElementById('modal-client-city').value = '';
       document.getElementById('modal-client-vat').value = '';
       document.getElementById('modal-client-leitweg').value = '';
+      const glnEl = document.getElementById('modal-client-gln-value');
+      const schemeEl = document.getElementById('modal-client-gln-scheme');
+      const listEl = document.getElementById('modal-client-delivery-list');
+      const detEl = document.getElementById('modal-client-einvoice-details');
+      if (glnEl) glnEl.value = '';
+      if (schemeEl) schemeEl.value = '0088';
+      if (listEl) listEl.innerHTML = '';
+      if (detEl) detEl.open = false;
       document.getElementById('modal-client').style.display = 'flex';
     }
 
@@ -1940,6 +2723,17 @@
       document.getElementById('modal-client-city').value = c.city || '';
       document.getElementById('modal-client-vat').value = c.vat_id || '';
       document.getElementById('modal-client-leitweg').value = c.leitweg_id || '';
+      const glnEl = document.getElementById('modal-client-gln-value');
+      const schemeEl = document.getElementById('modal-client-gln-scheme');
+      const listEl = document.getElementById('modal-client-delivery-list');
+      const detEl = document.getElementById('modal-client-einvoice-details');
+      if (glnEl) glnEl.value = c.buyer_identifier?.value || '';
+      if (schemeEl) schemeEl.value = c.buyer_identifier?.value ? (c.buyer_identifier.scheme || '') : '0088';
+      if (listEl) {
+        listEl.innerHTML = '';
+        (c.delivery_locations || []).forEach(loc => addClientDeliveryRow(loc));
+      }
+      if (detEl) detEl.open = Boolean(c.buyer_identifier?.value || c.delivery_locations?.length);
       document.getElementById('modal-client').style.display = 'flex';
     }
 
@@ -1954,7 +2748,44 @@
       const vat_id = document.getElementById('modal-client-vat').value.trim();
       const leitweg_id = document.getElementById('modal-client-leitweg').value.trim();
 
-      const clientData = { name, contact_person, email, address_line1, postal_code, city, vat_id, leitweg_id };
+      let buyer_identifier;
+      const delivery_locations = [];
+      try {
+        const glnVal = document.getElementById('modal-client-gln-value')?.value.trim() || '';
+        const glnScheme = document.getElementById('modal-client-gln-scheme')?.value || '';
+        buyer_identifier = glnVal ? validatePartyIdentifierInput(glnVal, glnScheme) : null;
+
+        document.querySelectorAll('#modal-client-delivery-list .client-delivery-row').forEach(row => {
+          const dName = row.querySelector('.cd-name')?.value.trim() || '';
+          const dStreet = row.querySelector('.cd-street')?.value.trim() || '';
+          const dPlz = row.querySelector('.cd-plz')?.value.trim() || '';
+          const dCity = row.querySelector('.cd-city')?.value.trim() || '';
+          const dCountry = (row.querySelector('.cd-country')?.value.trim() || 'DE').toUpperCase();
+          const dGln = row.querySelector('.cd-gln')?.value.trim() || '';
+          const dScheme = row.querySelector('.cd-gln-scheme')?.value || '';
+          if (!dName && !dStreet && !dPlz && !dCity && !dGln) return;
+          if (!dName || !dStreet || !dPlz || !dCity || !/^[A-Z]{2}$/.test(dCountry)) {
+            throw new Error('Lieferort: Name, Straße, PLZ, Ort und zweistelliges Länderkürzel erforderlich.');
+          }
+          delivery_locations.push({
+            name: dName,
+            street: dStreet,
+            postal_code: dPlz,
+            city: dCity,
+            country: dCountry,
+            ...(dGln ? { identifier: validatePartyIdentifierInput(dGln, dScheme) } : {}),
+          });
+        });
+      } catch (err) {
+        showToast(err?.message || 'Ungültige E-Rechnungsdaten.', 'error');
+        return;
+      }
+
+      const clientData = {
+        name, contact_person, email, address_line1, postal_code, city, vat_id, leitweg_id,
+        buyer_identifier,
+        delivery_locations,
+      };
       try {
         if (editingClientId) {
           await window.rechly.updateClient(editingClientId, clientData);
@@ -3370,6 +4201,14 @@
                 <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">✕ Logo entfernen</button>
               </div>
               <span style="font-size:11px; color:#94a3b8;">Format: PNG, JPG oder WebP (max. 5 MB). Wird automatisch für den Druck optimiert.</span>
+              <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
+                <label for="set-logo-size" style="font-size:12px; font-weight:600; color:#334155; margin:0;">Logo-Größe im Dokument:</label>
+                <select id="set-logo-size" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
+                  <option value="small" ${comp.logo_size === 'small' ? 'selected' : ''}>Klein</option>
+                  <option value="medium" ${!comp.logo_size || comp.logo_size === 'medium' ? 'selected' : ''}>Mittel (Standard)</option>
+                  <option value="large" ${comp.logo_size === 'large' ? 'selected' : ''}>Groß</option>
+                </select>
+              </div>
             </div>
           </div>
         </div>
@@ -3378,19 +4217,30 @@
         <div class="card">
           <div class="card-title">🏢 Unternehmensdaten & Bankverbindung</div>
           <div class="form-grid">
-            <div class="form-group"><label>Firmenname</label><input type="text" id="set-name" value="${comp.name || ''}"></div>
-            <div class="form-group"><label>Rechtsform</label><input type="text" id="set-legal" value="${comp.legal_form || ''}"></div>
-            <div class="form-group"><label>Straße & Hausnummer</label><input type="text" id="set-addr" value="${comp.address_line1 || ''}"></div>
-            <div class="form-group"><label>PLZ</label><input type="text" id="set-plz" value="${comp.postal_code || ''}"></div>
-            <div class="form-group"><label>Stadt</label><input type="text" id="set-city" value="${comp.city || ''}"></div>
-            <div class="form-group"><label>Land (ISO-Code)</label><input type="text" id="set-country" value="${comp.country || 'DE'}" placeholder="DE"></div>
-            <div class="form-group"><label>E-Mail-Adresse (BT-34)</label><input type="email" id="set-email" value="${comp.email || ''}" placeholder="rechnung@meine-firma.de"></div>
-            <div class="form-group"><label>Telefon</label><input type="tel" id="set-phone" value="${comp.phone || ''}"></div>
-            <div class="form-group"><label>USt-IdNr.</label><input type="text" id="set-vat" value="${comp.vat_id || ''}"></div>
-            <div class="form-group"><label>Steuernummer</label><input type="text" id="set-tax" value="${comp.tax_number || ''}" placeholder="z. B. 21/123/45678 oder 35123/45678 (BW)"></div>
-            <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${comp.bank_iban || ''}"></div>
-            <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${comp.bank_bic || ''}"></div>
-            <div class="form-group"><label>Bankname</label><input type="text" id="set-bank" value="${comp.bank_name || ''}"></div>
+            <div class="form-group"><label>Firmenname</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
+            <div class="form-group"><label>Rechtsform</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
+            <div class="form-group"><label>Straße & Hausnummer</label><input type="text" id="set-addr" value="${esc(comp.address_line1 || '')}"></div>
+            <div class="form-group"><label>PLZ</label><input type="text" id="set-plz" value="${esc(comp.postal_code || '')}"></div>
+            <div class="form-group"><label>Stadt</label><input type="text" id="set-city" value="${esc(comp.city || '')}"></div>
+            <div class="form-group"><label>Land (ISO-Code)</label><input type="text" id="set-country" value="${esc(comp.country || 'DE')}" placeholder="DE"></div>
+            <div class="form-group"><label>E-Mail-Adresse (BT-34)</label><input type="email" id="set-email" value="${esc(comp.email || '')}" placeholder="rechnung@meine-firma.de"></div>
+            <div class="form-group"><label>Telefon</label><input type="tel" id="set-phone" value="${esc(comp.phone || '')}"></div>
+            <div class="form-group"><label>USt-IdNr.</label><input type="text" id="set-vat" value="${esc(comp.vat_id || '')}"></div>
+            <div class="form-group"><label>Steuernummer</label><input type="text" id="set-tax" value="${esc(comp.tax_number || '')}" placeholder="z. B. 21/123/45678 oder 35123/45678 (BW)"></div>
+            <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${esc(comp.bank_iban || '')}"></div>
+            <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${esc(comp.bank_bic || '')}"></div>
+            <div class="form-group"><label>Bankname</label><input type="text" id="set-bank" value="${esc(comp.bank_name || '')}"></div>
+            <div class="form-group">
+              <label for="set-seller-gln-value">Verkäufer-GLN / Verkäuferkennung (optional)</label>
+              <input type="text" id="set-seller-gln-value" value="${esc(comp.seller_identifier?.value || '')}" placeholder="z. B. 4012345000009">
+            </div>
+            <div class="form-group">
+              <label for="set-seller-gln-scheme">Schema Verkäuferkennung</label>
+              <select id="set-seller-gln-scheme">
+                <option value="0088" ${!comp.seller_identifier?.value || comp.seller_identifier?.scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+                <option value="" ${comp.seller_identifier?.value && !comp.seller_identifier?.scheme ? 'selected' : ''}>Ohne Schema (interne Kennung)</option>
+              </select>
+            </div>
           </div>
           <div class="form-group" style="margin-top:12px;">
             <label>
@@ -3450,6 +4300,36 @@
               <b>✨ Minimal</b>
               <div style="font-size:12px; color:#64748b; margin-top:4px;">Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.</div>
             </label>
+          </div>
+        </div>
+
+        <!-- Default Intro Text (DIN 5008 Klassisch) -->
+        <div class="card">
+          <div class="card-title">✉️ Standard-Einleitungstext (DIN 5008 Klassisch)</div>
+          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
+            Legen Sie fest, ob und welcher Einleitungstext auf neuen Rechnungen und Angeboten im DIN-5008-Layout erscheint. Sie können diesen Text zusätzlich in jedem Dokument individuell bearbeiten oder ganz entfernen.
+          </p>
+          <div class="form-group" style="margin-bottom:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-invoice" style="margin:0;">Standard-Einleitungstext für Rechnungen</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-wir" onclick="applySettingsIntroPreset('invoice', 'wir')">Wir-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-ich" onclick="applySettingsIntroPreset('invoice', 'ich')">Ich-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-none" onclick="applySettingsIntroPreset('invoice', 'none')">Kein Einleitungstext</button>
+              </div>
+            </div>
+            <textarea id="set-intro-invoice" rows="2" maxlength="1000" placeholder="Leer lassen für Rechnungen ohne Anrede / Einleitungstext">${esc(resolveDocumentIntroText('invoice', undefined, comp))}</textarea>
+          </div>
+          <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-offer" style="margin:0;">Standard-Einleitungstext für Angebote</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-wir" onclick="applySettingsIntroPreset('offer', 'wir')">Wir-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-ich" onclick="applySettingsIntroPreset('offer', 'ich')">Ich-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-none" onclick="applySettingsIntroPreset('offer', 'none')">Kein Einleitungstext</button>
+              </div>
+            </div>
+            <textarea id="set-intro-offer" rows="2" maxlength="1000" placeholder="Leer lassen für Angebote ohne Anrede / Einleitungstext">${esc(resolveDocumentIntroText('offer', undefined, comp))}</textarea>
           </div>
         </div>
 
@@ -3746,8 +4626,18 @@
           next_invoice_number: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
           nextInvoiceNumber: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
           invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || currentStore.company?.invoice_template || 'classic',
+          intro_text_invoice: (document.getElementById('set-intro-invoice')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
+          intro_text_offer: (document.getElementById('set-intro-offer')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
+          logo_size: document.getElementById('set-logo-size')?.value || currentStore.company?.logo_size || 'medium',
           logo_base64: currentSettingsLogo || undefined,
         };
+        const sellerGlnVal = document.getElementById('set-seller-gln-value')?.value.trim() || '';
+        const sellerGlnScheme = document.getElementById('set-seller-gln-scheme')?.value || '';
+        if (sellerGlnVal) {
+          updatedComp.seller_identifier = validatePartyIdentifierInput(sellerGlnVal, sellerGlnScheme);
+        } else {
+          delete updatedComp.seller_identifier;
+        }
         if (!currentSettingsLogo) {
           delete updatedComp.logo_base64;
         }
@@ -3954,7 +4844,10 @@
         ['🔒', '100% Offline', 'Keine Anmeldung, kein Cloud-Server. Alle Daten bleiben in einer Datei auf diesem Gerät.'],
       ];
       return `
-        <div class="onb-title">Willkommen bei Rechly 👋</div>
+        <div class="onb-title" style="display:flex; align-items:center; gap:12px;">
+          <img class="onb-brand-logo" src="logo.png" alt="Rechly" width="44" height="44" style="border-radius:10px; object-fit:contain; background:#fff; border:1px solid #e2e8f0; flex-shrink:0;">
+          <span>Willkommen bei Rechly 👋</span>
+        </div>
         <div class="onb-lead">
           Rechly ist Ihre Rechnungssoftware für Freelancer und kleine Unternehmen, die vollständig auf Ihrem Rechner läuft.
           In wenigen Schritten richten wir Datenschutz, die lokale KI und Ihre Firmendaten ein. Das dauert etwa 3 Minuten.

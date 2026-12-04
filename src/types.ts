@@ -1,8 +1,12 @@
+import type { DeliveryLocation, EInvoiceData, PartyIdentifier } from "./identifiers";
+
 /**
  * Shared data model for the Rechly SQLite store and portable backups.
  * Most fields are optional because historical records are partial and
  * records are created from partial form data in the renderer.
  */
+
+export type { DeliveryLocation, EInvoiceData, PartyIdentifier };
 
 export interface Company {
     name?: string;
@@ -23,11 +27,15 @@ export interface Company {
     invoice_template?: string;
     show_payment_qr?: boolean;
     logo_base64?: string;
+    logo_size?: "small" | "medium" | "large";
     invoice_number_pattern?: string;
     invoice_number_prefix?: string;
     invoiceNumberPrefix?: string;
     next_invoice_number?: number;
     nextInvoiceNumber?: number;
+    intro_text_invoice?: string;
+    intro_text_offer?: string;
+    seller_identifier?: PartyIdentifier;
 }
 
 export interface InvoiceItem {
@@ -40,12 +48,26 @@ export interface InvoiceItem {
     discount_percent?: number;
     delivery_date?: string;
     delivery_date_until?: string;
+    is_discount?: boolean;
     total?: number;
+}
+
+export type InvoiceDocumentType = "invoice" | "credit_note";
+
+export interface InvoicePrepayment {
+    date: string;
+    amount: number;
+    reference?: string;
+    invoice_number?: string;
 }
 
 export interface Invoice {
     project_id?: string;
     id: string;
+    document_type?: InvoiceDocumentType;
+    preceding_invoice_number?: string;
+    preceding_invoice_date?: string;
+    prepayments?: InvoicePrepayment[];
     invoice_number?: string;
     client_id?: string | null;
     issue_date?: string;
@@ -55,6 +77,12 @@ export interface Invoice {
     status?: string;
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
+    e_invoice?: EInvoiceData;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;
@@ -70,6 +98,11 @@ export interface InvoiceTemplate {
     items: InvoiceItem[];
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
     created_at?: number;
 }
 
@@ -86,6 +119,8 @@ export interface Client {
     vat_id?: string;
     tax_number?: string;
     leitweg_id?: string;
+    buyer_identifier?: PartyIdentifier;
+    delivery_locations?: DeliveryLocation[];
     created_at?: number;
 }
 
@@ -111,6 +146,11 @@ export interface Offer {
     total_gross?: number;
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
     created_at?: number;
 }
 

@@ -1,5 +1,7 @@
 import type { StoreData } from "./types";
 import { getDefaultStore } from "./storeDefaults";
+import { MAX_INTRO_TEXT_LENGTH } from "./introText";
+import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 
 export const collectionNames = [
   "invoices",
@@ -123,13 +125,22 @@ export function validateStore(raw: unknown): StoreData {
     "payment_terms_default",
     "invoice_template",
     "logo_base64",
+    "logo_size",
     "invoice_number_pattern",
     "invoice_number_prefix",
     "invoiceNumberPrefix",
+    "intro_text_invoice",
+    "intro_text_offer",
   ], [
     "next_invoice_number",
     "nextInvoiceNumber",
   ]);
+  for (const key of ["intro_text_invoice", "intro_text_offer"] as const) {
+    const val = data.company[key];
+    if (typeof val === "string" && val.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH) {
+      fail(`${key} darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
+    }
+  }
   if (
     data.company.is_small_business !== undefined &&
     typeof data.company.is_small_business !== "boolean"
@@ -138,6 +149,20 @@ export function validateStore(raw: unknown): StoreData {
   fields(data.aiSettings, Object.keys(getDefaultStore().aiSettings));
   if (data.company.show_payment_qr !== undefined && typeof data.company.show_payment_qr !== "boolean")
     fail("Zahlungs-QR-Einstellung ungültig.");
+  if (
+    data.company.logo_size !== undefined &&
+    !["small", "medium", "large"].includes(data.company.logo_size)
+  )
+    fail("Logo-Größe ungültig.");
+  if (data.company.seller_identifier !== undefined && data.company.seller_identifier !== null) {
+    try {
+      const parsed = parseIdentifier(data.company.seller_identifier);
+      if (parsed) data.company.seller_identifier = parsed;
+      else delete data.company.seller_identifier;
+    } catch (err) {
+      fail(err instanceof Error ? err.message : "Verkäuferkennung ungültig.");
+    }
+  }
   if (
     !["ollama", "openai", "anthropic"].includes(data.aiSettings.active_provider)
   )
@@ -181,6 +206,14 @@ export function validateStore(raw: unknown): StoreData {
           "delivery_date",
           "delivery_date_until",
           "payment_terms",
+          "intro_text",
+          "purchase_order_ref",
+          "project_ref",
+          "contract_ref",
+          "buyer_reference",
+          "document_type",
+          "preceding_invoice_number",
+          "preceding_invoice_date",
           "body",
           "recipient",
           "kind",
@@ -209,6 +242,62 @@ export function validateStore(raw: unknown): StoreData {
           "reminder",
         ],
       );
+      if (
+        typeof r.intro_text === "string" &&
+        r.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH
+      )
+        fail(`intro_text darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
+      for (const refKey of ["purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"]) {
+        if (typeof r[refKey] === "string") {
+          const val = r[refKey].trim();
+          if (val.length > 200) fail(`${refKey} darf maximal 200 Zeichen lang sein.`);
+          if (/[\x00-\x1F\x7F]/.test(val)) fail(`${refKey} darf keine Steuerzeichen enthalten.`);
+        }
+      }
+      if (name === "clients") {
+        if (r.buyer_identifier !== undefined && r.buyer_identifier !== null) {
+          try {
+            const parsed = parseIdentifier(r.buyer_identifier);
+            if (parsed) r.buyer_identifier = parsed;
+            else delete r.buyer_identifier;
+          } catch (err) {
+            fail(err instanceof Error ? err.message : "Käuferkennung ungültig.");
+          }
+        }
+        if (r.delivery_locations !== undefined && r.delivery_locations !== null) {
+          try {
+            const parsed = parseDeliveryLocations(r.delivery_locations);
+            if (parsed) r.delivery_locations = parsed;
+            else delete r.delivery_locations;
+          } catch (err) {
+            fail(err instanceof Error ? err.message : "Lieferorte ungültig.");
+          }
+        }
+      }
+      if (name === "invoices" && r.e_invoice !== undefined && r.e_invoice !== null) {
+        try {
+          const parsed = parseEInvoiceData(r.e_invoice);
+          if (Object.keys(parsed).length) r.e_invoice = parsed;
+          else delete r.e_invoice;
+        } catch (err) {
+          fail(err instanceof Error ? err.message : "E-Rechnungsdaten ungültig.");
+        }
+      }
+      if (name === "invoices") {
+        if (r.document_type !== undefined && r.document_type !== "invoice" && r.document_type !== "credit_note") {
+          fail("Dokumenttyp ungültig.");
+        }
+        if (r.prepayments !== undefined && r.prepayments !== null) {
+          if (!Array.isArray(r.prepayments)) fail("Anzahlungen sind keine Liste.");
+          for (const prep of r.prepayments) {
+            if (!object(prep)) fail("Ungültige Anzahlung.");
+            fields(prep, ["date", "reference", "invoice_number"], ["amount"]);
+            if (typeof prep.date !== "string" || typeof prep.amount !== "number" || !Number.isFinite(prep.amount) || prep.amount <= 0) {
+              fail("Anzahlung unvollständig oder ungültig.");
+            }
+          }
+        }
+      }
       if (r.items !== undefined) {
         if (!Array.isArray(r.items))
           fail("Rechnungspositionen sind keine Liste.");
@@ -225,6 +314,8 @@ export function validateStore(raw: unknown): StoreData {
               "total",
             ],
           );
+          if (item.is_discount !== undefined && typeof item.is_discount !== "boolean")
+            fail("is_discount muss ein Wahrheitswert sein.");
         }
       }
       if (name === "calendar") {
@@ -307,7 +398,20 @@ export function validateStore(raw: unknown): StoreData {
     for (const tpl of data.invoiceTemplates) {
       if (!object(tpl) || typeof tpl.id !== "string" || typeof tpl.name !== "string")
         fail("Rechnungsvorlage ungültig.");
-      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms"], ["created_at"]);
+      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms", "intro_text", "purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"], ["created_at"]);
+      if (
+        typeof tpl.intro_text === "string" &&
+        tpl.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH
+      )
+        fail(`intro_text darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
+      for (const refKey of ["purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"] as const) {
+        const refVal = (tpl as Record<string, any>)[refKey];
+        if (typeof refVal === "string") {
+          const val = refVal.trim();
+          if (val.length > 200) fail(`${refKey} darf maximal 200 Zeichen lang sein.`);
+          if (/[\x00-\x1F\x7F]/.test(val)) fail(`${refKey} darf keine Steuerzeichen enthalten.`);
+        }
+      }
       if (!Array.isArray(tpl.items)) fail("Vorlage-Positionen sind keine Liste.");
       for (const item of tpl.items) {
         if (!object(item)) fail("Ungültige Vorlage-Position.");
@@ -316,6 +420,8 @@ export function validateStore(raw: unknown): StoreData {
           ["id", "description", "unit_of_measure", "delivery_date", "delivery_date_until"],
           ["quantity", "price", "tax_rate_percent", "discount_percent", "total"],
         );
+        if (item.is_discount !== undefined && typeof item.is_discount !== "boolean")
+          fail("is_discount muss ein Wahrheitswert sein.");
       }
     }
   }
