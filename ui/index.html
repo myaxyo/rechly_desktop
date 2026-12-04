@@ -188,6 +188,31 @@
             <label>Leitweg-ID (für E-Rechnung Behörden)</label>
             <input type="text" id="modal-client-leitweg" placeholder="04011000-12345-12">
           </div>
+          <div class="form-group" style="grid-column: span 2;">
+            <details id="modal-client-einvoice-details" style="border:1px solid #e2e8f0; border-radius:8px; padding:10px 12px; background:#f8fafc;">
+              <summary style="cursor:pointer; font-weight:600; font-size:12.5px; color:#334155;">E-Rechnung: Käufer-GLN & Lieferorte (optional)</summary>
+              <div class="form-grid" style="margin-top:10px;">
+                <div class="form-group">
+                  <label for="modal-client-gln-value">Käufer-GLN / Käuferkennung</label>
+                  <input type="text" id="modal-client-gln-value" placeholder="z. B. 4012345000009">
+                </div>
+                <div class="form-group">
+                  <label for="modal-client-gln-scheme">Schema</label>
+                  <select id="modal-client-gln-scheme">
+                    <option value="0088">GLN (13 Ziffern)</option>
+                    <option value="">Ohne Schema (interne Kennung)</option>
+                  </select>
+                </div>
+              </div>
+              <div style="margin-top:10px;">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+                  <span style="font-size:12px; font-weight:600; color:#334155;">Lieferorte / Filialen</span>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="addClientDeliveryRow()">+ Lieferort hinzufügen</button>
+                </div>
+                <div id="modal-client-delivery-list" style="display:flex; flex-direction:column; gap:8px;"></div>
+              </div>
+            </details>
+          </div>
         </div>
       </div>
       <div class="modal-footer">

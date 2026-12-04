@@ -19,13 +19,17 @@ import * as zlib from "node:zlib";
 import type {
     Client,
     Company,
+    DeliveryLocation,
+    EInvoiceData,
     Expense,
     Invoice,
     InvoiceItem,
     Offer,
+    PartyIdentifier,
     Product,
     StoreData,
 } from "./types";
+import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 
 export type MigrationEntityType =
     | "clients"
@@ -233,6 +237,9 @@ export interface NormalizedMigrationClient {
     vat_id?: string;
     tax_number?: string;
     leitweg_id?: string;
+    buyer_identifier?: PartyIdentifier;
+    delivery_locations?: DeliveryLocation[];
+    e_invoice?: EInvoiceData;
     payment_terms_days?: number;
     notes?: string;
     source_reference?: string;
@@ -283,6 +290,7 @@ export interface NormalizedMigrationInvoice {
     project_ref?: string;
     contract_ref?: string;
     buyer_reference?: string;
+    e_invoice?: EInvoiceData;
     items: NormalizedMigrationInvoiceItem[];
 }
 
@@ -2825,6 +2833,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               ...(typeof storeData.company.next_invoice_number === "number" ? { next_invoice_number: storeData.company.next_invoice_number } : {}),
               ...(typeof storeData.company.intro_text_invoice === "string" ? { intro_text_invoice: storeData.company.intro_text_invoice } : {}),
               ...(typeof storeData.company.intro_text_offer === "string" ? { intro_text_offer: storeData.company.intro_text_offer } : {}),
+              ...(storeData.company.seller_identifier ? { seller_identifier: storeData.company.seller_identifier, e_invoice: { seller_identifier: storeData.company.seller_identifier } } : {}),
           }
         : null;
 
@@ -2841,6 +2850,16 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
         vat_id: c.vat_id || undefined,
         tax_number: c.tax_number || undefined,
         leitweg_id: c.leitweg_id || undefined,
+        ...(c.buyer_identifier ? { buyer_identifier: c.buyer_identifier } : {}),
+        ...(c.delivery_locations?.length ? { delivery_locations: c.delivery_locations } : {}),
+        ...((c.buyer_identifier || c.delivery_locations?.length)
+            ? {
+                  e_invoice: {
+                      ...(c.buyer_identifier ? { buyer_identifier: c.buyer_identifier } : {}),
+                      ...(c.delivery_locations?.length ? { delivery_locations: c.delivery_locations } : {}),
+                  },
+              }
+            : {}),
     }));
 
     const products: NormalizedMigrationProduct[] = (storeData.products || []).map((p) => ({
@@ -2899,6 +2918,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.project_ref ? { project_ref: inv.project_ref } : {}),
             ...(inv.contract_ref ? { contract_ref: inv.contract_ref } : {}),
             ...(inv.buyer_reference ? { buyer_reference: inv.buyer_reference } : {}),
+            ...(inv.e_invoice && Object.keys(inv.e_invoice).length ? { e_invoice: inv.e_invoice } : {}),
             items,
         };
     });
@@ -3067,6 +3087,13 @@ export function executeMigrationImport(
             } else if (nextStore.company?.logo_size) {
                 updatedComp.logo_size = nextStore.company.logo_size;
             }
+            try {
+                const incomingSellerId =
+                    parseIdentifier(comp.seller_identifier) ||
+                    parseIdentifier((comp.e_invoice as Record<string, unknown> | undefined)?.seller_identifier);
+                if (incomingSellerId) updatedComp.seller_identifier = incomingSellerId;
+                else if (nextStore.company?.seller_identifier) updatedComp.seller_identifier = nextStore.company.seller_identifier;
+            } catch { /* ignore invalid legacy payload */ }
             nextStore.company = updatedComp;
             result.companyUpdated = true;
         }
@@ -3131,6 +3158,20 @@ export function executeMigrationImport(
                 vat_id: String(c.vat_id || ""),
                 tax_number: String(c.tax_number || ""),
                 leitweg_id: String(c.leitweg_id || ""),
+                ...(() => {
+                    try {
+                        const rawC = rawClient as Record<string, unknown>;
+                        const eInv = rawC.e_invoice as Record<string, unknown> | undefined;
+                        const buyerId = parseIdentifier(rawC.buyer_identifier ?? eInv?.buyer_identifier);
+                        const locs = parseDeliveryLocations(rawC.delivery_locations ?? eInv?.delivery_locations);
+                        return {
+                            ...(buyerId ? { buyer_identifier: buyerId } : {}),
+                            ...(locs ? { delivery_locations: locs } : {}),
+                        };
+                    } catch {
+                        return {};
+                    }
+                })(),
                 created_at: Date.now(),
             };
 
@@ -3309,6 +3350,14 @@ export function executeMigrationImport(
             ...(typeof inv.project_ref === "string" && inv.project_ref.trim() ? { project_ref: inv.project_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
             ...(typeof inv.contract_ref === "string" && inv.contract_ref.trim() ? { contract_ref: inv.contract_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
             ...(typeof inv.buyer_reference === "string" && inv.buyer_reference.trim() ? { buyer_reference: inv.buyer_reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(() => {
+                try {
+                    const parsed = parseEInvoiceData(inv.e_invoice);
+                    return Object.keys(parsed).length ? { e_invoice: parsed } : {};
+                } catch {
+                    return {};
+                }
+            })(),
             items,
             subtotal: finiteNum(inv.subtotal, 0),
             total_vat: finiteNum(inv.total_vat, 0),

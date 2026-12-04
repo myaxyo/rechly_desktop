@@ -518,3 +518,45 @@ test('order, contract, project, and buyer reference fields emit in strict CII D1
     assert.equal(xmlNone.includes('<ram:SpecifiedProcuringProject>'), false);
     assertCiiXsd(xmlNone);
 });
+
+test('seller GLN (BT-29), buyer GLN (BT-46), and delivery location (ShipToTradeParty BT-70..77) validate in CII D16B', () => {
+    const compWithGln = {
+        ...mockCompany,
+        seller_identifier: { value: '4006381333931', scheme: '0088' },
+    };
+    const clientWithGln = {
+        ...mockClient,
+        buyer_identifier: { value: '4012345000009', scheme: '0088' },
+    };
+    const invWithDelivery = {
+        ...mockInvoice,
+        invoice_number: 'RE-GLN-1',
+        e_invoice: {
+            delivery: {
+                name: 'Filiale Hamburg',
+                street: 'Hafenstraße 12',
+                postal_code: '20095',
+                city: 'Hamburg',
+                country: 'DE',
+                identifier: { value: '0012345678905', scheme: '0088' },
+            },
+        },
+    };
+    const xml = generateXRechnungXML(invWithDelivery, compWithGln, clientWithGln);
+    const seller = between(xml, '<ram:SellerTradeParty>', '</ram:SellerTradeParty>');
+    const buyer = between(xml, '<ram:BuyerTradeParty>', '</ram:BuyerTradeParty>');
+    const delivery = between(xml, '<ram:ApplicableHeaderTradeDelivery>', '</ram:ApplicableHeaderTradeDelivery>');
+    assert.match(seller, /<ram:GlobalID schemeID="0088">4006381333931<\/ram:GlobalID>/);
+    assert.ok(seller.indexOf('<ram:GlobalID') < seller.indexOf('<ram:Name>'));
+    assert.match(buyer, /<ram:GlobalID schemeID="0088">4012345000009<\/ram:GlobalID>/);
+    assert.ok(buyer.indexOf('<ram:GlobalID') < buyer.indexOf('<ram:Name>'));
+    assert.match(delivery, /<ram:ShipToTradeParty>/);
+    assert.match(delivery, /<ram:GlobalID schemeID="0088">0012345678905<\/ram:GlobalID>/);
+    assert.match(delivery, /<ram:Name>Filiale Hamburg<\/ram:Name>/);
+    assert.ok(delivery.indexOf('<ram:ShipToTradeParty>') < delivery.indexOf('<ram:ActualDeliverySupplyChainEvent>'));
+    assertCiiXsd(xml);
+    assertCiiXsd(generateZugferdXML(invWithDelivery, compWithGln, clientWithGln));
+
+    // BR-CO-26: seller_identifier alone satisfies BT-29 even without vat_id/tax_number
+    assert.equal(eInvoiceSellerIdentifierWarning({ vat_id: '', tax_number: '', seller_identifier: { value: '4006381333931', scheme: '0088' } }), null);
+});

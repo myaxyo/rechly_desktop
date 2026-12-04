@@ -835,6 +835,14 @@
       const contractRefValue = inv ? (inv.contract_ref || '') : (prefill?.contract_ref || '');
       const buyerRefValue = inv ? (inv.buyer_reference || '') : (prefill?.buyer_reference || '');
       const hasAnyRef = Boolean(poRefValue || projectRefValue || contractRefValue || buyerRefValue);
+      const selectedClientObj = (currentStore.clients || []).find(c => c.id === selectedClientId) || null;
+      const invEInvoice = (!isOffer && inv?.e_invoice) ? inv.e_invoice : {};
+      const buyerGlnObj = invEInvoice.buyer_identifier || selectedClientObj?.buyer_identifier || null;
+      const deliveryObj = invEInvoice.delivery || null;
+      const hasAnyEInvoice = Boolean(buyerGlnObj?.value || deliveryObj?.name);
+      const clientDeliveryOptions = (selectedClientObj?.delivery_locations || [])
+        .map((loc, idx) => `<option value="${idx}">${esc(loc.name)} – ${esc(loc.city)}${loc.identifier?.value ? ` (GLN: ${esc(loc.identifier.value)})` : ''}</option>`)
+        .join('');
 
       const titleText = isEditing && inv ? `${docLabel} ${docNumber || ''} bearbeiten` : `${isOffer ? 'Neues Angebot' : 'Neue Rechnung'} erstellen`;
       const submitText = isEditing ? '💾 Änderungen speichern' : `${docLabel} speichern`;
@@ -922,7 +930,7 @@
           <div class="form-grid">
             <div class="form-group">
               <label>Kunde auswählen <button class="btn btn-secondary btn-sm" style="padding:1px 6px; font-size:11px;" onclick="showNewClientModal()">+ Neu</button></label>
-              <select id="inv-client">${clientOptions || '<option value="">Keine Kunden angelegt</option>'}</select>
+              <select id="inv-client" onchange="onInvoiceClientSelectionChange()">${clientOptions || '<option value="">Keine Kunden angelegt</option>'}</select>
             </div>
             <div class="form-group">
               <label>${isOffer ? 'Angebotsnummer' : 'Rechnungsnummer'}</label>
@@ -974,6 +982,61 @@
               </div>
             </div>
           </details>
+          ${!isOffer ? `
+          <details id="inv-einvoice-section" ${hasAnyEInvoice ? 'open' : ''} style="margin-top:10px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
+            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">E-Rechnung (optional) – Käufer-GLN & Lieferort</summary>
+            <div class="form-grid" style="margin-top:12px;">
+              <div class="form-group">
+                <label for="inv-buyer-gln-value">Käufer-GLN / Käuferkennung</label>
+                <input type="text" id="inv-buyer-gln-value" maxlength="200" value="${esc(buyerGlnObj?.value || '')}" placeholder="z. B. 4012345000009">
+              </div>
+              <div class="form-group">
+                <label for="inv-buyer-gln-scheme">Schema Käuferkennung</label>
+                <select id="inv-buyer-gln-scheme">
+                  <option value="0088" ${!buyerGlnObj?.value || buyerGlnObj?.scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+                  <option value="" ${buyerGlnObj?.value && !buyerGlnObj?.scheme ? 'selected' : ''}>Ohne Schema (interne Kennung)</option>
+                </select>
+              </div>
+              <div class="form-group" style="grid-column: span 2;">
+                <label for="inv-delivery-preset">Gespeicherte Lieferfiliale des Kunden übernehmen</label>
+                <select id="inv-delivery-preset" onchange="applyClientDeliveryPreset(this.value)">
+                  <option value="">— Keine Lieferfiliale vorausgewählt —</option>
+                  ${clientDeliveryOptions}
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-name">Lieferort Name / Filiale</label>
+                <input type="text" id="inv-deliv-name" maxlength="200" value="${esc(deliveryObj?.name || '')}" placeholder="z. B. Lager Nord">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-street">Lieferort Straße & Nr.</label>
+                <input type="text" id="inv-deliv-street" maxlength="200" value="${esc(deliveryObj?.street || '')}" placeholder="Werkstraße 5">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-plz">Lieferort PLZ</label>
+                <input type="text" id="inv-deliv-plz" maxlength="20" value="${esc(deliveryObj?.postal_code || '')}" placeholder="20095">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-city">Lieferort Ort</label>
+                <input type="text" id="inv-deliv-city" maxlength="200" value="${esc(deliveryObj?.city || '')}" placeholder="Hamburg">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-country">Lieferort Land (ISO-2)</label>
+                <input type="text" id="inv-deliv-country" maxlength="2" value="${esc(deliveryObj?.country || 'DE')}" placeholder="DE">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-gln-value">Lieferort-GLN (optional)</label>
+                <input type="text" id="inv-deliv-gln-value" maxlength="200" value="${esc(deliveryObj?.identifier?.value || '')}" placeholder="z. B. 4012345000016">
+              </div>
+              <div class="form-group">
+                <label for="inv-deliv-gln-scheme">Schema Lieferort-Kennung</label>
+                <select id="inv-deliv-gln-scheme">
+                  <option value="0088" ${!deliveryObj?.identifier?.value || deliveryObj?.identifier?.scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+                  <option value="" ${deliveryObj?.identifier?.value && !deliveryObj?.identifier?.scheme ? 'selected' : ''}>Ohne Schema</option>
+                </select>
+              </div>
+            </div>
+          </details>` : ''}
 
           <div style="display:flex; justify-content:space-between; align-items:center; margin: 20px 0 10px 0;">
             <div style="font-weight:700; font-size:14px;">${isOffer ? 'Angebotspositionen' : 'Rechnungspositionen'}</div>
@@ -1465,6 +1528,40 @@
           contract_ref: contractRef,
           buyer_reference: buyerRef,
         };
+        let invoiceEInvoice;
+        if (editorDocType !== 'offer') {
+          const buyerGlnVal = document.getElementById('inv-buyer-gln-value')?.value.trim() || '';
+          const buyerGlnScheme = document.getElementById('inv-buyer-gln-scheme')?.value || '';
+          const delivName = document.getElementById('inv-deliv-name')?.value.trim() || '';
+          const delivStreet = document.getElementById('inv-deliv-street')?.value.trim() || '';
+          const delivPlz = document.getElementById('inv-deliv-plz')?.value.trim() || '';
+          const delivCity = document.getElementById('inv-deliv-city')?.value.trim() || '';
+          const delivCountry = (document.getElementById('inv-deliv-country')?.value.trim() || 'DE').toUpperCase();
+          const delivGlnVal = document.getElementById('inv-deliv-gln-value')?.value.trim() || '';
+          const delivGlnScheme = document.getElementById('inv-deliv-gln-scheme')?.value || '';
+          const builtEInvoice = {};
+          if (buyerGlnVal) {
+            builtEInvoice.buyer_identifier = validatePartyIdentifierInput(buyerGlnVal, buyerGlnScheme);
+          }
+          if (currentStore.company?.seller_identifier?.value) {
+            builtEInvoice.seller_identifier = currentStore.company.seller_identifier;
+          }
+          if (delivName || delivStreet || delivPlz || delivCity || delivGlnVal) {
+            if (!delivName || !delivStreet || !delivPlz || !delivCity || !/^[A-Z]{2}$/.test(delivCountry)) {
+              showToast('Lieferort: Name, Straße, PLZ, Ort und zweistelliges Länderkürzel erforderlich.', 'error');
+              return;
+            }
+            builtEInvoice.delivery = {
+              name: delivName,
+              street: delivStreet,
+              postal_code: delivPlz,
+              city: delivCity,
+              country: delivCountry,
+              ...(delivGlnVal ? { identifier: validatePartyIdentifierInput(delivGlnVal, delivGlnScheme) } : {}),
+            };
+          }
+          if (Object.keys(builtEInvoice).length) invoiceEInvoice = builtEInvoice;
+        }
         const invoiceData = {
           client_id: clientId,
           invoice_number: document.getElementById('inv-num').value.trim(),
@@ -1473,6 +1570,7 @@
           payment_terms: document.getElementById('inv-terms').value,
           ...(introText !== undefined ? { intro_text: introText } : {}),
           ...refPatch,
+          e_invoice: invoiceEInvoice || null,
           items,
           subtotal: totals.subtotal,
           total_vat: totals.totalVat,
@@ -1637,6 +1735,79 @@
     };
     let printLabels = PRINT_LABELS.invoice;
 
+    function validGtinDigits(value) {
+      if (!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(value)) return false;
+      let sum = 0;
+      for (let i = value.length - 2, weight = 3; i >= 0; i--, weight = 4 - weight) {
+        sum += Number(value[i]) * weight;
+      }
+      return (10 - (sum % 10)) % 10 === Number(value.charAt(value.length - 1));
+    }
+
+    function validatePartyIdentifierInput(rawValue, rawScheme) {
+      const value = String(rawValue ?? '').trim();
+      if (!value) return undefined;
+      const scheme = String(rawScheme ?? '').trim();
+      if (scheme && scheme !== '0088') {
+        throw new Error('Unterstütztes Schema: GLN (0088) oder ohne Schema.');
+      }
+      if (scheme === '0088' && (value.length !== 13 || !validGtinDigits(value))) {
+        throw new Error('GLN: 13 Ziffern mit gültiger Prüfziffer erforderlich.');
+      }
+      return { value, ...(scheme ? { scheme: '0088' } : {}) };
+    }
+
+    function formatPartyIdentifierPlain(id) {
+      if (!id?.value) return '';
+      return id.scheme === '0088' ? `GLN: ${id.value}` : `Kennung: ${id.value}`;
+    }
+
+    function formatDeliveryLocationPlain(delivery) {
+      if (!delivery) return '';
+      const parts = [
+        delivery.name,
+        delivery.street,
+        `${delivery.postal_code || ''} ${delivery.city || ''}`.trim(),
+        delivery.country && String(delivery.country).toUpperCase() !== 'DE' ? delivery.country : '',
+      ].filter(Boolean);
+      const base = parts.join(', ');
+      if (!delivery.identifier?.value) return base;
+      return `${base} (${formatPartyIdentifierPlain(delivery.identifier)})`;
+    }
+
+    function onInvoiceClientSelectionChange() {
+      const clientId = document.getElementById('inv-client')?.value;
+      const client = (currentStore.clients || []).find(c => c.id === clientId);
+      const glnInput = document.getElementById('inv-buyer-gln-value');
+      const schemeSelect = document.getElementById('inv-buyer-gln-scheme');
+      if (glnInput && schemeSelect) {
+        glnInput.value = client?.buyer_identifier?.value || '';
+        schemeSelect.value = client?.buyer_identifier?.value ? (client.buyer_identifier.scheme || '') : '0088';
+      }
+      const preset = document.getElementById('inv-delivery-preset');
+      if (preset) {
+        const opts = (client?.delivery_locations || [])
+          .map((loc, idx) => `<option value="${idx}">${esc(loc.name)} – ${esc(loc.city)}${loc.identifier?.value ? ` (GLN: ${esc(loc.identifier.value)})` : ''}</option>`)
+          .join('');
+        preset.innerHTML = `<option value="">— Keine Lieferfiliale vorausgewählt —</option>${opts}`;
+      }
+    }
+
+    function applyClientDeliveryPreset(indexStr) {
+      if (indexStr === '') return;
+      const clientId = document.getElementById('inv-client')?.value;
+      const client = (currentStore.clients || []).find(c => c.id === clientId);
+      const loc = (client?.delivery_locations || [])[Number(indexStr)];
+      if (!loc) return;
+      document.getElementById('inv-deliv-name').value = loc.name || '';
+      document.getElementById('inv-deliv-street').value = loc.street || '';
+      document.getElementById('inv-deliv-plz').value = loc.postal_code || '';
+      document.getElementById('inv-deliv-city').value = loc.city || '';
+      document.getElementById('inv-deliv-country').value = loc.country || 'DE';
+      document.getElementById('inv-deliv-gln-value').value = loc.identifier?.value || '';
+      document.getElementById('inv-deliv-gln-scheme').value = loc.identifier?.value ? (loc.identifier.scheme || '') : '0088';
+    }
+
     function documentReferenceEntries(inv) {
       return [
         inv.purchase_order_ref ? { label: 'Bestellnummer', value: inv.purchase_order_ref } : null,
@@ -1695,6 +1866,9 @@
       const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.');
       const invNum = esc(inv.invoice_number || '');
       const logoStyle = getTemplateLogoStyle('classic', comp.logo_size);
+      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
+      const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
+      const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       return `
         <div class="din5008-document">
           <table class="din5008-page-frame">
@@ -1705,7 +1879,7 @@
                   <div class="din5008-letterhead">
                     <div>
                       <div style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.2;">${esc(comp.name || 'Meine Firma')}</div>
-                      <div style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Unternehmen')}</div>
+                      <div style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Unternehmen')}${sellerIdText ? ` · ${esc(sellerIdText)}` : ''}</div>
                     </div>
                     ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${logoStyle}"></div>` : ''}
                   </div>
@@ -1722,6 +1896,7 @@
                         ${esc(client.address_line1 || '')}<br>
                         ${esc(client.postal_code || '')} ${esc(client.city || '')}
                         ${foreignCountry ? `<br>${esc(foreignCountry)}` : ''}
+                        ${buyerIdText ? `<br><span style="font-size:8.5pt; color:#64748b;">${esc(buyerIdText)}</span>` : ''}
                         ${client.leitweg_id ? `<br><span style="font-size:8.5pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
                       </div>
                     </div>
@@ -1760,9 +1935,10 @@
 
                   <!-- Document Title -->
                   <div style="margin-bottom: 18px;">
-                    <h1 style="font-size: 15pt; font-weight: 800; color: #0f172a; margin: ${introText ? '0 0 6px 0' : '0'};">
+                    <h1 style="font-size: 15pt; font-weight: 800; color: #0f172a; margin: ${introText || deliveryText ? '0 0 6px 0' : '0'};">
                       ${printLabels.title} ${invNum}
                     </h1>
+                    ${deliveryText ? `<div style="font-size: 8.5pt; color: #475569; margin: 0 0 ${introText ? '6px' : '0'} 0;"><b>Lieferort:</b> ${esc(deliveryText)}</div>` : ''}
                     ${introText ? `<p class="classic-intro-text" style="font-size: 9.5pt; color: #475569; margin: 0;">${formatIntroHtml(introText)}</p>` : ''}
                   </div>
 
@@ -1852,6 +2028,9 @@
     function getModernInvoiceHtml(inv, comp, client, itemsRows) {
       const invNum = esc(inv.invoice_number || '');
       const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.');
+      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
+      const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
+      const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;">
           
@@ -1861,7 +2040,7 @@
               ${comp.logo_base64 ? `<img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('modern', comp.logo_size)}">` : ''}
               <div>
                 <div style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">${esc(comp.name || 'Meine Firma')}</div>
-                <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Business')} • ${esc(comp.city || '')}</div>
+                <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Business')} • ${esc(comp.city || '')}${sellerIdText ? ` • ${esc(sellerIdText)}` : ''}</div>
               </div>
             </div>
             <div style="text-align: right;">
@@ -1881,7 +2060,9 @@
                 ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
                 ${esc(client.address_line1 || '')}<br>
                 ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                ${buyerIdText ? `<br><span style="font-size:8pt; color:#64748b;">${esc(buyerIdText)}</span>` : ''}
                 ${client.leitweg_id ? `<br><span style="font-size:8pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
+                ${deliveryText ? `<br><span style="font-size:8pt; color:#475569;"><b>Lieferort:</b> ${esc(deliveryText)}</span>` : ''}
               </div>
             </div>
 
@@ -1975,6 +2156,9 @@
     function getMinimalInvoiceHtml(inv, comp, client, itemsRows) {
       const invNum = esc(inv.invoice_number || '');
       const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.');
+      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
+      const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
+      const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;">
           
@@ -1983,7 +2167,7 @@
             <div>
               ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('minimal', comp.logo_size)}"></div>` : ''}
               <div style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${esc(comp.name || 'Meine Firma')}</div>
-              <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${esc(comp.legal_form || '')}</div>
+              <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${esc(comp.legal_form || '')}${sellerIdText ? `${comp.legal_form ? ' · ' : ''}${esc(sellerIdText)}` : ''}</div>
             </div>
             <div style="text-align: right;">
               <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600;">${printLabels.titleCaps}</div>
@@ -1998,6 +2182,7 @@
               <div style="font-weight: 600; color: #0f172a;">${esc(client.name || 'Kunde')}</div>
               ${client.contact_person ? `<div style="color: #64748b; font-size: 8.5pt;">${esc(client.contact_person)}</div>` : ''}
               <div style="color: #64748b; font-size: 8.5pt;">${esc(client.city || '')}</div>
+              ${buyerIdText ? `<div style="color: #94a3b8; font-size: 7.5pt;">${esc(buyerIdText)}</div>` : ''}
               ${client.leitweg_id ? `<div style="color: #94a3b8; font-size: 7.5pt;">Leitweg-ID: ${esc(client.leitweg_id)}</div>` : ''}
             </div>
             <div>
@@ -2013,8 +2198,9 @@
               <div style="font-weight: 600; color: #0f172a;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</div>
             </div>` : '<div></div>'}
           </div>
-          ${documentReferenceEntries(inv).length ? `
+          ${documentReferenceEntries(inv).length || deliveryText ? `
           <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: -22px; margin-bottom: 28px; font-size: 8.5pt; color: #475569;">
+            ${deliveryText ? `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">Lieferort:</span> <b style="color:#0f172a;">${esc(deliveryText)}</b></span>` : ''}
             ${documentReferenceEntries(inv).map(ref => `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">${ref.label}:</span> <b style="color:#0f172a;">${esc(ref.value)}</b></span>`).join('')}
           </div>` : ''}
 
@@ -2239,6 +2425,35 @@
       `;
     }
 
+    function buildClientDeliveryRowHtml(loc = {}) {
+      const scheme = loc.identifier?.value ? (loc.identifier.scheme || '') : '0088';
+      return `
+        <div class="client-delivery-row" style="border:1px solid #cbd5e1; border-radius:6px; padding:8px; background:#fff;">
+          <div class="form-grid" style="gap:6px;">
+            <input type="text" class="cd-name" placeholder="Name / Filiale *" value="${esc(loc.name || '')}">
+            <input type="text" class="cd-street" placeholder="Straße & Nr. *" value="${esc(loc.street || '')}">
+            <input type="text" class="cd-plz" placeholder="PLZ *" value="${esc(loc.postal_code || '')}">
+            <input type="text" class="cd-city" placeholder="Ort *" value="${esc(loc.city || '')}">
+            <input type="text" class="cd-country" placeholder="Land (DE) *" maxlength="2" value="${esc(loc.country || 'DE')}">
+            <input type="text" class="cd-gln" placeholder="Lieferort-GLN (optional)" value="${esc(loc.identifier?.value || '')}">
+            <select class="cd-gln-scheme">
+              <option value="0088" ${scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+              <option value="" ${scheme === '' ? 'selected' : ''}>Ohne Schema</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="this.closest('.client-delivery-row').remove()">Entfernen</button>
+          </div>
+        </div>
+      `;
+    }
+
+    function addClientDeliveryRow(loc = {}) {
+      const list = document.getElementById('modal-client-delivery-list');
+      if (!list) return;
+      const wrap = document.createElement('div');
+      wrap.innerHTML = buildClientDeliveryRowHtml(loc).trim();
+      list.appendChild(wrap.firstElementChild);
+    }
+
     function showNewClientModal() {
       editingClientId = null;
       const title = document.getElementById('modal-client-title');
@@ -2251,6 +2466,14 @@
       document.getElementById('modal-client-city').value = '';
       document.getElementById('modal-client-vat').value = '';
       document.getElementById('modal-client-leitweg').value = '';
+      const glnEl = document.getElementById('modal-client-gln-value');
+      const schemeEl = document.getElementById('modal-client-gln-scheme');
+      const listEl = document.getElementById('modal-client-delivery-list');
+      const detEl = document.getElementById('modal-client-einvoice-details');
+      if (glnEl) glnEl.value = '';
+      if (schemeEl) schemeEl.value = '0088';
+      if (listEl) listEl.innerHTML = '';
+      if (detEl) detEl.open = false;
       document.getElementById('modal-client').style.display = 'flex';
     }
 
@@ -2268,6 +2491,17 @@
       document.getElementById('modal-client-city').value = c.city || '';
       document.getElementById('modal-client-vat').value = c.vat_id || '';
       document.getElementById('modal-client-leitweg').value = c.leitweg_id || '';
+      const glnEl = document.getElementById('modal-client-gln-value');
+      const schemeEl = document.getElementById('modal-client-gln-scheme');
+      const listEl = document.getElementById('modal-client-delivery-list');
+      const detEl = document.getElementById('modal-client-einvoice-details');
+      if (glnEl) glnEl.value = c.buyer_identifier?.value || '';
+      if (schemeEl) schemeEl.value = c.buyer_identifier?.value ? (c.buyer_identifier.scheme || '') : '0088';
+      if (listEl) {
+        listEl.innerHTML = '';
+        (c.delivery_locations || []).forEach(loc => addClientDeliveryRow(loc));
+      }
+      if (detEl) detEl.open = Boolean(c.buyer_identifier?.value || c.delivery_locations?.length);
       document.getElementById('modal-client').style.display = 'flex';
     }
 
@@ -2282,7 +2516,44 @@
       const vat_id = document.getElementById('modal-client-vat').value.trim();
       const leitweg_id = document.getElementById('modal-client-leitweg').value.trim();
 
-      const clientData = { name, contact_person, email, address_line1, postal_code, city, vat_id, leitweg_id };
+      let buyer_identifier;
+      const delivery_locations = [];
+      try {
+        const glnVal = document.getElementById('modal-client-gln-value')?.value.trim() || '';
+        const glnScheme = document.getElementById('modal-client-gln-scheme')?.value || '';
+        buyer_identifier = glnVal ? validatePartyIdentifierInput(glnVal, glnScheme) : null;
+
+        document.querySelectorAll('#modal-client-delivery-list .client-delivery-row').forEach(row => {
+          const dName = row.querySelector('.cd-name')?.value.trim() || '';
+          const dStreet = row.querySelector('.cd-street')?.value.trim() || '';
+          const dPlz = row.querySelector('.cd-plz')?.value.trim() || '';
+          const dCity = row.querySelector('.cd-city')?.value.trim() || '';
+          const dCountry = (row.querySelector('.cd-country')?.value.trim() || 'DE').toUpperCase();
+          const dGln = row.querySelector('.cd-gln')?.value.trim() || '';
+          const dScheme = row.querySelector('.cd-gln-scheme')?.value || '';
+          if (!dName && !dStreet && !dPlz && !dCity && !dGln) return;
+          if (!dName || !dStreet || !dPlz || !dCity || !/^[A-Z]{2}$/.test(dCountry)) {
+            throw new Error('Lieferort: Name, Straße, PLZ, Ort und zweistelliges Länderkürzel erforderlich.');
+          }
+          delivery_locations.push({
+            name: dName,
+            street: dStreet,
+            postal_code: dPlz,
+            city: dCity,
+            country: dCountry,
+            ...(dGln ? { identifier: validatePartyIdentifierInput(dGln, dScheme) } : {}),
+          });
+        });
+      } catch (err) {
+        showToast(err?.message || 'Ungültige E-Rechnungsdaten.', 'error');
+        return;
+      }
+
+      const clientData = {
+        name, contact_person, email, address_line1, postal_code, city, vat_id, leitweg_id,
+        buyer_identifier,
+        delivery_locations,
+      };
       try {
         if (editingClientId) {
           await window.rechly.updateClient(editingClientId, clientData);
@@ -3727,6 +3998,17 @@
             <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${esc(comp.bank_iban || '')}"></div>
             <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${esc(comp.bank_bic || '')}"></div>
             <div class="form-group"><label>Bankname</label><input type="text" id="set-bank" value="${esc(comp.bank_name || '')}"></div>
+            <div class="form-group">
+              <label for="set-seller-gln-value">Verkäufer-GLN / Verkäuferkennung (optional)</label>
+              <input type="text" id="set-seller-gln-value" value="${esc(comp.seller_identifier?.value || '')}" placeholder="z. B. 4012345000009">
+            </div>
+            <div class="form-group">
+              <label for="set-seller-gln-scheme">Schema Verkäuferkennung</label>
+              <select id="set-seller-gln-scheme">
+                <option value="0088" ${!comp.seller_identifier?.value || comp.seller_identifier?.scheme === '0088' ? 'selected' : ''}>GLN (13 Ziffern)</option>
+                <option value="" ${comp.seller_identifier?.value && !comp.seller_identifier?.scheme ? 'selected' : ''}>Ohne Schema (interne Kennung)</option>
+              </select>
+            </div>
           </div>
           <div class="form-group" style="margin-top:12px;">
             <label>
@@ -4117,6 +4399,13 @@
           logo_size: document.getElementById('set-logo-size')?.value || currentStore.company?.logo_size || 'medium',
           logo_base64: currentSettingsLogo || undefined,
         };
+        const sellerGlnVal = document.getElementById('set-seller-gln-value')?.value.trim() || '';
+        const sellerGlnScheme = document.getElementById('set-seller-gln-scheme')?.value || '';
+        if (sellerGlnVal) {
+          updatedComp.seller_identifier = validatePartyIdentifierInput(sellerGlnVal, sellerGlnScheme);
+        } else {
+          delete updatedComp.seller_identifier;
+        }
         if (!currentSettingsLogo) {
           delete updatedComp.logo_base64;
         }

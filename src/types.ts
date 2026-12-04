@@ -1,8 +1,12 @@
+import type { DeliveryLocation, EInvoiceData, PartyIdentifier } from "./identifiers";
+
 /**
  * Shared data model for the Rechly SQLite store and portable backups.
  * Most fields are optional because historical records are partial and
  * records are created from partial form data in the renderer.
  */
+
+export type { DeliveryLocation, EInvoiceData, PartyIdentifier };
 
 export interface Company {
     name?: string;
@@ -31,6 +35,7 @@ export interface Company {
     nextInvoiceNumber?: number;
     intro_text_invoice?: string;
     intro_text_offer?: string;
+    seller_identifier?: PartyIdentifier;
 }
 
 export interface InvoiceItem {
@@ -64,6 +69,7 @@ export interface Invoice {
     project_ref?: string;
     contract_ref?: string;
     buyer_reference?: string;
+    e_invoice?: EInvoiceData;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;
@@ -100,6 +106,8 @@ export interface Client {
     vat_id?: string;
     tax_number?: string;
     leitweg_id?: string;
+    buyer_identifier?: PartyIdentifier;
+    delivery_locations?: DeliveryLocation[];
     created_at?: number;
 }
 

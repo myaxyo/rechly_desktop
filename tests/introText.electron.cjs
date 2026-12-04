@@ -128,7 +128,54 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-intro-"));
             assert.equal(await page.evaluate(() => window.__xss), undefined);
         }
 
-        // 4. Offer with intro_text: "" and Settings Ich-Variante preset
+        // 4. GLN plain display across all 3 templates (no "0088" or "BT-" technical prefixes)
+        const glnInvId = await page.evaluate(async () => {
+            await window.rechly.saveCompany({
+                ...(await window.rechly.getCompany()),
+                seller_identifier: { value: "4006381333931", scheme: "0088" },
+            });
+            const glnClient = await window.rechly.createClient({
+                name: "GLN Kunde GmbH",
+                address_line1: "Marktplatz 1",
+                postal_code: "20095",
+                city: "Hamburg",
+                buyer_identifier: { value: "4012345000009", scheme: "0088" },
+            });
+            const glnInv = await window.rechly.createInvoice({
+                invoice_number: "RE-GLN-PREVIEW",
+                client_id: glnClient.id,
+                issue_date: "2026-12-04",
+                due_date: "2026-12-18",
+                status: "sent",
+                e_invoice: {
+                    delivery: {
+                        name: "Filiale Nord",
+                        street: "Hafenstraße 9",
+                        postal_code: "20095",
+                        city: "Hamburg",
+                        country: "DE",
+                        identifier: { value: "0012345678905", scheme: "0088" },
+                    },
+                },
+                items: [{ description: "Lieferung", quantity: 1, price: 100, tax_rate_percent: 19 }],
+            });
+            currentStore = await window.rechly.getStore();
+            return glnInv.id;
+        });
+        for (const tpl of ["classic", "modern", "minimal"]) {
+            await page.evaluate(async ({ id, tpl }) => {
+                currentStore.company.invoice_template = tpl;
+                await window.rechly.saveCompany(currentStore.company);
+                await previewDocument("invoice", id);
+            }, { id: glnInvId, tpl });
+            const glnText = await page.locator("#print-sheet-content").innerText();
+            assert.ok(glnText.includes("GLN: 4006381333931"), `${tpl}: shows plain seller GLN`);
+            assert.ok(glnText.includes("GLN: 4012345000009"), `${tpl}: shows plain buyer GLN`);
+            assert.ok(glnText.includes("Filiale Nord") && glnText.includes("GLN: 0012345678905"), `${tpl}: shows plain delivery GLN`);
+            assert.doesNotMatch(glnText, /\b0088\b|BT-29|BT-46|BT-71/, `${tpl}: must not show 0088 or BT-xx codes`);
+        }
+
+        // 5. Offer with intro_text: "" and Settings Ich-Variante preset
         await page.evaluate(async () => {
             closePrintModal();
             showView("settings");

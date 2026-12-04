@@ -3,7 +3,8 @@
  * 100% On-Device XML and CSV Generation without any external dependencies.
  */
 
-import type { Client, Company, Invoice } from "./types";
+import type { Client, Company, Invoice, PartyIdentifier } from "./types";
+import { parseEInvoiceData, parseIdentifier } from "./identifiers";
 
 function escapeXml(unsafe: string | number | null | undefined): string {
     if (!unsafe) return "";
@@ -50,10 +51,17 @@ function trimmed(value: string | null | undefined): string {
  * a file validators will reject.
  */
 export function eInvoiceSellerIdentifierWarning(
-    company: Pick<Company, "vat_id" | "tax_number"> | null | undefined
+    company: Pick<Company, "vat_id" | "tax_number" | "seller_identifier"> | null | undefined
 ): string | null {
-    if (trimmed(company?.vat_id) || trimmed(company?.tax_number)) return null;
-    return "E-Rechnung unvollständig (EN 16931, BR-CO-26): Es fehlt eine Verkäuferkennung. Hinterlegen Sie in den Einstellungen eine USt-IdNr. (BT-31) oder eine Steuernummer. Die USt-IdNr. wird als BT-31 geschrieben; eine Steuernummer ohne USt-IdNr. wird als Seller identifier (BT-29) und zusätzlich als Steuernummer (BT-32) geschrieben. Ohne eine dieser Angaben fehlen BT-29, BT-30 und BT-31, und der Export wird nicht gespeichert.";
+    if (trimmed(company?.vat_id) || trimmed(company?.tax_number) || trimmed(company?.seller_identifier?.value)) return null;
+    return "E-Rechnung unvollständig (EN 16931, BR-CO-26): Es fehlt eine Verkäuferkennung. Hinterlegen Sie in den Einstellungen eine USt-IdNr. (BT-31), eine Steuernummer oder eine Verkäufer-GLN (BT-29). Die USt-IdNr. wird als BT-31 geschrieben; eine Steuernummer ohne USt-IdNr. wird als Seller identifier (BT-29) und zusätzlich als Steuernummer (BT-32) geschrieben. Ohne eine dieser Angaben fehlen BT-29, BT-30 und BT-31, und der Export wird nicht gespeichert.";
+}
+
+function partyIdentifierXml(id?: PartyIdentifier): string {
+    if (!id?.value) return "";
+    return id.scheme
+        ? `<ram:GlobalID schemeID="${escapeXml(id.scheme)}">${escapeXml(id.value)}</ram:GlobalID>`
+        : `<ram:ID>${escapeXml(id.value)}</ram:ID>`;
 }
 
 type CiiProfile = "xrechnung" | "zugferd";
@@ -279,11 +287,35 @@ function generateCiiInvoiceXml(
     </ram:GuidelineSpecifiedDocumentContextParameter>
   </rsm:ExchangedDocumentContext>`;
 
+    const invEInvoice = parseEInvoiceData(invoice.e_invoice);
+    const sellerIdFromCompany = parseIdentifier(company.seller_identifier);
+    const buyerIdFromClient = parseIdentifier(client.buyer_identifier);
+    const effectiveSellerId = invEInvoice.seller_identifier || sellerIdFromCompany;
+    const effectiveBuyerId = invEInvoice.buyer_identifier || buyerIdFromClient;
+    const deliveryLocation = invEInvoice.delivery;
+
     const sellerVatId = trimmed(company.vat_id);
     const sellerTaxNumber = trimmed(company.tax_number);
-    // schemeID FC is BT-32 only. Repeat the Steuernummer as BT-29 when BT-31 is absent.
-    const sellerIdentifierXml = !sellerVatId && sellerTaxNumber
-        ? `<ram:ID>${escapeXml(sellerTaxNumber)}</ram:ID>\n        `
+    // schemeID FC is BT-32 only. Emit explicit BT-29 (GlobalID/ID) when configured,
+    // or repeat the Steuernummer as BT-29 when BT-31 is absent (BR-CO-26).
+    const sellerIdentifierXml = effectiveSellerId
+        ? `${partyIdentifierXml(effectiveSellerId)}\n        `
+        : (!sellerVatId && sellerTaxNumber
+            ? `<ram:ID>${escapeXml(sellerTaxNumber)}</ram:ID>\n        `
+            : "");
+    const buyerIdentifierXml = effectiveBuyerId
+        ? `${partyIdentifierXml(effectiveBuyerId)}\n        `
+        : "";
+    const shipToTradePartyXml = deliveryLocation
+        ? `<ram:ShipToTradeParty>
+        ${deliveryLocation.identifier ? `${partyIdentifierXml(deliveryLocation.identifier)}\n        ` : ""}<ram:Name>${escapeXml(deliveryLocation.name)}</ram:Name>
+        <ram:PostalTradeAddress>
+          <ram:PostcodeCode>${escapeXml(deliveryLocation.postal_code)}</ram:PostcodeCode>
+          <ram:LineOne>${escapeXml(deliveryLocation.street)}</ram:LineOne>
+          <ram:CityName>${escapeXml(deliveryLocation.city)}</ram:CityName>
+          <ram:CountryID>${countryCode(deliveryLocation.country)}</ram:CountryID>
+        </ram:PostalTradeAddress>
+      </ram:ShipToTradeParty>\n      `
         : "";
 
     return `<?xml version="1.0" encoding="UTF-8"?>
@@ -329,7 +361,7 @@ function generateCiiInvoiceXml(
       </ram:SellerTradeParty>
 
       <ram:BuyerTradeParty>
-        <ram:Name>${escapeXml(client.name)}</ram:Name>
+        ${buyerIdentifierXml}<ram:Name>${escapeXml(client.name)}</ram:Name>
         ${client.contact_person || client.phone || client.email?.trim() ? `<ram:DefinedTradeContact>
           <ram:PersonName>${escapeXml(client.contact_person || client.name)}</ram:PersonName>
           ${client.phone ? `<ram:TelephoneUniversalCommunication><ram:CompleteNumber>${escapeXml(client.phone)}</ram:CompleteNumber></ram:TelephoneUniversalCommunication>` : ""}
@@ -347,7 +379,7 @@ function generateCiiInvoiceXml(
     </ram:ApplicableHeaderTradeAgreement>
 
     <ram:ApplicableHeaderTradeDelivery>
-      <ram:ActualDeliverySupplyChainEvent>
+      ${shipToTradePartyXml}<ram:ActualDeliverySupplyChainEvent>
         <ram:OccurrenceDateTime>
           <udt:DateTimeString format="102">${deliveryDate}</udt:DateTimeString>
         </ram:OccurrenceDateTime>

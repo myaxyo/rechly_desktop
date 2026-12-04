@@ -1,6 +1,7 @@
 import type { StoreData } from "./types";
 import { getDefaultStore } from "./storeDefaults";
 import { MAX_INTRO_TEXT_LENGTH } from "./introText";
+import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 
 export const collectionNames = [
   "invoices",
@@ -153,6 +154,15 @@ export function validateStore(raw: unknown): StoreData {
     !["small", "medium", "large"].includes(data.company.logo_size)
   )
     fail("Logo-Größe ungültig.");
+  if (data.company.seller_identifier !== undefined && data.company.seller_identifier !== null) {
+    try {
+      const parsed = parseIdentifier(data.company.seller_identifier);
+      if (parsed) data.company.seller_identifier = parsed;
+      else delete data.company.seller_identifier;
+    } catch (err) {
+      fail(err instanceof Error ? err.message : "Verkäuferkennung ungültig.");
+    }
+  }
   if (
     !["ollama", "openai", "anthropic"].includes(data.aiSettings.active_provider)
   )
@@ -239,6 +249,35 @@ export function validateStore(raw: unknown): StoreData {
           const val = r[refKey].trim();
           if (val.length > 200) fail(`${refKey} darf maximal 200 Zeichen lang sein.`);
           if (/[\x00-\x1F\x7F]/.test(val)) fail(`${refKey} darf keine Steuerzeichen enthalten.`);
+        }
+      }
+      if (name === "clients") {
+        if (r.buyer_identifier !== undefined && r.buyer_identifier !== null) {
+          try {
+            const parsed = parseIdentifier(r.buyer_identifier);
+            if (parsed) r.buyer_identifier = parsed;
+            else delete r.buyer_identifier;
+          } catch (err) {
+            fail(err instanceof Error ? err.message : "Käuferkennung ungültig.");
+          }
+        }
+        if (r.delivery_locations !== undefined && r.delivery_locations !== null) {
+          try {
+            const parsed = parseDeliveryLocations(r.delivery_locations);
+            if (parsed) r.delivery_locations = parsed;
+            else delete r.delivery_locations;
+          } catch (err) {
+            fail(err instanceof Error ? err.message : "Lieferorte ungültig.");
+          }
+        }
+      }
+      if (name === "invoices" && r.e_invoice !== undefined && r.e_invoice !== null) {
+        try {
+          const parsed = parseEInvoiceData(r.e_invoice);
+          if (Object.keys(parsed).length) r.e_invoice = parsed;
+          else delete r.e_invoice;
+        } catch (err) {
+          fail(err instanceof Error ? err.message : "E-Rechnungsdaten ungültig.");
         }
       }
       if (r.items !== undefined) {

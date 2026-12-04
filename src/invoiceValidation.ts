@@ -1,5 +1,6 @@
 import type { Invoice, InvoiceItem, Offer } from './types';
 import { normalizeIntroText } from './introText';
+import { parseEInvoiceData } from './identifiers';
 
 const cents = (n: number): number => {
     const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
@@ -191,6 +192,13 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     if (introText !== undefined) cleanedInvoice.intro_text = introText;
     else delete cleanedInvoice.intro_text;
     applyNormalizedReferences(cleanedInvoice, invoice);
+    if (invoice.e_invoice !== undefined && invoice.e_invoice !== null) {
+        const parsedEinvoice = parseEInvoiceData(invoice.e_invoice);
+        if (Object.keys(parsedEinvoice).length) cleanedInvoice.e_invoice = parsedEinvoice;
+        else delete cleanedInvoice.e_invoice;
+    } else {
+        delete cleanedInvoice.e_invoice;
+    }
     if (deliveryDate) cleanedInvoice.delivery_date = deliveryDate;
     else delete cleanedInvoice.delivery_date;
     if (deliveryDateUntil) cleanedInvoice.delivery_date_until = deliveryDateUntil;

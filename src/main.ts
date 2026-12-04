@@ -9,6 +9,7 @@ import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, do
 import { randomUUID } from "node:crypto";
 import { validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
+import { parseDeliveryLocations, parseIdentifier } from "./identifiers";
 import { invoicePaymentQr } from "./invoicePayment";
 import {
     app,
@@ -401,6 +402,9 @@ ipcMain.handle("company:save", (_e, data: Company) => {
     const offIntro = normalizeIntroText(cleaned.intro_text_offer);
     if (offIntro !== undefined) cleaned.intro_text_offer = offIntro;
     else delete cleaned.intro_text_offer;
+    const sellerId = parseIdentifier(cleaned.seller_identifier);
+    if (sellerId) cleaned.seller_identifier = sellerId;
+    else delete cleaned.seller_identifier;
     store.set("company", cleaned);
     return true;
 });
@@ -480,6 +484,12 @@ ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
         created_at: Date.now(),
         ...data,
     };
+    const buyerId = parseIdentifier(newClient.buyer_identifier);
+    if (buyerId) newClient.buyer_identifier = buyerId;
+    else delete newClient.buyer_identifier;
+    const locations = parseDeliveryLocations(newClient.delivery_locations);
+    if (locations) newClient.delivery_locations = locations;
+    else delete newClient.delivery_locations;
     clients.unshift(newClient);
     store.set("clients", clients);
     return newClient;
@@ -488,7 +498,18 @@ ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
     const clients = store.get("clients") || [];
     const idx = clients.findIndex((c) => c.id === id);
     if (idx !== -1) {
-        clients[idx] = { ...clients[idx], ...data };
+        const merged: Client = { ...clients[idx], ...data };
+        if ("buyer_identifier" in data) {
+            const buyerId = parseIdentifier(data.buyer_identifier);
+            if (buyerId) merged.buyer_identifier = buyerId;
+            else delete merged.buyer_identifier;
+        }
+        if ("delivery_locations" in data) {
+            const locations = parseDeliveryLocations(data.delivery_locations);
+            if (locations) merged.delivery_locations = locations;
+            else delete merged.delivery_locations;
+        }
+        clients[idx] = merged;
         store.set("clients", clients);
         return clients[idx];
     }
