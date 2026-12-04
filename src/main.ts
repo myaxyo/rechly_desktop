@@ -7,7 +7,7 @@ import {
 import { validateEvent, occurrences, exportCalendar, importCalendar, localStamp } from "./calendar";
 import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, documentHtml } from "./business";
 import { randomUUID } from "node:crypto";
-import { validateInvoice } from "./invoiceValidation";
+import { validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
 import { invoicePaymentQr } from "./invoicePayment";
 import {
@@ -537,10 +537,11 @@ ipcMain.handle("products:delete", (_e, id: string) => {
 ipcMain.handle("offers:getAll", () => store.get("offers") || []);
 ipcMain.handle("offers:create", (_e, data: Draft<Offer>) => {
     const offers = store.get("offers") || [];
-    const introText = normalizeIntroText(data.intro_text);
-    const newOffer: Offer = { id: `off-${Date.now()}`, created_at: Date.now(), ...data };
-    if (introText !== undefined) newOffer.intro_text = introText;
-    else delete newOffer.intro_text;
+    const newOffer = validateOffer(
+        { id: `off-${Date.now()}`, created_at: Date.now(), ...data },
+        offers,
+        (store.get("clients") || []).map((c) => c.id),
+    );
     offers.unshift(newOffer);
     store.set("offers", offers);
     return newOffer;
@@ -549,12 +550,11 @@ ipcMain.handle("offers:update", (_e, id: string, data: Draft<Offer>) => {
     const offers = store.get("offers") || [];
     const idx = offers.findIndex((o) => o.id === id);
     if (idx !== -1) {
-        const merged: Offer = { ...offers[idx], ...data };
-        if ("intro_text" in data) {
-            const introText = normalizeIntroText(data.intro_text);
-            if (introText !== undefined) merged.intro_text = introText;
-            else delete merged.intro_text;
-        }
+        const merged = validateOffer(
+            { ...offers[idx], ...data, id },
+            offers,
+            (store.get("clients") || []).map((c) => c.id),
+        );
         offers[idx] = merged;
         store.set("offers", offers);
         return offers[idx];

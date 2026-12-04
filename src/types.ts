@@ -42,6 +42,7 @@ export interface InvoiceItem {
     discount_percent?: number;
     delivery_date?: string;
     delivery_date_until?: string;
+    is_discount?: boolean;
     total?: number;
 }
 

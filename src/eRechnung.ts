@@ -102,30 +102,93 @@ function generateCiiInvoiceXml(
             : "";
 
     // Match web export semantics: discounted net prices and one tax group per rate.
-    const round = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
-    const groups = new Map<number, { net: number; tax: number }>();
-    for (const item of invoice.items || []) {
-        const rate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
-        const net = round(item.quantity * item.price * (1 - (item.discount_percent ?? 0) / 100));
-        const group = groups.get(rate) || { net: 0, tax: 0 };
-        group.net = round(group.net + net);
-        group.tax = round(group.tax + round(net * rate / 100));
-        groups.set(rate, group);
+    // Discount-line handling (EN 16931 / XRechnung 3.0.2 / KoSIT 1.6.3):
+    // - Lines flagged `is_discount: true` with negative net amount are emitted as document-level
+    //   `ram:SpecifiedTradeAllowanceCharge` (ChargeIndicator=false, BT-92..98) with matching
+    //   `AllowanceTotalAmount` (BT-107) whenever at least one regular line item remains (BR-16).
+    // - Other negative-amount lines (e.g. negative price or negative quantity) are emitted as
+    //   normal `IncludedSupplyChainTradeLineItem` with a positive `NetPriceProductTradePrice/ChargeAmount`
+    //   (EN 16931 BR-27 forbids negative BT-146) and negative `BilledQuantity` so
+    //   `BilledQuantity * ChargeAmount = LineTotalAmount` (PEPPOL-EN16931-R120).
+    const round = (value: number) => {
+        const r = Math.round((value + Number.EPSILON) * 100) / 100;
+        return r === 0 ? 0 : r;
+    };
+
+    const rawItems = invoice.items || [];
+    const preparedItems = rawItems.map((item) => {
+        let qty = Number(item.quantity) || 0;
+        let price = Number(item.price) || 0;
+        if (qty < 0 && price > 0) {
+            qty = Math.abs(qty);
+            price = -price;
+        }
+        const discountPct = item.discount_percent ?? 0;
+        const unitNet = price * (1 - discountPct / 100);
+        const lineNet = round(qty * unitNet);
+        const vatRate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
+        const vatCategory = company.is_small_business ? "E" : (vatRate === 0 ? "Z" : "S");
+        return { item, qty, price, unitNet, lineNet, vatRate, vatCategory };
+    });
+
+    const hasRegularLine = preparedItems.some((p) => !(p.item.is_discount && p.lineNet < 0));
+    const docAllowances = hasRegularLine
+        ? preparedItems.filter((p) => Boolean(p.item.is_discount) && p.lineNet < 0)
+        : [];
+    const lineEntries = hasRegularLine
+        ? preparedItems.filter((p) => !(Boolean(p.item.is_discount) && p.lineNet < 0))
+        : preparedItems;
+
+    const groups = new Map<number, { net: number; tax: number; category: string }>();
+    for (const entry of lineEntries) {
+        const group = groups.get(entry.vatRate) || { net: 0, tax: 0, category: entry.vatCategory };
+        group.net = round(group.net + entry.lineNet);
+        groups.set(entry.vatRate, group);
     }
+    for (const allowance of docAllowances) {
+        const group = groups.get(allowance.vatRate) || { net: 0, tax: 0, category: allowance.vatCategory };
+        // allowance.lineNet is negative, reducing the VAT basis amount (BT-116) for this tax rate.
+        group.net = round(group.net + allowance.lineNet);
+        groups.set(allowance.vatRate, group);
+    }
+    for (const [rate, group] of groups) {
+        group.tax = round((group.net * rate) / 100);
+    }
+
+    const lineTotalSum = round(lineEntries.reduce((acc, e) => acc + e.lineNet, 0));
+    const allowanceTotalSum = round(docAllowances.reduce((acc, a) => acc + Math.abs(a.lineNet), 0));
+    const taxBasisTotalSum = round(lineTotalSum - allowanceTotalSum);
+    const taxTotalSum = round([...groups.values()].reduce((acc, g) => acc + g.tax, 0));
+    const grandTotalSum = round(taxBasisTotalSum + taxTotalSum);
+
     const headerTaxXml = [...groups].map(([rate, group]) => `<ram:ApplicableTradeTax>
         <ram:CalculatedAmount>${group.tax.toFixed(2)}</ram:CalculatedAmount>
         <ram:TypeCode>VAT</ram:TypeCode>
         ${company.is_small_business ? '<ram:ExemptionReason>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</ram:ExemptionReason>' : ''}
         <ram:BasisAmount>${group.net.toFixed(2)}</ram:BasisAmount>
-        <ram:CategoryCode>${company.is_small_business ? 'E' : rate === 0 ? 'Z' : 'S'}</ram:CategoryCode>
+        <ram:CategoryCode>${group.category}</ram:CategoryCode>
         <ram:RateApplicablePercent>${rate}</ram:RateApplicablePercent>
       </ram:ApplicableTradeTax>`).join('\n');
 
+    const docAllowancesXml = docAllowances.map((a) => `<ram:SpecifiedTradeAllowanceCharge>
+        <ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator>
+        <ram:ActualAmount>${Math.abs(a.lineNet).toFixed(2)}</ram:ActualAmount>
+        <ram:Reason>${escapeXml(a.item.description || "Rabatt")}</ram:Reason>
+        <ram:CategoryTradeTax>
+          <ram:TypeCode>VAT</ram:TypeCode>
+          <ram:CategoryCode>${a.vatCategory}</ram:CategoryCode>
+          <ram:RateApplicablePercent>${a.vatRate}</ram:RateApplicablePercent>
+        </ram:CategoryTradeTax>
+      </ram:SpecifiedTradeAllowanceCharge>`).join("\n      ");
+
     // Line items
-    const lineItemsXml = (invoice.items || []).map((item, index) => {
-        const lineNet = round(item.quantity * item.price * (1 - (item.discount_percent || 0) / 100));
-        const vatRate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
-        const vatCategory = company.is_small_business ? "E" : (vatRate === 0 ? "Z" : "S");
+    const lineItemsXml = lineEntries.map((entry, index) => {
+        const { item, vatRate, vatCategory, lineNet } = entry;
+        // BR-27: NetPriceProductTradePrice/ChargeAmount (BT-146) must not be negative.
+        // Express negative lines via positive ChargeAmount and negative BilledQuantity.
+        const isNegativeLine = entry.unitNet < 0;
+        const xmlChargeAmount = Math.abs(entry.unitNet);
+        const xmlQuantity = isNegativeLine ? -Math.abs(entry.qty) : entry.qty;
         const itemDeliveryDate = item.delivery_date ? item.delivery_date.slice(0, 10).replace(/-/g, "") : "";
         const itemDeliveryUntil = item.delivery_date_until ? item.delivery_date_until.slice(0, 10).replace(/-/g, "") : "";
         // EN 16931 CII-SR-170: line-level ActualDeliverySupplyChainEvent is not allowed.
@@ -153,11 +216,11 @@ function generateCiiInvoiceXml(
       </ram:SpecifiedTradeProduct>
       <ram:SpecifiedLineTradeAgreement>
         <ram:NetPriceProductTradePrice>
-          <ram:ChargeAmount>${(item.price * (1 - (item.discount_percent ?? 0) / 100)).toFixed(6)}</ram:ChargeAmount>
+          <ram:ChargeAmount>${xmlChargeAmount.toFixed(6)}</ram:ChargeAmount>
         </ram:NetPriceProductTradePrice>
       </ram:SpecifiedLineTradeAgreement>
       <ram:SpecifiedLineTradeDelivery>
-        <ram:BilledQuantity unitCode="${unitCode(item.unit_of_measure)}">${item.quantity}</ram:BilledQuantity>
+        <ram:BilledQuantity unitCode="${unitCode(item.unit_of_measure)}">${xmlQuantity}</ram:BilledQuantity>
       </ram:SpecifiedLineTradeDelivery>
       <ram:SpecifiedLineTradeSettlement>
         <ram:ApplicableTradeTax>
@@ -274,14 +337,16 @@ function generateCiiInvoiceXml(
       ${paymentMeansXml}
       ${headerTaxXml}
       ${billingPeriodXml}
+      ${docAllowancesXml}
       ${paymentTermsXml}
 
       <ram:SpecifiedTradeSettlementHeaderMonetarySummation>
-        <ram:LineTotalAmount>${(invoice.subtotal || 0).toFixed(2)}</ram:LineTotalAmount>
-        <ram:TaxBasisTotalAmount>${(invoice.subtotal || 0).toFixed(2)}</ram:TaxBasisTotalAmount>
-        <ram:TaxTotalAmount currencyID="EUR">${(invoice.total_vat || 0).toFixed(2)}</ram:TaxTotalAmount>
-        <ram:GrandTotalAmount>${(invoice.total_gross || 0).toFixed(2)}</ram:GrandTotalAmount>
-        <ram:DuePayableAmount>${(invoice.total_gross || 0).toFixed(2)}</ram:DuePayableAmount>
+        <ram:LineTotalAmount>${lineTotalSum.toFixed(2)}</ram:LineTotalAmount>
+        ${allowanceTotalSum > 0 ? `<ram:AllowanceTotalAmount>${allowanceTotalSum.toFixed(2)}</ram:AllowanceTotalAmount>` : ""}
+        <ram:TaxBasisTotalAmount>${taxBasisTotalSum.toFixed(2)}</ram:TaxBasisTotalAmount>
+        <ram:TaxTotalAmount currencyID="EUR">${taxTotalSum.toFixed(2)}</ram:TaxTotalAmount>
+        <ram:GrandTotalAmount>${grandTotalSum.toFixed(2)}</ram:GrandTotalAmount>
+        <ram:DuePayableAmount>${grandTotalSum.toFixed(2)}</ram:DuePayableAmount>
       </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
     </ram:ApplicableHeaderTradeSettlement>
   </rsm:SupplyChainTradeTransaction>

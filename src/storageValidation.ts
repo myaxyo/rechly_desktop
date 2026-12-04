@@ -240,6 +240,8 @@ export function validateStore(raw: unknown): StoreData {
               "total",
             ],
           );
+          if (item.is_discount !== undefined && typeof item.is_discount !== "boolean")
+            fail("is_discount muss ein Wahrheitswert sein.");
         }
       }
       if (name === "calendar") {
@@ -336,6 +338,8 @@ export function validateStore(raw: unknown): StoreData {
           ["id", "description", "unit_of_measure", "delivery_date", "delivery_date_until"],
           ["quantity", "price", "tax_rate_percent", "discount_percent", "total"],
         );
+        if (item.is_discount !== undefined && typeof item.is_discount !== "boolean")
+          fail("is_discount muss ein Wahrheitswert sein.");
       }
     }
   }

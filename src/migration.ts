@@ -256,6 +256,7 @@ export interface NormalizedMigrationInvoiceItem {
     subtotal: number;
     tax_amount: number;
     total: number;
+    is_discount?: boolean;
 }
 
 export interface NormalizedMigrationInvoice {
@@ -2861,6 +2862,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 subtotal,
                 tax_amount: taxAmount,
                 total,
+                ...(it.is_discount ? { is_discount: true } : {}),
             };
         });
 
@@ -2908,6 +2910,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 subtotal,
                 tax_amount: taxAmount,
                 total,
+                ...(it.is_discount ? { is_discount: true } : {}),
             };
         });
 
@@ -3250,8 +3253,10 @@ export function executeMigrationImport(
                   ];
 
         const items: InvoiceItem[] = rawItems.map((it) => {
-            const qty = Math.max(0.01, finiteNum(it.quantity, 1));
-            const price = Math.max(0, finiteNum(it.price, 0));
+            const rawQty = finiteNum(it.quantity, 1);
+            const rawPrice = finiteNum(it.price, 0);
+            const qty = rawQty === 0 ? 1 : Math.abs(rawQty);
+            const price = rawQty < 0 && rawPrice > 0 ? -rawPrice : rawPrice;
             const tax = Math.min(100, Math.max(0, finiteNum(it.tax_rate_percent, 19)));
             const discount = Math.min(100, Math.max(0, finiteNum(it.discount_percent, 0)));
             const total = round2(qty * price * (1 - discount / 100));
@@ -3262,6 +3267,7 @@ export function executeMigrationImport(
                 price,
                 tax_rate_percent: tax,
                 discount_percent: discount,
+                ...(it.is_discount ? { is_discount: true } : {}),
                 total,
             };
         });
@@ -3319,8 +3325,10 @@ export function executeMigrationImport(
 
         const items: InvoiceItem[] = (Array.isArray(off.items) ? off.items : []).map(
             (it) => {
-                const qty = Math.max(0.01, finiteNum(it.quantity, 1));
-                const price = Math.max(0, finiteNum(it.price, 0));
+                const rawQty = finiteNum(it.quantity, 1);
+                const rawPrice = finiteNum(it.price, 0);
+                const qty = rawQty === 0 ? 1 : Math.abs(rawQty);
+                const price = rawQty < 0 && rawPrice > 0 ? -rawPrice : rawPrice;
                 const tax = Math.min(100, Math.max(0, finiteNum(it.tax_rate_percent, 19)));
                 const discount = Math.min(
                     100,
@@ -3334,6 +3342,7 @@ export function executeMigrationImport(
                     price,
                     tax_rate_percent: tax,
                     discount_percent: discount,
+                    ...(it.is_discount ? { is_discount: true } : {}),
                     total,
                 };
             },

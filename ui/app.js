@@ -401,7 +401,16 @@
     }
 
     // ─── View 0: Startup Menu / Home Dashboard ───
-    const money = value => new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(Number(value) || 0);
+    const money = value => {
+      const n = Number(value);
+      const safe = !Number.isFinite(n) || n === 0 ? 0 : n;
+      return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(safe);
+    };
+    function formatPdfAmount(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n) || n === 0) return '0.00 €';
+      return n < 0 ? `−${Math.abs(n).toFixed(2)} €` : `${n.toFixed(2)} €`;
+    }
     const dateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.split('-').reverse().join('.') : '—';
     function localToday() {
       const d = new Date();
@@ -542,6 +551,7 @@
           price: it.price || 0,
           tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company?.is_small_business ? 0 : 19),
           discount_percent: it.discount_percent || 0,
+          ...(it.is_discount ? { is_discount: true } : {}),
           delivery_date: it.delivery_date || '',
           delivery_date_until: it.delivery_date_until || '',
         })),
@@ -638,6 +648,7 @@
           price: it.price || 0,
           tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company?.is_small_business ? 0 : 19),
           discount_percent: it.discount_percent || 0,
+          ...(it.is_discount ? { is_discount: true } : {}),
           delivery_date: it.delivery_date || '',
           delivery_date_until: it.delivery_date_until || '',
         })),
@@ -676,7 +687,8 @@
             it.price || 0,
             it.tax_rate_percent !== undefined ? it.tax_rate_percent : 19,
             it.delivery_date || '',
-            it.delivery_date_until || ''
+            it.delivery_date_until || '',
+            Boolean(it.is_discount)
           );
         }
         calculateTotals();
@@ -713,6 +725,7 @@
             price,
             tax_rate_percent: vat,
           };
+          if (tr.dataset.discount === '1') item.is_discount = true;
           if (dDate) item.delivery_date = dDate;
           if (dUntil) item.delivery_date_until = dUntil;
           items.push(item);
@@ -830,6 +843,7 @@
           unit_of_measure: it.unit_of_measure || 'Stunde',
           price: it.price ?? 0,
           tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19),
+          is_discount: Boolean(it.is_discount),
           delivery_date: it.delivery_date || '',
           delivery_date_until: it.delivery_date_until || '',
         })).join('');
@@ -943,6 +957,7 @@
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="addInvoiceItemRow()">+ Freie Position</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="add-discount-row-btn" onclick="addDiscountItemRow()">+ Rabattposition</button>
               ${products.length > 0 ? `
               <select id="inv-product-picker" class="product-picker" onchange="addProductItem(this.value); this.value = '';">
                 <option value="">📦 Aus Leistungen & Artikeln hinzufügen…</option>
@@ -1028,8 +1043,9 @@
       const vat = item.tax_rate_percent !== undefined ? item.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19);
       const dDate = item.delivery_date || '';
       const dUntil = item.delivery_date_until || '';
+      const isDiscount = Boolean(item.is_discount);
       return `
-        <tr${isPlaceholder ? ' data-placeholder="1"' : ''}>
+        <tr${isPlaceholder ? ' data-placeholder="1"' : ''}${isDiscount ? ' data-discount="1"' : ''}>
           <td style="text-align:center;"><input type="checkbox" class="item-select-cb" aria-label="Position auswählen" onchange="updateInvoiceItemBulkBar()"></td>
           <td>
             <input type="text" class="item-desc" value="${esc(item.description || '')}" style="width:100%">
@@ -1042,7 +1058,7 @@
           </td>
           <td><input type="text" inputmode="decimal" class="item-qty" value="${esc(qty)}" style="width:70px" oninput="calculateTotals()"></td>
           <td><input type="text" class="item-unit" value="${esc(unit)}" style="width:80px"></td>
-          <td><input type="text" inputmode="decimal" class="item-price" value="${esc(price)}" step="0.01" style="width:90px" oninput="calculateTotals()"></td>
+          <td><input type="text" inputmode="decimal" class="item-price" value="${esc(price)}" placeholder="${isDiscount ? '-50,00' : '0,00'}" step="0.01" style="width:90px" oninput="calculateTotals()"></td>
           <td><input type="text" inputmode="decimal" class="item-vat" value="${esc(vat)}" style="width:70px" oninput="calculateTotals()"></td>
           <td>
             <div style="display:flex; gap:4px; white-space:nowrap;">
@@ -1067,12 +1083,13 @@
         unit_of_measure: tr.querySelector('.item-unit')?.value ?? 'Stunde',
         price: tr.querySelector('.item-price')?.value ?? 0,
         tax_rate_percent: tr.querySelector('.item-vat')?.value ?? 0,
+        is_discount: tr.dataset.discount === '1',
         delivery_date: tr.querySelector('.item-delivery-date')?.value ?? '',
         delivery_date_until: tr.querySelector('.item-delivery-until')?.value ?? '',
       };
     }
 
-    function addInvoiceItemRow(desc = '', qty = 1, unit = 'Stunde', price = 0, vat = 19, dDate = '', dUntil = '') {
+    function addInvoiceItemRow(desc = '', qty = 1, unit = 'Stunde', price = 0, vat = 19, dDate = '', dUntil = '', isDiscount = false) {
       const tbody = document.getElementById('inv-items-body');
       if (!tbody) return;
       const tr = createInvoiceItemRowElement({
@@ -1081,12 +1098,47 @@
         unit_of_measure: unit,
         price,
         tax_rate_percent: currentStore.company.is_small_business ? 0 : vat,
+        is_discount: isDiscount,
         delivery_date: dDate,
         delivery_date_until: dUntil,
       });
       tbody.appendChild(tr);
       calculateTotals();
       updateInvoiceItemBulkBar();
+      return tr;
+    }
+
+    function getDominantInvoiceVatRate() {
+      if (currentStore.company?.is_small_business) return 0;
+      const totalsByRate = new Map();
+      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+        const qty = parseDecimalInput(tr.querySelector('.item-qty')?.value);
+        const price = parseDecimalInput(tr.querySelector('.item-price')?.value);
+        const vat = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+        if (Number.isFinite(qty) && Number.isFinite(price) && Number.isFinite(vat) && qty * price > 0) {
+          totalsByRate.set(vat, (totalsByRate.get(vat) || 0) + qty * price);
+        }
+      });
+      if (!totalsByRate.size) return 19;
+      let bestRate = 19;
+      let bestTotal = -1;
+      for (const [rate, total] of totalsByRate) {
+        if (total > bestTotal) {
+          bestTotal = total;
+          bestRate = rate;
+        }
+      }
+      return bestRate;
+    }
+
+    function addDiscountItemRow() {
+      const rate = getDominantInvoiceVatRate();
+      const tr = addInvoiceItemRow('Rabatt', 1, 'Pauschal', '', rate, '', '', true);
+      const priceInput = tr?.querySelector('.item-price');
+      if (priceInput) {
+        priceInput.focus();
+        priceInput.select();
+      }
     }
 
     function duplicateInvoiceItemRow(btn) {
@@ -1166,19 +1218,28 @@
     }
 
     function calculateTotals() {
+      const roundCents = n => {
+        const r = Math.round((n + Number.EPSILON) * 100) / 100;
+        return r === 0 ? 0 : r;
+      };
+      const groups = new Map();
+      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+        const qtyRaw = parseDecimalInput(tr.querySelector('.item-qty')?.value);
+        const priceRaw = parseDecimalInput(tr.querySelector('.item-price')?.value);
+        const vatRaw = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+        const qty = Number.isFinite(qtyRaw) ? qtyRaw : 0;
+        const price = Number.isFinite(priceRaw) ? priceRaw : 0;
+        const vat = Number.isFinite(vatRaw) ? vatRaw : 0;
+        const net = roundCents(qty * price);
+        groups.set(vat, roundCents((groups.get(vat) || 0) + net));
+      });
       let subtotal = 0;
       let totalVat = 0;
-      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
-        const qty = parseDecimalInput(tr.querySelector('.item-qty')?.value) || 0;
-        const price = parseDecimalInput(tr.querySelector('.item-price')?.value) || 0;
-        const vat = parseDecimalInput(tr.querySelector('.item-vat')?.value) || 0;
-        const net = Math.round((qty * price + Number.EPSILON) * 100) / 100;
-        subtotal += net;
-        totalVat += Math.round((net * vat / 100 + Number.EPSILON) * 100) / 100;
-      });
-      subtotal = Math.round(subtotal * 100) / 100;
-      totalVat = Math.round(totalVat * 100) / 100;
-      const gross = Math.round((subtotal + totalVat) * 100) / 100;
+      for (const [rate, net] of groups) {
+        subtotal = roundCents(subtotal + net);
+        totalVat = roundCents(totalVat + roundCents((net * rate) / 100));
+      }
+      const gross = roundCents(subtotal + totalVat);
       const el = document.getElementById('inv-totals-display');
       if (el) {
         el.innerHTML = `Gesamt Netto: <b>${money(subtotal)}</b> | MwSt: <b>${money(totalVat)}</b> | Brutto: <b style="color:#0f172a; font-size:16px;">${money(gross)}</b>`;
@@ -1255,12 +1316,30 @@
       const rows = [...document.querySelectorAll('#inv-items-body tr')];
       if (!rows.length) return {message:'Bitte fügen Sie mindestens eine Position hinzu.'};
       for (const row of rows) {
-        for (const [selector, valid, message] of [
-          ['.item-desc', v => v.trim().length > 0, 'Bitte beschreiben Sie jede Position.'],
-          ['.item-qty', v => v !== '' && Number.isFinite(parseDecimalInput(v)) && parseDecimalInput(v)>0, 'Die Menge muss größer als null sein.'],
-          ['.item-price', v => v !== '' && Number.isFinite(parseDecimalInput(v)) && parseDecimalInput(v)>=0, 'Bitte geben Sie einen gültigen, nicht negativen Preis ein.'],
-          ['.item-vat', v => v !== '' && Number.isFinite(parseDecimalInput(v)) && parseDecimalInput(v)>=0 && parseDecimalInput(v)<=100, 'Der Steuersatz muss zwischen 0 und 100 liegen.']
-        ]) { const element=row.querySelector(selector); if (!valid(element.value)) return {element,message}; }
+        const descEl = row.querySelector('.item-desc');
+        if (!descEl.value.trim().length) return { element: descEl, message: 'Bitte beschreiben Sie jede Position.' };
+        const qtyEl = row.querySelector('.item-qty');
+        const qty = parseDecimalInput(qtyEl.value);
+        if (qtyEl.value.trim() === '' || !Number.isFinite(qty) || qty === 0) {
+          return { element: qtyEl, message: 'Die Menge muss eine gültige Zahl ungleich null sein.' };
+        }
+        const priceEl = row.querySelector('.item-price');
+        const price = parseDecimalInput(priceEl.value);
+        if (priceEl.value.trim() === '' || !Number.isFinite(price)) {
+          return { element: priceEl, message: 'Bitte geben Sie einen gültigen Preis ein.' };
+        }
+        if (qty < 0 && price < 0) {
+          return { element: priceEl, message: 'Menge und Preis dürfen nicht beide negativ sein.' };
+        }
+        const vatEl = row.querySelector('.item-vat');
+        const vat = parseDecimalInput(vatEl.value);
+        if (vatEl.value.trim() === '' || !Number.isFinite(vat) || vat < 0 || vat > 100) {
+          return { element: vatEl, message: 'Der Steuersatz muss zwischen 0 und 100 liegen.' };
+        }
+      }
+      const totals = calculateTotals();
+      if (totals.totalGross < 0) {
+        return { message: 'Der Gesamtbetrag darf nicht negativ sein.' };
       }
       const introEl = document.getElementById('inv-intro');
       if (introEl && introEl.value.replace(/\r\n?/g, '\n').trim().length > MAX_INTRO_TEXT_LENGTH) {
@@ -1284,12 +1363,18 @@
         const items = [];
         document.querySelectorAll('#inv-items-body tr').forEach(tr => {
           const desc = tr.querySelector('.item-desc').value.trim();
-          const qty = parseDecimalInput(tr.querySelector('.item-qty').value) || 1;
-          const unit = tr.querySelector('.item-unit').value.trim() || 'Stück';
-          const price = parseDecimalInput(tr.querySelector('.item-price').value) || 0;
+          let qty = parseDecimalInput(tr.querySelector('.item-qty').value);
+          let price = parseDecimalInput(tr.querySelector('.item-price').value);
           const vat = parseDecimalInput(tr.querySelector('.item-vat').value) || 0;
+          const unit = tr.querySelector('.item-unit').value.trim() || 'Stück';
           const itDDate = tr.querySelector('.item-delivery-date')?.value?.trim();
           const itDUntil = tr.querySelector('.item-delivery-until')?.value?.trim();
+          if (!Number.isFinite(qty) || qty === 0) qty = 1;
+          if (!Number.isFinite(price)) price = 0;
+          if (qty < 0 && price > 0) {
+            qty = Math.abs(qty);
+            price = -price;
+          }
           if (desc) {
             const itObj = {
               description: desc,
@@ -1298,6 +1383,7 @@
               price,
               tax_rate_percent: vat,
             };
+            if (tr.dataset.discount === '1') itObj.is_discount = true;
             if (itDDate) itObj.delivery_date = itDDate;
             if (itDUntil) itObj.delivery_date_until = itDUntil;
             items.push(itObj);
@@ -1566,7 +1652,7 @@
             <div style="width: 290px; border-top: 1px solid #cbd5e1; padding-top: 10px;">
               <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 4px;">
                 <span>Gesamtbetrag (Netto):</span>
-                <span style="font-weight: 600;">${(inv.subtotal || 0).toFixed(2)} €</span>
+                <span style="font-weight: 600;">${formatPdfAmount(inv.subtotal || 0)}</span>
               </div>
               ${comp.is_small_business ? `
               <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
@@ -1574,11 +1660,11 @@
               </div>` : `
               <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
                 <span>Umsatzsteuer:</span>
-                <span style="font-weight: 600;">${(inv.total_vat || 0).toFixed(2)} €</span>
+                <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
               </div>`}
               <div style="display: flex; justify-content: space-between; font-size: 13pt; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 6px 0; margin-top: 6px;">
                 <span>${printLabels.total}</span>
-                <span>${(inv.total_gross || 0).toFixed(2)} €</span>
+                <span>${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
             </div>
           </div>
@@ -1698,7 +1784,7 @@
             <div style="width: 320px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px;">
               <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
                 <span>Summe Netto:</span>
-                <span style="font-weight: 600;">${(inv.subtotal || 0).toFixed(2)} €</span>
+                <span style="font-weight: 600;">${formatPdfAmount(inv.subtotal || 0)}</span>
               </div>
               ${comp.is_small_business ? `
               <div style="font-size: 8pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
@@ -1706,11 +1792,11 @@
               </div>` : `
               <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 8px;">
                 <span>MwSt.:</span>
-                <span style="font-weight: 600;">${(inv.total_vat || 0).toFixed(2)} €</span>
+                <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
               </div>`}
               <div style="display: flex; justify-content: space-between; align-items: center; background: #2563eb; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
                 <span style="font-size: 10pt; font-weight: 700;">Gesamtbetrag (Brutto):</span>
-                <span style="font-size: 13pt; font-weight: 800;">${(inv.total_gross || 0).toFixed(2)} €</span>
+                <span style="font-size: 13pt; font-weight: 800;">${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
             </div>
           </div>
@@ -1799,16 +1885,16 @@
             <div style="width: 260px;">
               <div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
                 <span>Netto</span>
-                <span style="color: #0f172a;">${(inv.subtotal || 0).toFixed(2)} €</span>
+                <span style="color: #0f172a;">${formatPdfAmount(inv.subtotal || 0)}</span>
               </div>
               ${comp.is_small_business ? '' : `
               <div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
                 <span>MwSt.</span>
-                <span style="color: #0f172a;">${(inv.total_vat || 0).toFixed(2)} €</span>
+                <span style="color: #0f172a;">${formatPdfAmount(inv.total_vat || 0)}</span>
               </div>`}
               <div style="display: flex; justify-content: space-between; font-size: 14pt; font-weight: 600; color: #0f172a; border-top: 1px solid #0f172a; padding: 10px 0 0 0; margin-top: 6px;">
                 <span>Gesamt</span>
-                <span>${(inv.total_gross || 0).toFixed(2)} €</span>
+                <span>${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
             </div>
           </div>
@@ -1872,8 +1958,8 @@
             <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 12px;"><b>${invoicePositionDescription(it, comp)}</b></td>
             <td style="padding: 10px 12px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
-            <td style="padding: 10px 12px; text-align: right;">${(it.price || 0).toFixed(2)} €</td>
-            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${invoicePositionAmount(it).toFixed(2)} €</td>
+            <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
+            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
         `).join('');
         templateHtml = getModernInvoiceHtml(inv, comp, client, modernItems);
@@ -1883,8 +1969,8 @@
             <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
             <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp)}</td>
             <td style="padding: 12px 0; text-align: right; color: #64748b;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${(it.price || 0).toFixed(2)} €</td>
-            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${invoicePositionAmount(it).toFixed(2)} €</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(it.price || 0)}</td>
+            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
         `).join('');
         templateHtml = getMinimalInvoiceHtml(inv, comp, client, minimalItems);
@@ -1895,8 +1981,8 @@
             <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 6px;"><b>${invoicePositionDescription(it, comp)}</b></td>
             <td style="padding: 10px 6px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
-            <td style="padding: 10px 6px; text-align: right;">${(it.price || 0).toFixed(2)} €</td>
-            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${invoicePositionAmount(it).toFixed(2)} €</td>
+            <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
+            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
         `).join('');
         templateHtml = getClassicInvoiceHtml(inv, comp, client, classicItems);

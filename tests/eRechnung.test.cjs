@@ -393,3 +393,90 @@ test('ZUGFeRD export hooks exist in the loaded UI, src/preload.ts, and src/main.
     assert.ok(preloadTs.includes('exportZugferd:'), 'preload.ts must expose exportZugferd');
     assert.ok(mainTs.includes('ipcMain.handle("export:zugferd"'), 'main.ts must register export:zugferd handler');
 });
+
+test('discount lines (is_discount AllowanceCharge & negative line item) produce schema-valid XML for single-rate, mixed-rate, and small business', () => {
+    // 1. Single-rate (19%) with is_discount line -> document-level SpecifiedTradeAllowanceCharge
+    const singleInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-1',
+        subtotal: 90,
+        total_vat: 17.1,
+        total_gross: 107.1,
+        items: [
+            { description: 'Leistung', quantity: 1, unit_of_measure: 'Pauschal', price: 100, tax_rate_percent: 19 },
+            { description: 'Treuerabatt', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 19, is_discount: true },
+        ],
+    };
+    const singleXml = generateXRechnungXML(singleInv, mockCompany, mockClient);
+    assert.match(singleXml, /<ram:SpecifiedTradeAllowanceCharge>/);
+    assert.match(singleXml, /<ram:ChargeIndicator><udt:Indicator>false<\/udt:Indicator><\/ram:ChargeIndicator>/);
+    assert.match(singleXml, /<ram:ActualAmount>10\.00<\/ram:ActualAmount>/);
+    assert.match(singleXml, /<ram:Reason>Treuerabatt<\/ram:Reason>/);
+    assert.match(singleXml, /<ram:LineTotalAmount>100\.00<\/ram:LineTotalAmount>/);
+    assert.match(singleXml, /<ram:AllowanceTotalAmount>10\.00<\/ram:AllowanceTotalAmount>/);
+    assert.match(singleXml, /<ram:TaxBasisTotalAmount>90\.00<\/ram:TaxBasisTotalAmount>/);
+    assert.match(singleXml, /<ram:TaxTotalAmount currencyID="EUR">17\.10<\/ram:TaxTotalAmount>/);
+    assert.match(singleXml, /<ram:GrandTotalAmount>107\.10<\/ram:GrandTotalAmount>/);
+    assertCiiXsd(singleXml);
+    assertCiiXsd(generateZugferdXML(singleInv, mockCompany, mockClient));
+
+    // 2. Non-flagged negative price line -> BR-27 safe positive ChargeAmount + negative BilledQuantity
+    const negLineInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-2',
+        subtotal: 90,
+        total_vat: 17.1,
+        total_gross: 107.1,
+        items: [
+            { description: 'Leistung', quantity: 1, unit_of_measure: 'Pauschal', price: 100, tax_rate_percent: 19 },
+            { description: 'Gutschrift Position', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 19 },
+        ],
+    };
+    const negLineXml = generateXRechnungXML(negLineInv, mockCompany, mockClient);
+    assert.match(negLineXml, /<ram:ChargeAmount>10\.000000<\/ram:ChargeAmount>/);
+    assert.match(negLineXml, /<ram:BilledQuantity unitCode="LS">-1<\/ram:BilledQuantity>/);
+    assert.match(negLineXml, /<ram:LineTotalAmount>-10\.00<\/ram:LineTotalAmount>/);
+    assert.doesNotMatch(negLineXml, /<ram:ChargeAmount>-/);
+    assertCiiXsd(negLineXml);
+
+    // 3. Mixed-rate (19% and 7%) with discount on each rate
+    const mixedInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-3',
+        subtotal: 270,
+        total_vat: 40.5,
+        total_gross: 310.5,
+        items: [
+            { description: 'Beratung', quantity: 1, unit_of_measure: 'Pauschal', price: 200, tax_rate_percent: 19 },
+            { description: 'Rabatt 19%', quantity: 1, unit_of_measure: 'Pauschal', price: -20, tax_rate_percent: 19, is_discount: true },
+            { description: 'Fachbuch', quantity: 1, unit_of_measure: 'Stück', price: 100, tax_rate_percent: 7 },
+            { description: 'Rabatt 7%', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 7, is_discount: true },
+        ],
+    };
+    const mixedXml = generateXRechnungXML(mixedInv, mockCompany, mockClient);
+    assert.match(mixedXml, /<ram:AllowanceTotalAmount>30\.00<\/ram:AllowanceTotalAmount>/);
+    assert.match(mixedXml, /<ram:BasisAmount>180\.00<\/ram:BasisAmount>/);
+    assert.match(mixedXml, /<ram:CalculatedAmount>34\.20<\/ram:CalculatedAmount>/);
+    assert.match(mixedXml, /<ram:BasisAmount>90\.00<\/ram:BasisAmount>/);
+    assert.match(mixedXml, /<ram:CalculatedAmount>6\.30<\/ram:CalculatedAmount>/);
+    assertCiiXsd(mixedXml);
+
+    // 4. Small business (§ 19 UStG) with discount line
+    const smallBizCompany = { ...mockCompany, is_small_business: true };
+    const smallBizInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-DISC-4',
+        subtotal: 90,
+        total_vat: 0,
+        total_gross: 90,
+        items: [
+            { description: 'Beratung', quantity: 1, unit_of_measure: 'Pauschal', price: 100, tax_rate_percent: 0 },
+            { description: 'Rabatt', quantity: 1, unit_of_measure: 'Pauschal', price: -10, tax_rate_percent: 0, is_discount: true },
+        ],
+    };
+    const smallBizXml = generateXRechnungXML(smallBizInv, smallBizCompany, mockClient);
+    assert.match(smallBizXml, /<ram:CategoryCode>E<\/ram:CategoryCode>/);
+    assert.match(smallBizXml, /<ram:ExemptionReason>Gemäß § 19 UStG/);
+    assert.match(smallBizXml, /<ram:TaxTotalAmount currencyID="EUR">0\.00<\/ram:TaxTotalAmount>/);
+    assertCiiXsd(smallBizXml);
+});
