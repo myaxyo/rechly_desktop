@@ -168,6 +168,26 @@ function generateCiiInvoiceXml(
     const taxBasisTotalSum = round(lineTotalSum - allowanceTotalSum);
     const taxTotalSum = round([...groups.values()].reduce((acc, g) => acc + g.tax, 0));
     const grandTotalSum = round(taxBasisTotalSum + taxTotalSum);
+    const totalPrepaidSum = round(
+        (invoice.prepayments || []).reduce(
+            (acc, p) => acc + (Number.isFinite(p?.amount) && p.amount > 0 ? round(p.amount) : 0),
+            0,
+        ),
+    );
+    const duePayableSum = round(grandTotalSum - totalPrepaidSum);
+
+    // EN 16931 standard credit note representation: TypeCode 381 with positive amounts.
+    const isCreditNote = invoice.document_type === "credit_note";
+    const documentTypeCode = isCreditNote ? "381" : "380";
+    const precedingInvNumber = trimmed(invoice.preceding_invoice_number);
+    const precedingInvDate = invoice.preceding_invoice_date
+        ? invoice.preceding_invoice_date.slice(0, 10).replace(/-/g, "")
+        : "";
+    const invoiceReferencedDocXml = precedingInvNumber
+        ? `<ram:InvoiceReferencedDocument>
+        <ram:IssuerAssignedID>${escapeXml(precedingInvNumber)}</ram:IssuerAssignedID>${precedingInvDate ? `\n        <ram:FormattedIssueDateTime><qdt:DateTimeString format="102">${precedingInvDate}</qdt:DateTimeString></ram:FormattedIssueDateTime>` : ""}
+      </ram:InvoiceReferencedDocument>`
+        : "";
 
     const headerTaxXml = [...groups].map(([rate, group]) => `<ram:ApplicableTradeTax>
         <ram:CalculatedAmount>${group.tax.toFixed(2)}</ram:CalculatedAmount>
@@ -329,7 +349,7 @@ function generateCiiInvoiceXml(
 
   <rsm:ExchangedDocument>
     <ram:ID>${escapeXml(invoice.invoice_number)}</ram:ID>
-    <ram:TypeCode>380</ram:TypeCode>
+    <ram:TypeCode>${documentTypeCode}</ram:TypeCode>
     <ram:IssueDateTime>
       <udt:DateTimeString format="102">${issueDate}</udt:DateTimeString>
     </ram:IssueDateTime>
@@ -401,8 +421,9 @@ function generateCiiInvoiceXml(
         <ram:TaxBasisTotalAmount>${taxBasisTotalSum.toFixed(2)}</ram:TaxBasisTotalAmount>
         <ram:TaxTotalAmount currencyID="EUR">${taxTotalSum.toFixed(2)}</ram:TaxTotalAmount>
         <ram:GrandTotalAmount>${grandTotalSum.toFixed(2)}</ram:GrandTotalAmount>
-        <ram:DuePayableAmount>${grandTotalSum.toFixed(2)}</ram:DuePayableAmount>
-      </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
+        ${totalPrepaidSum > 0 ? `<ram:TotalPrepaidAmount>${totalPrepaidSum.toFixed(2)}</ram:TotalPrepaidAmount>` : ""}
+        <ram:DuePayableAmount>${duePayableSum.toFixed(2)}</ram:DuePayableAmount>
+      </ram:SpecifiedTradeSettlementHeaderMonetarySummation>${invoiceReferencedDocXml ? `\n      ${invoiceReferencedDocXml}` : ""}
     </ram:ApplicableHeaderTradeSettlement>
   </rsm:SupplyChainTradeTransaction>
 </rsm:CrossIndustryInvoice>`;
@@ -462,7 +483,8 @@ export function generateDatevExport(invoices: Invoice[], company: Company): stri
         const amount = (inv.total_gross || 0).toFixed(2).replace(".", ",");
         const date = (inv.issue_date || "").slice(0, 10).replace(/-/g, "").slice(4); // MMDD
         const invNum = (inv.invoice_number || "").slice(0, 36);
-        const text = `Rechnung ${invNum}`.slice(0, 60);
+        const isCredit = inv.document_type === "credit_note";
+        const text = `${isCredit ? "Gutschrift" : "Rechnung"} ${invNum}`.slice(0, 60);
 
         // Standard SKR03: Erlöskonto 8400 (19% USt) or 8195 (Kleinunternehmer), Gegenkonto 10000 (Forderungen)
         const revenueAccount = company.is_small_business ? "8195" : "8400";
@@ -470,7 +492,7 @@ export function generateDatevExport(invoices: Invoice[], company: Company): stri
 
         return [
             amount,
-            `"S"`,
+            isCredit ? `"H"` : `"S"`,
             `"EUR"`,
             debtorAccount,
             revenueAccount,

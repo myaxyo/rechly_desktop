@@ -23,7 +23,9 @@ import type {
     EInvoiceData,
     Expense,
     Invoice,
+    InvoiceDocumentType,
     InvoiceItem,
+    InvoicePrepayment,
     Offer,
     PartyIdentifier,
     Product,
@@ -291,6 +293,10 @@ export interface NormalizedMigrationInvoice {
     contract_ref?: string;
     buyer_reference?: string;
     e_invoice?: EInvoiceData;
+    document_type?: InvoiceDocumentType;
+    preceding_invoice_number?: string;
+    preceding_invoice_date?: string;
+    prepayments?: InvoicePrepayment[];
     items: NormalizedMigrationInvoiceItem[];
 }
 
@@ -2919,6 +2925,10 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.contract_ref ? { contract_ref: inv.contract_ref } : {}),
             ...(inv.buyer_reference ? { buyer_reference: inv.buyer_reference } : {}),
             ...(inv.e_invoice && Object.keys(inv.e_invoice).length ? { e_invoice: inv.e_invoice } : {}),
+            ...(inv.document_type === "credit_note" ? { document_type: "credit_note" as const } : {}),
+            ...(inv.preceding_invoice_number ? { preceding_invoice_number: inv.preceding_invoice_number } : {}),
+            ...(inv.preceding_invoice_date ? { preceding_invoice_date: inv.preceding_invoice_date } : {}),
+            ...(inv.prepayments?.length ? { prepayments: inv.prepayments } : {}),
             items,
         };
     });
@@ -3357,6 +3367,21 @@ export function executeMigrationImport(
                 } catch {
                     return {};
                 }
+            })(),
+            ...(inv.document_type === "credit_note" ? { document_type: "credit_note" as const } : {}),
+            ...(typeof inv.preceding_invoice_number === "string" && inv.preceding_invoice_number.trim() ? { preceding_invoice_number: inv.preceding_invoice_number.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.preceding_invoice_date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(inv.preceding_invoice_date.trim()) ? { preceding_invoice_date: inv.preceding_invoice_date.trim() } : {}),
+            ...(() => {
+                if (!Array.isArray(inv.prepayments)) return {};
+                const valid = inv.prepayments
+                    .filter((p) => p && typeof p.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(p.date) && typeof p.amount === "number" && Number.isFinite(p.amount) && p.amount > 0)
+                    .map((p) => ({
+                        date: p.date,
+                        amount: round2(p.amount),
+                        ...(typeof p.reference === "string" && p.reference.trim() ? { reference: p.reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+                        ...(typeof p.invoice_number === "string" && p.invoice_number.trim() ? { invoice_number: p.invoice_number.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+                    }));
+                return valid.length ? { prepayments: valid } : {};
             })(),
             items,
             subtotal: finiteNum(inv.subtotal, 0),

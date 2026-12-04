@@ -211,6 +211,9 @@ export function validateStore(raw: unknown): StoreData {
           "project_ref",
           "contract_ref",
           "buyer_reference",
+          "document_type",
+          "preceding_invoice_number",
+          "preceding_invoice_date",
           "body",
           "recipient",
           "kind",
@@ -278,6 +281,21 @@ export function validateStore(raw: unknown): StoreData {
           else delete r.e_invoice;
         } catch (err) {
           fail(err instanceof Error ? err.message : "E-Rechnungsdaten ungültig.");
+        }
+      }
+      if (name === "invoices") {
+        if (r.document_type !== undefined && r.document_type !== "invoice" && r.document_type !== "credit_note") {
+          fail("Dokumenttyp ungültig.");
+        }
+        if (r.prepayments !== undefined && r.prepayments !== null) {
+          if (!Array.isArray(r.prepayments)) fail("Anzahlungen sind keine Liste.");
+          for (const prep of r.prepayments) {
+            if (!object(prep)) fail("Ungültige Anzahlung.");
+            fields(prep, ["date", "reference", "invoice_number"], ["amount"]);
+            if (typeof prep.date !== "string" || typeof prep.amount !== "number" || !Number.isFinite(prep.amount) || prep.amount <= 0) {
+              fail("Anzahlung unvollständig oder ungültig.");
+            }
+          }
         }
       }
       if (r.items !== undefined) {

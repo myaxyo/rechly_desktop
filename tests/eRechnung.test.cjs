@@ -560,3 +560,45 @@ test('seller GLN (BT-29), buyer GLN (BT-46), and delivery location (ShipToTradeP
     // BR-CO-26: seller_identifier alone satisfies BT-29 even without vat_id/tax_number
     assert.equal(eInvoiceSellerIdentifierWarning({ vat_id: '', tax_number: '', seller_identifier: { value: '4006381333931', scheme: '0088' } }), null);
 });
+
+test('credit notes emit TypeCode 381 and InvoiceReferencedDocument (BT-25/BT-26) in CII D16B order', () => {
+    const cn = {
+        ...mockInvoice,
+        document_type: 'credit_note',
+        invoice_number: 'GS-2026-001',
+        preceding_invoice_number: 'RE-2026-001',
+        preceding_invoice_date: '2026-11-06',
+    };
+    const xml = generateXRechnungXML(cn, mockCompany, mockClient);
+    assert.match(xml, /<ram:TypeCode>381<\/ram:TypeCode>/);
+    const settlement = between(xml, '<ram:ApplicableHeaderTradeSettlement>', '</ram:ApplicableHeaderTradeSettlement>');
+    assert.match(settlement, /<ram:InvoiceReferencedDocument>[\s\S]*<ram:IssuerAssignedID>RE-2026-001<\/ram:IssuerAssignedID>[\s\S]*<ram:FormattedIssueDateTime><qdt:DateTimeString format="102">20261106<\/qdt:DateTimeString><\/ram:FormattedIssueDateTime>[\s\S]*<\/ram:InvoiceReferencedDocument>/);
+    assert.ok(
+        settlement.indexOf('</ram:SpecifiedTradeSettlementHeaderMonetarySummation>') < settlement.indexOf('<ram:InvoiceReferencedDocument>'),
+        'InvoiceReferencedDocument must follow SpecifiedTradeSettlementHeaderMonetarySummation',
+    );
+    assertCiiXsd(xml);
+    assertCiiXsd(generateZugferdXML(cn, mockCompany, mockClient));
+});
+
+test('prepayments emit TotalPrepaidAmount (BT-113) between GrandTotalAmount and DuePayableAmount (BR-CO-16)', () => {
+    const finalInv = {
+        ...mockInvoice,
+        invoice_number: 'RE-2026-FINAL',
+        prepayments: [
+            { date: '2026-10-01', amount: 300, invoice_number: 'RE-2026-A1', reference: '1. Abschlag' },
+            { date: '2026-11-01', amount: 250, invoice_number: 'RE-2026-A2', reference: '2. Abschlag' },
+        ],
+    };
+    const xml = generateXRechnungXML(finalInv, mockCompany, mockClient);
+    const sum = between(xml, '<ram:SpecifiedTradeSettlementHeaderMonetarySummation>', '</ram:SpecifiedTradeSettlementHeaderMonetarySummation>');
+    assert.match(sum, /<ram:GrandTotalAmount>1190\.00<\/ram:GrandTotalAmount>/);
+    assert.match(sum, /<ram:TotalPrepaidAmount>550\.00<\/ram:TotalPrepaidAmount>/);
+    assert.match(sum, /<ram:DuePayableAmount>640\.00<\/ram:DuePayableAmount>/);
+    const grandAt = sum.indexOf('<ram:GrandTotalAmount>');
+    const prepaidAt = sum.indexOf('<ram:TotalPrepaidAmount>');
+    const dueAt = sum.indexOf('<ram:DuePayableAmount>');
+    assert.ok(grandAt < prepaidAt && prepaidAt < dueAt, 'TotalPrepaidAmount must sit between GrandTotalAmount and DuePayableAmount');
+    assertCiiXsd(xml);
+    assertCiiXsd(generateZugferdXML(finalInv, mockCompany, mockClient));
+});

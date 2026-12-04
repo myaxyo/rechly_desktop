@@ -416,7 +416,21 @@
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     }
-    function isOverdue(inv) { return inv.status === 'sent' && inv.due_date && inv.due_date < localToday(); }
+    function invoiceTotalPrepaid(inv) {
+      if (!Array.isArray(inv?.prepayments) || !inv.prepayments.length) return 0;
+      const sum = inv.prepayments.reduce((acc, p) => acc + (Number.isFinite(Number(p?.amount)) && Number(p.amount) > 0 ? Math.round((Number(p.amount) + Number.EPSILON) * 100) / 100 : 0), 0);
+      return Math.round((sum + Number.EPSILON) * 100) / 100;
+    }
+    function invoiceDuePayable(inv) {
+      const gross = Number(inv?.total_gross) || 0;
+      const diff = Math.round(((gross - invoiceTotalPrepaid(inv)) + Number.EPSILON) * 100) / 100;
+      return diff === 0 ? 0 : diff;
+    }
+    function signedGross(inv) {
+      const gross = Number(inv?.total_gross) || 0;
+      return inv?.document_type === 'credit_note' ? -Math.abs(gross) : gross;
+    }
+    function isOverdue(inv) { return inv.document_type !== 'credit_note' && inv.status === 'sent' && inv.due_date && inv.due_date < localToday(); }
     function openInvoiceFilter(status) {
       invoiceFilter = status;
       document.getElementById('global-search').value = '';
@@ -425,10 +439,11 @@
     function renderDashboardView(container) {
       const invoices = currentStore.invoices || [];
       const clients = currentStore.clients || [];
-      const paid = invoices.filter(i => i.status === 'paid');
-      const open = invoices.filter(i => i.status === 'sent');
+      const paid = invoices.filter(i => i.status === 'paid' || (i.document_type === 'credit_note' && i.status !== 'draft'));
+      const open = invoices.filter(i => i.document_type !== 'credit_note' && i.status === 'sent');
       const overdue = invoices.filter(isOverdue);
-      const sum = list => list.reduce((n,i) => n + (Number(i.total_gross) || 0), 0);
+      const sum = list => list.reduce((n,i) => n + signedGross(i), 0);
+      const sumOpen = list => list.reduce((n,i) => n + invoiceDuePayable(i), 0);
       const recent = [...invoices].sort((a,b) => (b.created_at || 0) - (a.created_at || 0)).slice(0,5);
       const hour = new Date().getHours();
       container.innerHTML = `
@@ -437,14 +452,14 @@
           <p class="page-subtitle">Alles Wichtige auf einen Blick. Alle Beträge brutto, über den gesamten Datenbestand.</p></div>
           <button class="btn btn-primary" onclick="createNewInvoice()">+ Neue Rechnung</button></div>
         <div class="metrics-grid">
-          <button class="metric-card" onclick="openInvoiceFilter('paid')"><span class="metric-label">Bezahlt</span><strong class="metric-value">${money(sum(paid))}</strong><span class="metric-sub">${paid.length} Rechnungen · Zahlungseingänge</span></button>
-          <button class="metric-card" onclick="openInvoiceFilter('sent')"><span class="metric-label">Offene Forderungen</span><strong class="metric-value">${money(sum(open))}</strong><span class="metric-sub">${open.length} Rechnungen · noch ausstehend</span></button>
-          <button class="metric-card attention" onclick="openInvoiceFilter('overdue')"><span class="metric-label">Überfällig</span><strong class="metric-value">${money(sum(overdue))}</strong><span class="metric-sub">${overdue.length} Rechnungen · Zahlung prüfen</span></button>
+          <button class="metric-card" onclick="openInvoiceFilter('paid')"><span class="metric-label">Bezahlt (netto nach Gutschriften)</span><strong class="metric-value">${money(sum(paid))}</strong><span class="metric-sub">${paid.length} Dokumente · Zahlungseingänge</span></button>
+          <button class="metric-card" onclick="openInvoiceFilter('sent')"><span class="metric-label">Offene Forderungen</span><strong class="metric-value">${money(sumOpen(open))}</strong><span class="metric-sub">${open.length} Rechnungen · noch ausstehend</span></button>
+          <button class="metric-card attention" onclick="openInvoiceFilter('overdue')"><span class="metric-label">Überfällig</span><strong class="metric-value">${money(sumOpen(overdue))}</strong><span class="metric-sub">${overdue.length} Rechnungen · Zahlung prüfen</span></button>
           <button class="metric-card" onclick="showView('expenses')"><span class="metric-label">Erfasste Ausgaben</span><strong class="metric-value">${money((currentStore.expenses || []).reduce((n,e)=>n+(Number(e.amount_gross)||0),0))}</strong><span class="metric-sub">${(currentStore.expenses || []).length} Belege im Überblick</span></button>
         </div>
         <div class="workspace-grid"><section class="card recent-card"><div class="section-heading"><div><h2>Letzte Rechnungen</h2><p>Ihre zuletzt erstellten Dokumente</p></div><button class="btn btn-secondary btn-sm" onclick="openInvoiceFilter('all')">Alle anzeigen →</button></div>
           <div class="table-scroll"><table><thead><tr><th>Rechnung / Kunde</th><th>Fälligkeit</th><th class="numeric">Betrag</th><th>Status</th></tr></thead><tbody>
-          ${recent.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button><span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(i.total_gross)}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty-state"><h3>Platz für Ihre erste Rechnung</h3><p>Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.</p><button class="btn btn-primary" onclick="createNewInvoice()">Rechnung erstellen</button></div></td></tr>'}
+          ${recent.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button>${i.document_type === 'credit_note' ? ' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">Gutschrift</span>' : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(signedGross(i))}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || '<tr><td colspan="4"><div class="empty-state"><h3>Platz für Ihre erste Rechnung</h3><p>Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.</p><button class="btn btn-primary" onclick="createNewInvoice()">Rechnung erstellen</button></div></td></tr>'}
           </tbody></table></div></section>
           <aside class="card workflow-card"><div class="eyebrow">NÄCHSTE SCHRITTE</div><h2>Gut organisiert.</h2><p>Von der ersten Anfrage bis zur fertigen Abrechnung.</p>
           <button class="workflow-action" onclick="createNewOffer()"><span>01</span><div><b>Angebot erstellen</b><small>Leistungen planen und kalkulieren</small></div><span>→</span></button>
@@ -501,7 +516,7 @@
 
       let maxExisting = 0;
       for (const inv of (currentStore.invoices || [])) {
-        if (!inv.invoice_number) continue;
+        if (!inv.invoice_number || inv.document_type === 'credit_note') continue;
         const m = inv.invoice_number.trim().match(regex);
         if (m && m[1]) {
           const val = parseInt(m[1], 10);
@@ -513,6 +528,64 @@
       const nextCounter = Math.max(configuredCounter, maxExisting + 1);
 
       return formatInvoiceNumberString(pattern, nextCounter, date);
+    }
+
+    function getCalculatedNextCreditNoteNumber(date = new Date()) {
+      const year = date.getFullYear();
+      const pattern = 'GS-{YYYY}-{###}';
+      const regex = new RegExp(`^GS-${year}-(\\d+)$`);
+      let maxExisting = 0;
+      for (const inv of (currentStore.invoices || [])) {
+        const m = (inv.invoice_number || '').trim().match(regex);
+        if (m && m[1]) {
+          const val = parseInt(m[1], 10);
+          if (Number.isSafeInteger(val) && val > maxExisting) maxExisting = val;
+        }
+      }
+      return formatInvoiceNumberString(pattern, maxExisting + 1, date);
+    }
+
+    function createCreditNoteFromInvoice(id) {
+      const source = (currentStore.invoices || []).find(inv => inv.id === id);
+      if (!source) {
+        showToast('Rechnung nicht gefunden.', 'error');
+        return;
+      }
+      editingInvoiceId = null;
+      editorDocType = 'invoice';
+      const today = localToday();
+      invoiceDraftPrefill = {
+        document_type: 'credit_note',
+        client_id: source.client_id || '',
+        invoice_number: getCalculatedNextCreditNoteNumber(),
+        preceding_invoice_number: source.invoice_number || '',
+        preceding_invoice_date: source.issue_date || '',
+        issue_date: today,
+        due_date: today,
+        delivery_date: source.delivery_date || '',
+        delivery_date_until: source.delivery_date_until || '',
+        status: 'paid',
+        notes: source.notes || '',
+        payment_terms: `Gutschrift zu Rechnung ${source.invoice_number || ''}.`,
+        ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
+        ...(source.purchase_order_ref ? { purchase_order_ref: source.purchase_order_ref } : {}),
+        ...(source.project_ref ? { project_ref: source.project_ref } : {}),
+        ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
+        ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        items: (source.items || []).map(it => ({
+          description: it.description || '',
+          quantity: it.quantity || 1,
+          unit_of_measure: it.unit_of_measure || 'Stunde',
+          price: it.price || 0,
+          tax_rate_percent: it.tax_rate_percent !== undefined ? it.tax_rate_percent : (currentStore.company?.is_small_business ? 0 : 19),
+          discount_percent: it.discount_percent || 0,
+          ...(it.is_discount ? { is_discount: true } : {}),
+          delivery_date: it.delivery_date || '',
+          delivery_date_until: it.delivery_date_until || '',
+        })),
+      };
+      showView('create-invoice');
+      showToast(`Gutschrift zu Rechnung ${source.invoice_number || ''} vorbereitet.`);
     }
 
     function formatServicePeriod(start, end) {
@@ -792,7 +865,7 @@
         <select aria-label="Rechnungen sortieren" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest','Zuletzt erstellt'],['due','Fälligkeit aufsteigend'],['amount','Betrag absteigend']].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <p class="result-count" role="status">${invoices.length} von ${all.length} Rechnungen${term ? ` · Suche: „${esc(term)}“` : ''}</p>
         <div class="table-scroll"><table><thead><tr><th>Rechnung / Kunde</th><th>Datum</th><th>Fällig</th><th class="numeric">Betrag</th><th>Status</th><th>Aktionen</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button><span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(i.total_gross)}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">XRechnung (XML)</button><button class="btn btn-secondary btn-sm" title="Rechnung duplizieren" onclick="duplicateInvoice('${i.id}')">📋 Duplizieren</button><button class="btn btn-danger-outline btn-sm" aria-label="Rechnung ${esc(i.invoice_number)} löschen" onclick="deleteInvoice('${i.id}')">Löschen</button></div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?'Keine passenden Rechnungen':'Ihre erste Rechnung beginnt hier'}</h3><p>${all.length?'Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.':'Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.'}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?'Filter zurücksetzen':'Rechnung erstellen'}</button></div></td></tr>`}
+        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || 'Ohne Nummer')}</button>${i.document_type === 'credit_note' ? ' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">Gutschrift</span>' : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || 'Unbekannter Kunde')}${i.preceding_invoice_number ? ` · zu ${esc(i.preceding_invoice_number)}` : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?'<span class="cell-sub">Überfällig</span>':''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">Offen: ${money(invoiceDuePayable(i))}</span>` : ''}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">XRechnung (XML)</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="Gutschrift zu dieser Rechnung erstellen" onclick="createCreditNoteFromInvoice('${i.id}')">↩️ Gutschrift</button>` : ''}<button class="btn btn-secondary btn-sm" title="Rechnung duplizieren" onclick="duplicateInvoice('${i.id}')">📋 Duplizieren</button><button class="btn btn-danger-outline btn-sm" aria-label="Rechnung ${esc(i.invoice_number)} löschen" onclick="deleteInvoice('${i.id}')">Löschen</button></div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?'Keine passenden Rechnungen':'Ihre erste Rechnung beginnt hier'}</h3><p>${all.length?'Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.':'Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.'}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?'Filter zurücksetzen':'Rechnung erstellen'}</button></div></td></tr>`}
         </tbody></table></div></div>`;
     }
 
@@ -830,6 +903,10 @@
             ? prefill.intro_text
             : resolveDocumentIntroText(docType, undefined, currentStore.company));
       const statusValue = inv ? inv.status : (prefill?.status || (isOffer ? 'draft' : 'sent'));
+      const invDocType = !isOffer ? ((inv?.document_type || prefill?.document_type) === 'credit_note' ? 'credit_note' : 'invoice') : 'offer';
+      const precedingNumValue = inv ? (inv.preceding_invoice_number || '') : (prefill?.preceding_invoice_number || '');
+      const precedingDateValue = inv ? (inv.preceding_invoice_date || '') : (prefill?.preceding_invoice_date || '');
+      const initialPrepayments = (!isOffer && Array.isArray(inv?.prepayments)) ? inv.prepayments : (!isOffer && Array.isArray(prefill?.prepayments) ? prefill.prepayments : []);
       const poRefValue = inv ? (inv.purchase_order_ref || '') : (prefill?.purchase_order_ref || '');
       const projectRefValue = inv ? (inv.project_ref || '') : (prefill?.project_ref || '');
       const contractRefValue = inv ? (inv.contract_ref || '') : (prefill?.contract_ref || '');
@@ -958,6 +1035,22 @@
               <label>Status</label>
               <select id="inv-status">${isOffer ? offerStatusOptions(statusValue) : invoiceStatusOptions(statusValue)}</select>
             </div>
+            ${!isOffer ? `
+            <div class="form-group">
+              <label for="inv-doc-type">Dokumenttyp</label>
+              <select id="inv-doc-type" onchange="onInvoiceDocumentTypeChange()">
+                <option value="invoice" ${invDocType !== 'credit_note' ? 'selected' : ''}>Rechnung (Typ 380)</option>
+                <option value="credit_note" ${invDocType === 'credit_note' ? 'selected' : ''}>Gutschrift / Storno (Typ 381)</option>
+              </select>
+            </div>
+            <div class="form-group" id="inv-preceding-num-group" style="display:${invDocType === 'credit_note' ? 'flex' : 'none'}; flex-direction:column;">
+              <label for="inv-preceding-num">Bezugsrechnung (BT-25, optional)</label>
+              <input type="text" id="inv-preceding-num" maxlength="200" value="${esc(precedingNumValue)}" placeholder="z. B. RE-2026-001">
+            </div>
+            <div class="form-group" id="inv-preceding-date-group" style="display:${invDocType === 'credit_note' ? 'flex' : 'none'}; flex-direction:column;">
+              <label for="inv-preceding-date">Datum Bezugsrechnung (BT-26)</label>
+              <input type="date" id="inv-preceding-date" value="${esc(precedingDateValue)}">
+            </div>` : ''}
           </div>
 
           <details id="inv-references-section" ${hasAnyRef ? 'open' : ''} style="margin-top:16px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
@@ -1098,6 +1191,18 @@
             <label>Zahlungsbedingungen</label>
             <textarea id="inv-terms" rows="2">${esc(termsValue)}</textarea>
           </div>
+
+          ${!isOffer ? `
+          <details id="inv-prepayments-section" ${initialPrepayments.length ? 'open' : ''} style="margin-top:14px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
+            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">Anzahlungen / Abschläge abziehen (optional, Schlussrechnung · BT-113)</summary>
+            <p style="font-size:11.5px; color:#64748b; margin:8px 0 10px 0;">
+              Bereits geleistete Anzahlungen werden vom Zahlbetrag abgezogen (TotalPrepaidAmount / BT-113). Hinweis: Die umsatzsteuerliche Behandlung von Anzahlungs- und Schlussrechnungen liegt in Ihrer Verantwortung.
+            </p>
+            <div id="inv-prepayments-list" style="display:flex; flex-direction:column; gap:8px;">
+              ${initialPrepayments.map(p => buildPrepaymentRowHtml(p)).join('')}
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="add-prepayment-row-btn" style="margin-top:8px;" onclick="addPrepaymentRow()">+ Anzahlung / Abschlag hinzufügen</button>
+          </details>` : ''}
 
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:24px; padding-top:16px; border-top:1px solid var(--border);">
             <div id="inv-totals-display" style="font-size:14px; color:#475569;">
@@ -1328,6 +1433,66 @@
       if (lastQty) { lastQty.focus(); lastQty.select(); }
     }
 
+    function onInvoiceDocumentTypeChange() {
+      const docType = document.getElementById('inv-doc-type')?.value || 'invoice';
+      const isCredit = docType === 'credit_note';
+      const numGroup = document.getElementById('inv-preceding-num-group');
+      const dateGroup = document.getElementById('inv-preceding-date-group');
+      if (numGroup) numGroup.style.display = isCredit ? 'flex' : 'none';
+      if (dateGroup) dateGroup.style.display = isCredit ? 'flex' : 'none';
+      if (!editingInvoiceId) {
+        const numInput = document.getElementById('inv-num');
+        if (numInput) {
+          if (isCredit && !numInput.value.startsWith('GS-')) {
+            numInput.value = getCalculatedNextCreditNoteNumber();
+          } else if (!isCredit && numInput.value.startsWith('GS-')) {
+            numInput.value = getCalculatedNextInvoiceNumber();
+          }
+        }
+      }
+      calculateTotals();
+    }
+
+    function buildPrepaymentRowHtml(prep = {}) {
+      return `
+        <div class="prepayment-row" style="display:grid; grid-template-columns: 140px 120px 1fr 1fr auto; gap:8px; align-items:center;">
+          <input type="date" class="prep-date" value="${esc(prep.date || localToday())}" title="Zahlungsdatum">
+          <input type="text" inputmode="decimal" class="prep-amount" value="${esc(prep.amount !== undefined ? prep.amount : '')}" placeholder="Betrag (€)" oninput="calculateTotals()">
+          <input type="text" class="prep-inv-num" maxlength="200" value="${esc(prep.invoice_number || '')}" placeholder="Abschlags-Nr. (optional)">
+          <input type="text" class="prep-ref" maxlength="200" value="${esc(prep.reference || '')}" placeholder="Verwendungszweck / Hinweis">
+          <button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="this.closest('.prepayment-row').remove(); calculateTotals();">✕</button>
+        </div>
+      `;
+    }
+
+    function addPrepaymentRow(prep = {}) {
+      const list = document.getElementById('inv-prepayments-list');
+      if (!list) return;
+      const wrap = document.createElement('div');
+      wrap.innerHTML = buildPrepaymentRowHtml(prep).trim();
+      list.appendChild(wrap.firstElementChild);
+      calculateTotals();
+    }
+
+    function readPrepaymentsFromDom() {
+      const result = [];
+      document.querySelectorAll('#inv-prepayments-list .prepayment-row').forEach(row => {
+        const date = row.querySelector('.prep-date')?.value?.trim() || '';
+        const amtRaw = row.querySelector('.prep-amount')?.value?.trim() || '';
+        const invNum = row.querySelector('.prep-inv-num')?.value?.trim() || '';
+        const ref = row.querySelector('.prep-ref')?.value?.trim() || '';
+        if (!amtRaw && !invNum && !ref) return;
+        const amount = parseDecimalInput(amtRaw);
+        result.push({
+          date,
+          amount,
+          ...(invNum ? { invoice_number: invNum } : {}),
+          ...(ref ? { reference: ref } : {}),
+        });
+      });
+      return result;
+    }
+
     function calculateTotals() {
       const roundCents = n => {
         const r = Math.round((n + Number.EPSILON) * 100) / 100;
@@ -1351,11 +1516,17 @@
         totalVat = roundCents(totalVat + roundCents((net * rate) / 100));
       }
       const gross = roundCents(subtotal + totalVat);
+      const prepayments = readPrepaymentsFromDom();
+      const totalPrepaid = roundCents(prepayments.reduce((acc, p) => acc + (Number.isFinite(p.amount) && p.amount > 0 ? roundCents(p.amount) : 0), 0));
+      const duePayable = roundCents(gross - totalPrepaid);
       const el = document.getElementById('inv-totals-display');
       if (el) {
-        el.innerHTML = `Gesamt Netto: <b>${money(subtotal)}</b> | MwSt: <b>${money(totalVat)}</b> | Brutto: <b style="color:#0f172a; font-size:16px;">${money(gross)}</b>`;
+        const prepaidInfo = totalPrepaid > 0
+          ? ` | Abschläge: <b>−${money(totalPrepaid)}</b> | Noch zu zahlen: <b style="color:#2563eb; font-size:16px;">${money(duePayable)}</b>`
+          : '';
+        el.innerHTML = `Gesamt Netto: <b>${money(subtotal)}</b> | MwSt: <b>${money(totalVat)}</b> | Brutto: <b style="color:#0f172a; font-size:16px;">${money(gross)}</b>${prepaidInfo}`;
       }
-      return { subtotal, totalVat, totalGross: gross };
+      return { subtotal, totalVat, totalGross: gross, totalPrepaid, duePayable };
     }
 
     async function executeAiQuickFill() {
@@ -1451,6 +1622,20 @@
       const totals = calculateTotals();
       if (totals.totalGross < 0) {
         return { message: 'Der Gesamtbetrag darf nicht negativ sein.' };
+      }
+      if (!isOffer) {
+        const preps = readPrepaymentsFromDom();
+        for (const prep of preps) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(prep.date)) {
+            return { message: 'Bitte geben Sie ein gültiges Datum für jede Anzahlung an.' };
+          }
+          if (!Number.isFinite(prep.amount) || prep.amount <= 0) {
+            return { message: 'Der Betrag jeder Anzahlung muss größer als null sein.' };
+          }
+        }
+        if (totals.totalPrepaid > totals.totalGross) {
+          return { message: 'Die Summe der Anzahlungen darf den Bruttobetrag nicht übersteigen.' };
+        }
       }
       const introEl = document.getElementById('inv-intro');
       if (introEl && introEl.value.replace(/\r\n?/g, '\n').trim().length > MAX_INTRO_TEXT_LENGTH) {
@@ -1562,8 +1747,16 @@
           }
           if (Object.keys(builtEInvoice).length) invoiceEInvoice = builtEInvoice;
         }
+        const docTypeSelected = editorDocType !== 'offer' ? (document.getElementById('inv-doc-type')?.value || 'invoice') : undefined;
+        const precedingNum = editorDocType !== 'offer' ? (document.getElementById('inv-preceding-num')?.value.trim() || '') : '';
+        const precedingDate = editorDocType !== 'offer' ? (document.getElementById('inv-preceding-date')?.value.trim() || '') : '';
+        const prepayments = editorDocType !== 'offer' ? readPrepaymentsFromDom() : [];
         const invoiceData = {
           client_id: clientId,
+          document_type: docTypeSelected,
+          preceding_invoice_number: precedingNum,
+          preceding_invoice_date: precedingDate,
+          prepayments: prepayments.length ? prepayments : null,
           invoice_number: document.getElementById('inv-num').value.trim(),
           issue_date: document.getElementById('inv-date').value,
           due_date: document.getElementById('inv-due').value,
@@ -1730,7 +1923,13 @@
         number: 'Angebots-Nr.', date: 'Angebotsdatum', due: 'Gültig bis', dueShort: 'Gültig bis', dueCaps: 'GÜLTIG BIS',
         title: 'Angebot', titleCaps: 'ANGEBOT', recipientCaps: 'EMPFÄNGER', detailsCaps: 'ANGEBOTSDETAILS',
         intro: INTRO_PRESETS.offer.wir,
-        total: 'Angebotssumme:', paymentBox: '💳 Zahlungsbedingungen & Bankverbindung', showDelivery: false,
+        total: 'Angebotssumme:', paymentBox: '💳 Zahlungsbedingungen & Bankverbindung', showDelivery: false, isCreditNote: false,
+      },
+      credit_note: {
+        number: 'Gutschrift-Nr.', date: 'Gutschriftdatum', due: 'Datum', dueShort: 'Datum', dueCaps: 'DATUM',
+        title: 'Gutschrift', titleCaps: 'GUTSCHRIFT', recipientCaps: 'EMPFÄNGER', detailsCaps: 'GUTSCHRIFTSDETAILS',
+        intro: 'Sehr geehrte Damen und Herren, wir schreiben Ihnen folgende Positionen gut:',
+        total: 'Gutschriftbetrag:', paymentBox: '💳 Gutschrifts- & Erstattungshinweis', showDelivery: true, isCreditNote: true,
       },
     };
     let printLabels = PRINT_LABELS.invoice;
@@ -1810,11 +2009,36 @@
 
     function documentReferenceEntries(inv) {
       return [
+        inv.preceding_invoice_number ? { label: 'Bezugsrechnung', value: inv.preceding_invoice_date ? `${inv.preceding_invoice_number} (${dateLabel(inv.preceding_invoice_date)})` : inv.preceding_invoice_number } : null,
         inv.purchase_order_ref ? { label: 'Bestellnummer', value: inv.purchase_order_ref } : null,
         inv.project_ref ? { label: 'Projekt / Bauvorhaben', value: inv.project_ref } : null,
         inv.contract_ref ? { label: 'Vertragsnummer', value: inv.contract_ref } : null,
         inv.buyer_reference ? { label: 'Aktenzeichen', value: inv.buyer_reference } : null,
       ].filter(Boolean);
+    }
+
+    function buildPrepaymentsSummaryHtml(inv, styleVariant = 'classic') {
+      const preps = Array.isArray(inv?.prepayments) ? inv.prepayments.filter(p => Number(p?.amount) > 0) : [];
+      if (!preps.length) return '';
+      const totalPrepaid = invoiceTotalPrepaid(inv);
+      const duePayable = invoiceDuePayable(inv);
+      const rows = preps.map(p => {
+        const meta = [dateLabel(p.date), p.invoice_number, p.reference].filter(Boolean).join(' · ');
+        return `<div style="display:flex; justify-content:space-between; font-size:8.5pt; color:#64748b; margin-top:4px;"><span>Abschlag (${esc(meta)})</span><span>${formatPdfAmount(-Math.abs(p.amount))}</span></div>`;
+      }).join('');
+      const dueRow = styleVariant === 'modern'
+        ? `<div style="display:flex; justify-content:space-between; align-items:center; background:#0f172a; color:#ffffff; padding:8px 12px; border-radius:6px; margin-top:8px;"><span style="font-size:9.5pt; font-weight:700;">Noch zu zahlen:</span><span style="font-size:12pt; font-weight:800;">${formatPdfAmount(duePayable)}</span></div>`
+        : `<div style="display:flex; justify-content:space-between; font-size:11.5pt; font-weight:800; color:#0f172a; border-top:1.5px solid #0f172a; padding-top:5px; margin-top:6px;"><span>Noch zu zahlen:</span><span>${formatPdfAmount(duePayable)}</span></div>`;
+      return `
+        <div style="margin-top:8px; padding-top:6px; border-top:1px dashed #cbd5e1;">
+          ${rows}
+          <div style="display:flex; justify-content:space-between; font-size:9pt; font-weight:600; color:#475569; margin-top:6px;">
+            <span>Bereits geleistete Zahlungen / Abschläge:</span>
+            <span>${formatPdfAmount(-totalPrepaid)}</span>
+          </div>
+          ${dueRow}
+        </div>
+      `;
     }
 
     function getTemplateLogoStyle(template, logoSize) {
@@ -1977,14 +2201,17 @@
                         <span>${printLabels.total}</span>
                         <span>${formatPdfAmount(inv.total_gross || 0)}</span>
                       </div>
+                      ${buildPrepaymentsSummaryHtml(inv, 'classic')}
                     </div>
                   </div>
 
                   <!-- Payment Terms -->
                   <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 10px 12px; font-size: 9pt; color: #334155;">
-                    ${printLabels.showDelivery ? `
+                    ${printLabels.isCreditNote ? `
+                    <b>Gutschriftshinweis:</b> ${paymentTermsText}<br>
+                    Der Gutschriftbetrag wird Ihrem Kundenkonto gutgeschrieben bzw. erstattet.` : printLabels.showDelivery ? `
                     <b>Zahlungshinweis:</b> ${paymentTermsText}<br>
-                    Bitte überweisen Sie den Gesamtbetrag unter Angabe der Rechnungsnummer <b>${invNum}</b> auf das unten genannte Konto.` : `
+                    Bitte überweisen Sie den ${invoiceTotalPrepaid(inv) > 0 ? 'offenen Restbetrag' : 'Gesamtbetrag'} unter Angabe der Rechnungsnummer <b>${invNum}</b> auf das unten genannte Konto.` : `
                     <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${esc(dateLabel(inv.due_date))}</b>.<br>
                     <b>Zahlungsbedingungen:</b> ${paymentTermsText}`}
                   </div>
@@ -2126,9 +2353,10 @@
                 <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
               </div>`}
               <div style="display: flex; justify-content: space-between; align-items: center; background: #2563eb; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
-                <span style="font-size: 10pt; font-weight: 700;">Gesamtbetrag (Brutto):</span>
+                <span style="font-size: 10pt; font-weight: 700;">${printLabels.isCreditNote ? 'Gutschriftbetrag (Brutto):' : 'Gesamtbetrag (Brutto):'}</span>
                 <span style="font-size: 13pt; font-weight: 800;">${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
+              ${buildPrepaymentsSummaryHtml(inv, 'modern')}
             </div>
           </div>
 
@@ -2233,9 +2461,10 @@
                 <span style="color: #0f172a;">${formatPdfAmount(inv.total_vat || 0)}</span>
               </div>`}
               <div style="display: flex; justify-content: space-between; font-size: 14pt; font-weight: 600; color: #0f172a; border-top: 1px solid #0f172a; padding: 10px 0 0 0; margin-top: 6px;">
-                <span>Gesamt</span>
+                <span>${printLabels.isCreditNote ? 'Gutschrift' : 'Gesamt'}</span>
                 <span>${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
+              ${buildPrepaymentsSummaryHtml(inv, 'minimal')}
             </div>
           </div>
 
@@ -2287,6 +2516,9 @@
         inv = (currentStore.invoices || []).find(i => i.id === id);
       }
       if (!inv) return;
+      printLabels = kind === 'offer'
+        ? PRINT_LABELS.offer
+        : (inv.document_type === 'credit_note' ? PRINT_LABELS.credit_note : PRINT_LABELS.invoice);
       const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || { name: 'Kunde' };
       const comp = currentStore.company || {};
       const currentTpl = comp.invoice_template || 'classic';
@@ -2329,7 +2561,7 @@
       }
 
       let paymentNotice = '';
-      if (kind === 'invoice' && comp.show_payment_qr && inv.status !== 'paid' && inv.total_gross > 0) {
+      if (kind === 'invoice' && comp.show_payment_qr && inv.status !== 'paid' && inv.document_type !== 'credit_note' && invoiceDuePayable(inv) >= 0.01) {
         // Clear the previous preview while local QR generation is pending.
         document.getElementById('print-modal').style.display = 'none';
         try {

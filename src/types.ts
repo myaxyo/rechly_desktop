@@ -52,9 +52,22 @@ export interface InvoiceItem {
     total?: number;
 }
 
+export type InvoiceDocumentType = "invoice" | "credit_note";
+
+export interface InvoicePrepayment {
+    date: string;
+    amount: number;
+    reference?: string;
+    invoice_number?: string;
+}
+
 export interface Invoice {
     project_id?: string;
     id: string;
+    document_type?: InvoiceDocumentType;
+    preceding_invoice_number?: string;
+    preceding_invoice_date?: string;
+    prepayments?: InvoicePrepayment[];
     invoice_number?: string;
     client_id?: string | null;
     issue_date?: string;

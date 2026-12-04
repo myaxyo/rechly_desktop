@@ -284,15 +284,19 @@ export function projectReports(data: StoreData) {
         0,
       ),
     );
+    const signedNet = (i: Invoice) =>
+      i.document_type === "credit_note"
+        ? -Math.abs(i.subtotal || 0)
+        : (i.subtotal || 0);
     const invoiced = roundMoney(
       invoices
         .filter((i) => i.status !== "draft")
-        .reduce((n, i) => n + (i.subtotal || 0), 0),
+        .reduce((n, i) => n + signedNet(i), 0),
     );
     const paid = roundMoney(
       invoices
         .filter((i) => i.status === "paid")
-        .reduce((n, i) => n + (i.subtotal || 0), 0),
+        .reduce((n, i) => n + signedNet(i), 0),
     );
     return {
       project,

@@ -1,4 +1,4 @@
-import type { Invoice, InvoiceItem, Offer } from './types';
+import type { Invoice, InvoiceItem, InvoicePrepayment, Offer } from './types';
 import { normalizeIntroText } from './introText';
 import { parseEInvoiceData } from './identifiers';
 
@@ -161,10 +161,63 @@ export function validateDocumentItems(
     };
 }
 
+export function computeTotalPrepaid(prepayments?: InvoicePrepayment[]): number {
+    if (!Array.isArray(prepayments) || !prepayments.length) return 0;
+    let sum = 0;
+    for (const p of prepayments) {
+        if (Number.isFinite(p?.amount) && p.amount > 0) {
+            sum = cents(sum + cents(p.amount));
+        }
+    }
+    return sum;
+}
+
+export function computeDuePayableAmount(invoice: Pick<Invoice, 'total_gross' | 'prepayments'>): number {
+    const gross = Number.isFinite(invoice.total_gross) ? (invoice.total_gross as number) : 0;
+    const prepaid = computeTotalPrepaid(invoice.prepayments);
+    return cents(gross - prepaid);
+}
+
+export function signedInvoiceAmount(invoice: Pick<Invoice, 'document_type' | 'total_gross' | 'subtotal'>, field: 'total_gross' | 'subtotal' = 'total_gross'): number {
+    const val = Number(invoice[field]) || 0;
+    return invoice.document_type === 'credit_note' ? -Math.abs(val) : val;
+}
+
+function validatePrepayments(raw: InvoicePrepayment[] | undefined, totalGross: number): InvoicePrepayment[] | undefined {
+    if (raw === undefined || raw === null) return undefined;
+    if (!Array.isArray(raw)) throw new Error('Anzahlungen müssen eine Liste sein.');
+    if (!raw.length) return undefined;
+    const cleaned = raw.map((entry) => {
+        if (!entry || typeof entry !== 'object') throw new Error('Ungültige Anzahlung.');
+        if (!validDate(entry.date)) throw new Error('Das Datum der Anzahlung ist ungültig.');
+        if (typeof entry.amount !== 'number' || !Number.isFinite(entry.amount) || entry.amount <= 0) {
+            throw new Error('Der Betrag einer Anzahlung muss größer als null sein.');
+        }
+        const amount = cents(entry.amount);
+        const reference = normalizeReferenceField(entry.reference, 'Die Referenz der Anzahlung');
+        const invoiceNumber = normalizeReferenceField(entry.invoice_number, 'Die Rechnungsnummer der Anzahlung');
+        return {
+            date: entry.date,
+            amount,
+            ...(reference ? { reference } : {}),
+            ...(invoiceNumber ? { invoice_number: invoiceNumber } : {}),
+        };
+    });
+    const totalPrepaid = computeTotalPrepaid(cleaned);
+    if (totalPrepaid > totalGross) {
+        throw new Error('Die Summe der Anzahlungen darf den Bruttobetrag nicht übersteigen.');
+    }
+    return cleaned;
+}
+
 /** Validate persisted invoices and compute authoritative totals from their positions. */
 export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds: string[]): Invoice {
+    const documentType = invoice.document_type ?? 'invoice';
+    if (documentType !== 'invoice' && documentType !== 'credit_note') {
+        throw new Error('Ungültiger Dokumenttyp.');
+    }
     const number = invoice.invoice_number?.trim();
-    if (!number) throw new Error('Eine Rechnungsnummer ist erforderlich.');
+    if (!number) throw new Error(documentType === 'credit_note' ? 'Eine Gutschriftsnummer ist erforderlich.' : 'Eine Rechnungsnummer ist erforderlich.');
     if (existing.some(i => i.id !== invoice.id && i.invoice_number?.trim() === number)) throw new Error('Diese Rechnungsnummer ist bereits vergeben.');
     if (!invoice.client_id || !clientIds.includes(invoice.client_id)) throw new Error('Bitte wählen Sie einen vorhandenen Kunden aus.');
     if (!validDate(invoice.issue_date) || !validDate(invoice.due_date) || invoice.due_date < invoice.issue_date) throw new Error('Rechnungsdatum und Fälligkeit sind ungültig.');
@@ -175,10 +228,18 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     if (deliveryDate && deliveryDateUntil && deliveryDateUntil < deliveryDate) throw new Error('Das Enddatum des Leistungszeitraums darf nicht vor dem Beginn liegen.');
     if (!['draft', 'sent', 'paid'].includes(invoice.status || '')) throw new Error('Ungültiger Rechnungsstatus.');
 
+    const precedingNumber = normalizeReferenceField(invoice.preceding_invoice_number, 'Die Bezugsrechnungsnummer');
+    const precedingDate = invoice.preceding_invoice_date?.trim() || undefined;
+    if (precedingDate && !validDate(precedingDate)) {
+        throw new Error('Das Datum der Bezugsrechnung ist ungültig.');
+    }
+
     const { items, subtotal, total_vat, total_gross } = validateDocumentItems(invoice.items, {
         allowNegativeTotal: false,
-        documentLabel: 'einer Rechnung',
+        documentLabel: documentType === 'credit_note' ? 'einer Gutschrift' : 'einer Rechnung',
     });
+
+    const prepayments = validatePrepayments(invoice.prepayments, total_gross);
 
     const introText = normalizeIntroText(invoice.intro_text);
     const cleanedInvoice: Invoice = {
@@ -189,6 +250,15 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
         total_vat,
         total_gross,
     };
+    if (documentType === 'credit_note') cleanedInvoice.document_type = 'credit_note';
+    else if (invoice.document_type === 'invoice') cleanedInvoice.document_type = 'invoice';
+    else delete cleanedInvoice.document_type;
+    if (precedingNumber) cleanedInvoice.preceding_invoice_number = precedingNumber;
+    else delete cleanedInvoice.preceding_invoice_number;
+    if (precedingDate) cleanedInvoice.preceding_invoice_date = precedingDate;
+    else delete cleanedInvoice.preceding_invoice_date;
+    if (prepayments) cleanedInvoice.prepayments = prepayments;
+    else delete cleanedInvoice.prepayments;
     if (introText !== undefined) cleanedInvoice.intro_text = introText;
     else delete cleanedInvoice.intro_text;
     applyNormalizedReferences(cleanedInvoice, invoice);
