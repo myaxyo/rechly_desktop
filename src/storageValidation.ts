@@ -191,6 +191,10 @@ export function validateStore(raw: unknown): StoreData {
           "delivery_date_until",
           "payment_terms",
           "intro_text",
+          "purchase_order_ref",
+          "project_ref",
+          "contract_ref",
+          "buyer_reference",
           "body",
           "recipient",
           "kind",
@@ -224,6 +228,13 @@ export function validateStore(raw: unknown): StoreData {
         r.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH
       )
         fail(`intro_text darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
+      for (const refKey of ["purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"]) {
+        if (typeof r[refKey] === "string") {
+          const val = r[refKey].trim();
+          if (val.length > 200) fail(`${refKey} darf maximal 200 Zeichen lang sein.`);
+          if (/[\x00-\x1F\x7F]/.test(val)) fail(`${refKey} darf keine Steuerzeichen enthalten.`);
+        }
+      }
       if (r.items !== undefined) {
         if (!Array.isArray(r.items))
           fail("Rechnungspositionen sind keine Liste.");
@@ -324,12 +335,20 @@ export function validateStore(raw: unknown): StoreData {
     for (const tpl of data.invoiceTemplates) {
       if (!object(tpl) || typeof tpl.id !== "string" || typeof tpl.name !== "string")
         fail("Rechnungsvorlage ungültig.");
-      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms", "intro_text"], ["created_at"]);
+      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms", "intro_text", "purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"], ["created_at"]);
       if (
         typeof tpl.intro_text === "string" &&
         tpl.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH
       )
         fail(`intro_text darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
+      for (const refKey of ["purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"] as const) {
+        const refVal = (tpl as Record<string, any>)[refKey];
+        if (typeof refVal === "string") {
+          const val = refVal.trim();
+          if (val.length > 200) fail(`${refKey} darf maximal 200 Zeichen lang sein.`);
+          if (/[\x00-\x1F\x7F]/.test(val)) fail(`${refKey} darf keine Steuerzeichen enthalten.`);
+        }
+      }
       if (!Array.isArray(tpl.items)) fail("Vorlage-Positionen sind keine Liste.");
       for (const item of tpl.items) {
         if (!object(item)) fail("Ungültige Vorlage-Position.");

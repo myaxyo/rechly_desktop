@@ -235,11 +235,34 @@ function generateCiiInvoiceXml(
     </ram:IncludedSupplyChainTradeLineItem>`;
     }).join("");
 
-    const buyerReference = client.leitweg_id
-        ? `<ram:BuyerReference>${escapeXml(client.leitweg_id)}</ram:BuyerReference>`
+    // BT-10 BuyerReference precedence: a client's Leitweg-ID wins for public-sector buyers;
+    // otherwise an explicit invoice buyer_reference (Aktenzeichen/Käuferreferenz) is used
+    // before falling back to "N/A" (XRechnung only).
+    const leitwegId = trimmed(client.leitweg_id);
+    const invBuyerRef = trimmed(invoice.buyer_reference);
+    const effectiveBuyerRef = leitwegId || invBuyerRef;
+    const buyerReference = effectiveBuyerRef
+        ? `<ram:BuyerReference>${escapeXml(effectiveBuyerRef)}</ram:BuyerReference>`
         : profile === "xrechnung"
             ? `<ram:BuyerReference>N/A</ram:BuyerReference>`
             : "";
+
+    // Optional CII HeaderTradeAgreement references in strict XSD order:
+    // BuyerOrderReferencedDocument (BT-13) -> ContractReferencedDocument (BT-12) -> SpecifiedProcuringProject (BT-11).
+    const poRef = trimmed(invoice.purchase_order_ref);
+    const contractRef = trimmed(invoice.contract_ref);
+    const projectRef = trimmed(invoice.project_ref);
+    const agreementRefsXml = [
+        poRef
+            ? `<ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>${escapeXml(poRef)}</ram:IssuerAssignedID></ram:BuyerOrderReferencedDocument>`
+            : "",
+        contractRef
+            ? `<ram:ContractReferencedDocument><ram:IssuerAssignedID>${escapeXml(contractRef)}</ram:IssuerAssignedID></ram:ContractReferencedDocument>`
+            : "",
+        projectRef
+            ? `<ram:SpecifiedProcuringProject><ram:ID>${escapeXml(projectRef)}</ram:ID><ram:Name>${escapeXml(projectRef)}</ram:Name></ram:SpecifiedProcuringProject>`
+            : "",
+    ].filter(Boolean).join("\n      ");
 
     const contextXml = profile === "xrechnung"
         ? `<rsm:ExchangedDocumentContext>
@@ -320,7 +343,7 @@ function generateCiiInvoiceXml(
         </ram:PostalTradeAddress>
         ${client.email?.trim() ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${escapeXml(client.email.trim())}</ram:URIID></ram:URIUniversalCommunication>` : (client.leitweg_id ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0204">${escapeXml(client.leitweg_id)}</ram:URIID></ram:URIUniversalCommunication>` : (client.vat_id ? `<ram:URIUniversalCommunication><ram:URIID schemeID="9930">${escapeXml(client.vat_id.replace(/\s+/g, ""))}</ram:URIID></ram:URIUniversalCommunication>` : ""))}
         ${client.vat_id ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${escapeXml(client.vat_id)}</ram:ID></ram:SpecifiedTaxRegistration>` : ""}
-      </ram:BuyerTradeParty>
+      </ram:BuyerTradeParty>${agreementRefsXml ? `\n      ${agreementRefsXml}` : ""}
     </ram:ApplicableHeaderTradeAgreement>
 
     <ram:ApplicableHeaderTradeDelivery>

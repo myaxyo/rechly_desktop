@@ -12,6 +12,41 @@ const validDate = (value: unknown): value is string =>
     !Number.isNaN(Date.parse(value)) &&
     new Date(value).toISOString().slice(0, 10) === value;
 
+export const MAX_REFERENCE_LENGTH = 200;
+
+export function normalizeReferenceField(value: unknown, label: string): string | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== 'string') throw new Error(`${label} muss Text sein.`);
+    const trimmed = value.trim();
+    if (!trimmed) return undefined;
+    if (/[\x00-\x1F\x7F]/.test(trimmed)) {
+        throw new Error(`${label} darf keine Steuerzeichen enthalten.`);
+    }
+    if (trimmed.length > MAX_REFERENCE_LENGTH) {
+        throw new Error(`${label} darf maximal ${MAX_REFERENCE_LENGTH} Zeichen lang sein.`);
+    }
+    return trimmed;
+}
+
+function applyNormalizedReferences<T extends {
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
+}>(target: T, source: T): void {
+    const entries: Array<[keyof T, string]> = [
+        ['purchase_order_ref', 'Die Bestellnummer'],
+        ['project_ref', 'Die Projekt-/Bauvorhaben-Referenz'],
+        ['contract_ref', 'Die Vertragsnummer'],
+        ['buyer_reference', 'Das Aktenzeichen / die Käuferreferenz'],
+    ];
+    for (const [key, label] of entries) {
+        const val = normalizeReferenceField(source[key], label);
+        if (val !== undefined) target[key] = val as T[keyof T];
+        else delete target[key];
+    }
+}
+
 export interface ValidatedItemsSummary {
     items: InvoiceItem[];
     subtotal: number;
@@ -155,6 +190,7 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     };
     if (introText !== undefined) cleanedInvoice.intro_text = introText;
     else delete cleanedInvoice.intro_text;
+    applyNormalizedReferences(cleanedInvoice, invoice);
     if (deliveryDate) cleanedInvoice.delivery_date = deliveryDate;
     else delete cleanedInvoice.delivery_date;
     if (deliveryDateUntil) cleanedInvoice.delivery_date_until = deliveryDateUntil;
@@ -201,5 +237,6 @@ export function validateOffer(offer: Offer, existing: Offer[], clientIds: string
     };
     if (introText !== undefined) cleanedOffer.intro_text = introText;
     else delete cleanedOffer.intro_text;
+    applyNormalizedReferences(cleanedOffer, offer);
     return cleanedOffer;
 }

@@ -590,6 +590,10 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
         notes: offer.notes || "",
         payment_terms: offer.payment_terms || "",
         ...(offer.intro_text === "" ? { intro_text: "" } : {}),
+        ...(offer.purchase_order_ref ? { purchase_order_ref: offer.purchase_order_ref } : {}),
+        ...(offer.project_ref ? { project_ref: offer.project_ref } : {}),
+        ...(offer.contract_ref ? { contract_ref: offer.contract_ref } : {}),
+        ...(offer.buyer_reference ? { buyer_reference: offer.buyer_reference } : {}),
         created_at: Date.now(),
     };
     invoices.unshift(newInvoice);

@@ -59,6 +59,10 @@ export interface Invoice {
     notes?: string;
     payment_terms?: string;
     intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;
@@ -75,6 +79,10 @@ export interface InvoiceTemplate {
     notes?: string;
     payment_terms?: string;
     intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
     created_at?: number;
 }
 
@@ -117,6 +125,10 @@ export interface Offer {
     notes?: string;
     payment_terms?: string;
     intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
     created_at?: number;
 }
 

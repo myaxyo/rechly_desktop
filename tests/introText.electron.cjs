@@ -87,6 +87,10 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-intro-"));
                 due_date: "2026-12-18",
                 status: "sent",
                 payment_terms: `Zahlbar ${payload}`,
+                purchase_order_ref: `PO-${payload}`,
+                project_ref: `PRJ-${payload}`,
+                contract_ref: `CTR-${payload}`,
+                buyer_reference: `AZ-${payload}`,
                 items: [{ description: `Pos ${payload}`, quantity: 1, unit_of_measure: `Stk ${payload}`, price: 50, tax_rate_percent: 19 }],
             });
             currentStore = await window.rechly.getStore();
@@ -105,6 +109,10 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-intro-"));
             assert.ok(text.includes(`Kunde ${xssPayload}`), `${tpl}: client name escaped`);
             assert.ok(text.includes(`RE-${xssPayload}`), `${tpl}: invoice number escaped`);
             assert.ok(text.includes(`Zahlbar ${xssPayload}`), `${tpl}: payment terms escaped`);
+            assert.ok(text.includes(`PO-${xssPayload}`), `${tpl}: purchase_order_ref escaped`);
+            assert.ok(text.includes(`PRJ-${xssPayload}`), `${tpl}: project_ref escaped`);
+            assert.ok(text.includes(`CTR-${xssPayload}`), `${tpl}: contract_ref escaped`);
+            assert.ok(text.includes(`AZ-${xssPayload}`), `${tpl}: buyer_reference escaped`);
             assert.ok(text.includes(`Stk ${xssPayload}`), `${tpl}: unit escaped`);
             if (tpl === "classic") {
                 assert.ok(text.includes(`Zeile 1 ${xssPayload}`), "classic: custom intro escaped");

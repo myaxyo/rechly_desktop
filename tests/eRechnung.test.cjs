@@ -480,3 +480,41 @@ test('discount lines (is_discount AllowanceCharge & negative line item) produce 
     assert.match(smallBizXml, /<ram:TaxTotalAmount currencyID="EUR">0\.00<\/ram:TaxTotalAmount>/);
     assertCiiXsd(smallBizXml);
 });
+
+test('order, contract, project, and buyer reference fields emit in strict CII D16B order and omit empty elements', () => {
+    // 1. All references present, client without Leitweg-ID -> buyer_reference becomes BT-10
+    const noLeitwegClient = { ...mockClient, leitweg_id: undefined };
+    const withAllRefs = {
+        ...mockInvoice,
+        invoice_number: 'RE-REF-ALL',
+        purchase_order_ref: 'PO & <2026>',
+        contract_ref: 'V-2026-99',
+        project_ref: 'BV Musterhaus "Nord"',
+        buyer_reference: 'AZ-4711/26',
+    };
+    const xmlAll = generateXRechnungXML(withAllRefs, mockCompany, noLeitwegClient);
+    const agreement = between(xmlAll, '<ram:ApplicableHeaderTradeAgreement>', '</ram:ApplicableHeaderTradeAgreement>');
+    assert.match(agreement, /<ram:BuyerReference>AZ-4711\/26<\/ram:BuyerReference>/);
+    assert.match(agreement, /<ram:BuyerOrderReferencedDocument><ram:IssuerAssignedID>PO &amp; &lt;2026&gt;<\/ram:IssuerAssignedID><\/ram:BuyerOrderReferencedDocument>/);
+    assert.match(agreement, /<ram:ContractReferencedDocument><ram:IssuerAssignedID>V-2026-99<\/ram:IssuerAssignedID><\/ram:ContractReferencedDocument>/);
+    assert.match(agreement, /<ram:SpecifiedProcuringProject><ram:ID>BV Musterhaus &quot;Nord&quot;<\/ram:ID><ram:Name>BV Musterhaus &quot;Nord&quot;<\/ram:Name><\/ram:SpecifiedProcuringProject>/);
+    const buyerEnd = agreement.indexOf('</ram:BuyerTradeParty>');
+    const poAt = agreement.indexOf('<ram:BuyerOrderReferencedDocument>');
+    const contractAt = agreement.indexOf('<ram:ContractReferencedDocument>');
+    const projAt = agreement.indexOf('<ram:SpecifiedProcuringProject>');
+    assert.ok(buyerEnd < poAt && poAt < contractAt && contractAt < projAt, 'References must follow CII D16B order');
+    assertCiiXsd(xmlAll);
+    assertCiiXsd(generateZugferdXML(withAllRefs, mockCompany, noLeitwegClient));
+
+    // 2. Client with Leitweg-ID: Leitweg-ID takes precedence for BT-10
+    const xmlWithLeitweg = generateXRechnungXML(withAllRefs, mockCompany, mockClient);
+    assert.match(xmlWithLeitweg, /<ram:BuyerReference>991-12345-73<\/ram:BuyerReference>/);
+    assertCiiXsd(xmlWithLeitweg);
+
+    // 3. Empty/absent references produce NO empty elements
+    const xmlNone = generateXRechnungXML({ ...mockInvoice, purchase_order_ref: '  ', project_ref: '', contract_ref: undefined }, mockCompany, mockClient);
+    assert.equal(xmlNone.includes('<ram:BuyerOrderReferencedDocument>'), false);
+    assert.equal(xmlNone.includes('<ram:ContractReferencedDocument>'), false);
+    assert.equal(xmlNone.includes('<ram:SpecifiedProcuringProject>'), false);
+    assertCiiXsd(xmlNone);
+});

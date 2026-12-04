@@ -149,3 +149,29 @@ test('validateOffer validates discount lines and rejects invalid offers', () => 
         items: [{ description: 'Too negative', quantity: 1, price: -10, tax_rate_percent: 19 }],
     }, [], ['client']), /darf nicht negativ sein/);
 });
+
+test('validates optional reference fields (trim, max 200 chars, no control chars)', () => {
+    const valid = validateInvoice({
+        ...fixture(),
+        purchase_order_ref: '  PO-2026-42  ',
+        project_ref: 'BV Hauptstraße 12',
+        contract_ref: 'V-2026-01',
+        buyer_reference: 'AZ 123/26',
+    }, [], ['client']);
+    assert.equal(valid.purchase_order_ref, 'PO-2026-42');
+    assert.equal(valid.project_ref, 'BV Hauptstraße 12');
+    assert.equal(valid.contract_ref, 'V-2026-01');
+    assert.equal(valid.buyer_reference, 'AZ 123/26');
+
+    const emptyCleared = validateInvoice({
+        ...fixture(),
+        purchase_order_ref: '   ',
+        project_ref: '',
+    }, [], ['client']);
+    assert.equal('purchase_order_ref' in emptyCleared, false);
+    assert.equal('project_ref' in emptyCleared, false);
+
+    assert.throws(() => validateInvoice({ ...fixture(), purchase_order_ref: 'x'.repeat(201) }, [], ['client']), /maximal 200 Zeichen/);
+    assert.throws(() => validateInvoice({ ...fixture(), project_ref: 'bad\u0007ctrl' }, [], ['client']), /Steuerzeichen/);
+    assert.throws(() => validateOffer({ ...offerFixture(), contract_ref: 'line1\nline2' }, [], ['client']), /Steuerzeichen/);
+});

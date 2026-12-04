@@ -279,6 +279,10 @@ export interface NormalizedMigrationInvoice {
     notes?: string;
     payment_terms?: string;
     intro_text?: string;
+    purchase_order_ref?: string;
+    project_ref?: string;
+    contract_ref?: string;
+    buyer_reference?: string;
     items: NormalizedMigrationInvoiceItem[];
 }
 
@@ -325,6 +329,10 @@ export interface RechlyBackupBundle {
         notes?: string;
         payment_terms?: string;
         intro_text?: string;
+        purchase_order_ref?: string;
+        project_ref?: string;
+        contract_ref?: string;
+        buyer_reference?: string;
         items: NormalizedMigrationInvoiceItem[];
     }>;
     expenses: NormalizedMigrationExpense[];
@@ -2886,6 +2894,10 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             notes: inv.notes || undefined,
             payment_terms: inv.payment_terms || undefined,
             ...(typeof inv.intro_text === "string" ? { intro_text: inv.intro_text } : {}),
+            ...(inv.purchase_order_ref ? { purchase_order_ref: inv.purchase_order_ref } : {}),
+            ...(inv.project_ref ? { project_ref: inv.project_ref } : {}),
+            ...(inv.contract_ref ? { contract_ref: inv.contract_ref } : {}),
+            ...(inv.buyer_reference ? { buyer_reference: inv.buyer_reference } : {}),
             items,
         };
     });
@@ -2927,6 +2939,10 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             notes: off.notes || undefined,
             payment_terms: off.payment_terms || undefined,
             ...(typeof off.intro_text === "string" ? { intro_text: off.intro_text } : {}),
+            ...(off.purchase_order_ref ? { purchase_order_ref: off.purchase_order_ref } : {}),
+            ...(off.project_ref ? { project_ref: off.project_ref } : {}),
+            ...(off.contract_ref ? { contract_ref: off.contract_ref } : {}),
+            ...(off.buyer_reference ? { buyer_reference: off.buyer_reference } : {}),
             items,
         };
     });
@@ -3283,6 +3299,10 @@ export function executeMigrationImport(
             notes: String(inv.notes || ""),
             payment_terms: String(inv.payment_terms || ""),
             ...(typeof inv.intro_text === "string" ? { intro_text: inv.intro_text.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : {}),
+            ...(typeof inv.purchase_order_ref === "string" && inv.purchase_order_ref.trim() ? { purchase_order_ref: inv.purchase_order_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.project_ref === "string" && inv.project_ref.trim() ? { project_ref: inv.project_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.contract_ref === "string" && inv.contract_ref.trim() ? { contract_ref: inv.contract_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.buyer_reference === "string" && inv.buyer_reference.trim() ? { buyer_reference: inv.buyer_reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
             items,
             subtotal: finiteNum(inv.subtotal, 0),
             total_vat: finiteNum(inv.total_vat, 0),
@@ -3362,6 +3382,10 @@ export function executeMigrationImport(
             notes: String(off.notes || ""),
             payment_terms: String(off.payment_terms || ""),
             ...(typeof off.intro_text === "string" ? { intro_text: off.intro_text.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : {}),
+            ...(typeof off.purchase_order_ref === "string" && off.purchase_order_ref.trim() ? { purchase_order_ref: off.purchase_order_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof off.project_ref === "string" && off.project_ref.trim() ? { project_ref: off.project_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof off.contract_ref === "string" && off.contract_ref.trim() ? { contract_ref: off.contract_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof off.buyer_reference === "string" && off.buyer_reference.trim() ? { buyer_reference: off.buyer_reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
             created_at: Date.now(),
         };
 

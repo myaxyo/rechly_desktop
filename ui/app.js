@@ -544,6 +544,10 @@
         notes: source.notes || '',
         payment_terms: source.payment_terms || currentStore.company?.payment_terms_default || '',
         ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
+        ...(source.purchase_order_ref ? { purchase_order_ref: source.purchase_order_ref } : {}),
+        ...(source.project_ref ? { project_ref: source.project_ref } : {}),
+        ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
+        ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
         items: (source.items || []).map(it => ({
           description: it.description || '',
           quantity: it.quantity || 1,
@@ -641,6 +645,10 @@
         notes: tpl.notes || '',
         payment_terms: tpl.payment_terms || currentStore.company?.payment_terms_default || '',
         ...(typeof tpl.intro_text === 'string' ? { intro_text: tpl.intro_text } : {}),
+        ...(tpl.purchase_order_ref ? { purchase_order_ref: tpl.purchase_order_ref } : {}),
+        ...(tpl.project_ref ? { project_ref: tpl.project_ref } : {}),
+        ...(tpl.contract_ref ? { contract_ref: tpl.contract_ref } : {}),
+        ...(tpl.buyer_reference ? { buyer_reference: tpl.buyer_reference } : {}),
         items: (tpl.items || []).map(it => ({
           description: it.description || '',
           quantity: it.quantity || 1,
@@ -674,6 +682,10 @@
       if (typeof tpl.intro_text === 'string') {
         const introInput = document.getElementById('inv-intro');
         if (introInput) introInput.value = tpl.intro_text;
+      }
+      for (const [field, id] of [['purchase_order_ref','inv-po-ref'],['project_ref','inv-project-ref'],['contract_ref','inv-contract-ref'],['buyer_reference','inv-buyer-ref']]) {
+        const el = document.getElementById(id);
+        if (el && tpl[field]) el.value = tpl[field];
       }
 
       const tbody = document.getElementById('inv-items-body');
@@ -733,6 +745,10 @@
       });
 
       const introInputEl = document.getElementById('inv-intro');
+      const poRefTpl = document.getElementById('inv-po-ref')?.value.trim() || '';
+      const projRefTpl = document.getElementById('inv-project-ref')?.value.trim() || '';
+      const contractRefTpl = document.getElementById('inv-contract-ref')?.value.trim() || '';
+      const buyerRefTpl = document.getElementById('inv-buyer-ref')?.value.trim() || '';
       const template = {
         id: `tpl-${Date.now()}`,
         name: name.trim(),
@@ -740,6 +756,10 @@
         items,
         payment_terms: document.getElementById('inv-terms')?.value || '',
         ...(introInputEl ? { intro_text: introInputEl.value.replace(/\r\n?/g, '\n').trim() } : {}),
+        ...(poRefTpl ? { purchase_order_ref: poRefTpl } : {}),
+        ...(projRefTpl ? { project_ref: projRefTpl } : {}),
+        ...(contractRefTpl ? { contract_ref: contractRefTpl } : {}),
+        ...(buyerRefTpl ? { buyer_reference: buyerRefTpl } : {}),
         created_at: Date.now(),
       };
 
@@ -810,6 +830,11 @@
             ? prefill.intro_text
             : resolveDocumentIntroText(docType, undefined, currentStore.company));
       const statusValue = inv ? inv.status : (prefill?.status || (isOffer ? 'draft' : 'sent'));
+      const poRefValue = inv ? (inv.purchase_order_ref || '') : (prefill?.purchase_order_ref || '');
+      const projectRefValue = inv ? (inv.project_ref || '') : (prefill?.project_ref || '');
+      const contractRefValue = inv ? (inv.contract_ref || '') : (prefill?.contract_ref || '');
+      const buyerRefValue = inv ? (inv.buyer_reference || '') : (prefill?.buyer_reference || '');
+      const hasAnyRef = Boolean(poRefValue || projectRefValue || contractRefValue || buyerRefValue);
 
       const titleText = isEditing && inv ? `${docLabel} ${docNumber || ''} bearbeiten` : `${isOffer ? 'Neues Angebot' : 'Neue Rechnung'} erstellen`;
       const submitText = isEditing ? '💾 Änderungen speichern' : `${docLabel} speichern`;
@@ -926,6 +951,29 @@
               <select id="inv-status">${isOffer ? offerStatusOptions(statusValue) : invoiceStatusOptions(statusValue)}</select>
             </div>
           </div>
+
+          <details id="inv-references-section" ${hasAnyRef ? 'open' : ''} style="margin-top:16px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
+            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">Referenzen (optional) – Bestellnummer, Projekt, Vertrag, Aktenzeichen</summary>
+            <div class="form-grid" style="margin-top:12px;">
+              <div class="form-group">
+                <label for="inv-po-ref">Bestellnummer / Bestellreferenz (BT-13)</label>
+                <input type="text" id="inv-po-ref" maxlength="200" value="${esc(poRefValue)}" placeholder="z. B. PO-2026-1042">
+              </div>
+              <div class="form-group">
+                <label for="inv-project-ref">Projekt / Bauvorhaben (BT-11)</label>
+                <input type="text" id="inv-project-ref" maxlength="200" value="${esc(projectRefValue)}" placeholder="z. B. BV Hauptstraße 12">
+              </div>
+              <div class="form-group">
+                <label for="inv-contract-ref">Vertragsnummer (BT-12)</label>
+                <input type="text" id="inv-contract-ref" maxlength="200" value="${esc(contractRefValue)}" placeholder="z. B. V-2026-88">
+              </div>
+              <div class="form-group">
+                <label for="inv-buyer-ref">Aktenzeichen / Käuferreferenz (BT-10)</label>
+                <input type="text" id="inv-buyer-ref" maxlength="200" value="${esc(buyerRefValue)}" placeholder="z. B. AZ 4711/26">
+                <small style="font-size:11px; color:#64748b;">Wird als Käuferreferenz (BT-10) exportiert, sofern beim Kunden keine Leitweg-ID hinterlegt ist.</small>
+              </div>
+            </div>
+          </details>
 
           <div style="display:flex; justify-content:space-between; align-items:center; margin: 20px 0 10px 0;">
             <div style="font-weight:700; font-size:14px;">${isOffer ? 'Angebotspositionen' : 'Rechnungspositionen'}</div>
@@ -1345,6 +1393,18 @@
       if (introEl && introEl.value.replace(/\r\n?/g, '\n').trim().length > MAX_INTRO_TEXT_LENGTH) {
         return { element: introEl, message: `Der Einleitungstext darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.` };
       }
+      for (const [id, label] of [
+        ['inv-po-ref', 'Die Bestellnummer'],
+        ['inv-project-ref', 'Die Projekt-/Bauvorhaben-Referenz'],
+        ['inv-contract-ref', 'Die Vertragsnummer'],
+        ['inv-buyer-ref', 'Das Aktenzeichen / die Käuferreferenz'],
+      ]) {
+        const el = document.getElementById(id);
+        if (!el) continue;
+        const val = el.value.trim();
+        if (val.length > 200) return { element: el, message: `${label} darf maximal 200 Zeichen lang sein.` };
+        if (/[\x00-\x1F\x7F]/.test(val)) return { element: el, message: `${label} darf keine Steuerzeichen enthalten.` };
+      }
       return null;
     }
 
@@ -1395,6 +1455,16 @@
         const deliveryDateUntil = document.getElementById('inv-delivery-until')?.value?.trim();
         const introEl = document.getElementById('inv-intro');
         const introText = introEl ? introEl.value.replace(/\r\n?/g, '\n').trim() : undefined;
+        const poRef = document.getElementById('inv-po-ref')?.value.trim() || '';
+        const projectRef = document.getElementById('inv-project-ref')?.value.trim() || '';
+        const contractRef = document.getElementById('inv-contract-ref')?.value.trim() || '';
+        const buyerRef = document.getElementById('inv-buyer-ref')?.value.trim() || '';
+        const refPatch = {
+          purchase_order_ref: poRef,
+          project_ref: projectRef,
+          contract_ref: contractRef,
+          buyer_reference: buyerRef,
+        };
         const invoiceData = {
           client_id: clientId,
           invoice_number: document.getElementById('inv-num').value.trim(),
@@ -1402,6 +1472,7 @@
           due_date: document.getElementById('inv-due').value,
           payment_terms: document.getElementById('inv-terms').value,
           ...(introText !== undefined ? { intro_text: introText } : {}),
+          ...refPatch,
           items,
           subtotal: totals.subtotal,
           total_vat: totals.totalVat,
@@ -1419,6 +1490,7 @@
             valid_until: invoiceData.due_date,
             payment_terms: invoiceData.payment_terms,
             ...(introText !== undefined ? { intro_text: introText } : {}),
+            ...refPatch,
             items,
             subtotal: totals.subtotal,
             total_vat: totals.totalVat,
@@ -1565,6 +1637,15 @@
     };
     let printLabels = PRINT_LABELS.invoice;
 
+    function documentReferenceEntries(inv) {
+      return [
+        inv.purchase_order_ref ? { label: 'Bestellnummer', value: inv.purchase_order_ref } : null,
+        inv.project_ref ? { label: 'Projekt / Bauvorhaben', value: inv.project_ref } : null,
+        inv.contract_ref ? { label: 'Vertragsnummer', value: inv.contract_ref } : null,
+        inv.buyer_reference ? { label: 'Aktenzeichen', value: inv.buyer_reference } : null,
+      ].filter(Boolean);
+    }
+
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
       const returnAddressRaw = `${comp.name || 'Meine Firma'} • ${comp.address_line1 || ''} • ${comp.postal_code || ''} ${comp.city || ''}`;
       const returnAddress = esc(returnAddressRaw);
@@ -1619,6 +1700,11 @@
                   <td style="color: #64748b; padding: 2px 0;">USt-IdNr. Kunde:</td>
                   <td style="text-align: right; padding: 2px 0; font-size: 8pt;">${esc(client.vat_id)}</td>
                 </tr>` : ''}
+                ${documentReferenceEntries(inv).map(ref => `
+                <tr>
+                  <td style="color: #64748b; padding: 2px 0;">${ref.label}:</td>
+                  <td style="text-align: right; padding: 2px 0; font-size: 8.5pt;">${esc(ref.value)}</td>
+                </tr>`).join('')}
               </table>
             </div>
           </div>
@@ -1759,6 +1845,11 @@
                   <span style="color: #64748b; font-size: 8pt; display: block;">Status</span>
                   <b style="color: #10b981;">GoBD-Valide</b>
                 </div>
+                ${documentReferenceEntries(inv).map(ref => `
+                <div>
+                  <span style="color: #64748b; font-size: 8pt; display: block;">${ref.label}</span>
+                  <b>${esc(ref.value)}</b>
+                </div>`).join('')}
               </div>
             </div>
           </div>
@@ -1863,6 +1954,10 @@
               <div style="font-weight: 600; color: #0f172a;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</div>
             </div>` : '<div></div>'}
           </div>
+          ${documentReferenceEntries(inv).length ? `
+          <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: -22px; margin-bottom: 28px; font-size: 8.5pt; color: #475569;">
+            ${documentReferenceEntries(inv).map(ref => `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">${ref.label}:</span> <b style="color:#0f172a;">${esc(ref.value)}</b></span>`).join('')}
+          </div>` : ''}
 
           <!-- Minimalist Table with no vertical borders -->
           <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px;">
