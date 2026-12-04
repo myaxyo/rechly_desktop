@@ -17,6 +17,7 @@ import {
     BrowserWindow,
     Menu,
     dialog,
+    nativeImage,
     shell,
     ipcMain,
     type MenuItemConstructorOptions,
@@ -99,15 +100,28 @@ const SAMPLE_IDS = {
 
 let mainWindow: BrowserWindow | null = null;
 
+const APP_ICON_PATH = path.join(__dirname, "..", "ui", "logo.png");
+function getAppIconPath(): string | undefined {
+    return fs.existsSync(APP_ICON_PATH) ? APP_ICON_PATH : undefined;
+}
+function getAppIconImage(): Electron.NativeImage | undefined {
+    const iconPath = getAppIconPath();
+    if (!iconPath) return undefined;
+    const img = nativeImage.createFromPath(iconPath);
+    return img.isEmpty() ? undefined : img;
+}
+
 let storageFailure = "";
 const backupSelection = new BackupSelection();
 const createWindow = () => {
+    const appIconPath = getAppIconPath();
     mainWindow = new BrowserWindow({
         width: 1320,
         height: 880,
         minWidth: 980,
         minHeight: 650,
         title: "Rechly Desktop",
+        ...(appIconPath ? { icon: appIconPath } : {}),
         titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
         trafficLightPosition: { x: 16, y: 16 },
         backgroundColor: "#f8fafc",
@@ -219,6 +233,7 @@ const buildMenu = () => {
                     label: "Über Rechly Desktop",
                     click: () => dialog.showMessageBox({
                         type: "info", title: "Über Rechly",
+                        ...(getAppIconImage() ? { icon: getAppIconImage() } : {}),
                         message: `Rechly Desktop ${app.getVersion()}`,
                         detail: "Ihr persönlicher Offline-Arbeitsplatz. Updates werden manuell installiert; Ihre Daten bleiben im lokalen Tresor.",
                     }),
@@ -353,7 +368,8 @@ function checkCalendarReminders(): void {
             const key=`${event.id}:${event.occurrenceStart}:${event.updated_at}`;
             // Do not flood the user with missed reminders after a long shutdown.
             if(due>now.getTime()||due<now.getTime()-5*60000||seen.includes(key))continue;
-            const notification=new Notification({title:event.title,body:`${event.allDay?"Ganztägig":new Date(event.occurrenceStart).toLocaleString("de-DE")}${event.location?" · "+event.location:""}`});
+            const notificationIcon = getAppIconPath();
+            const notification=new Notification({title:event.title,body:`${event.allDay?"Ganztägig":new Date(event.occurrenceStart).toLocaleString("de-DE")}${event.location?" · "+event.location:""}`,...(notificationIcon?{icon:notificationIcon}:{})});
             notification.on("click",()=>{mainWindow?.show();mainWindow?.focus();});
             notification.show();seen.push(key);changed=true;
         }
@@ -1149,6 +1165,20 @@ app.on("second-instance", () => {
     }
 });
 app.whenReady().then(() => {
+    const appIconPath = getAppIconPath();
+    if (process.platform === "darwin" && appIconPath) {
+        try {
+            app.setAboutPanelOptions({
+                applicationName: "Rechly Desktop",
+                applicationVersion: app.getVersion(),
+                copyright: "© Rechly — AGPL-3.0",
+                iconPath: appIconPath,
+            });
+            app.dock?.setIcon(appIconPath);
+        } catch {
+            // Headless or restricted display environments may not support Dock icon updates.
+        }
+    }
     try { store.initialize(); }
     catch (error) { storageFailure = error instanceof Error ? error.message : String(error); }
     buildMenu();

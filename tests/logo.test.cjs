@@ -1,5 +1,8 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
+const crypto = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 const { getDefaultStore } = require("../out/storeDefaults.js");
 const { validateStore } = require("../out/storageValidation.js");
 const { createRechlyBackupBundle, executeMigrationImport } = require("../out/migration.js");
@@ -129,5 +132,60 @@ describe("Company Logo Integration & Parity", () => {
         const { updatedStore } = executeMigrationImport(target, { company: bundle.company });
         assert.equal(updatedStore.company.logo_size, "large");
         validateStore(updatedStore);
+    });
+});
+
+function readPngDimensions(filePath) {
+    const buf = fs.readFileSync(filePath);
+    assert.equal(buf.subarray(0, 8).toString("hex"), "89504e470d0a1a0a", `${path.basename(filePath)} must be a valid PNG`);
+    return {
+        width: buf.readUInt32BE(16),
+        height: buf.readUInt32BE(20),
+        sha256: crypto.createHash("sha256").update(buf).digest("hex"),
+    };
+}
+
+describe("Rechly App Brand Logo (Web Parity)", () => {
+    const root = path.resolve(__dirname, "..");
+
+    it("ships the Rechly Web logo in ui/logo.png and build/icon.png", () => {
+        const uiLogo = readPngDimensions(path.join(root, "ui", "logo.png"));
+        assert.equal(uiLogo.width, 512);
+        assert.equal(uiLogo.height, 512);
+        assert.equal(
+            uiLogo.sha256,
+            "be6fa3ec80c38ceb59f2fb2d2fd8352d5cf701ece6a356ff00a1deb9d7b575a9",
+            "ui/logo.png must match rechly_web/public/logo.png",
+        );
+
+        const buildIcon = readPngDimensions(path.join(root, "build", "icon.png"));
+        assert.equal(buildIcon.width, 1024);
+        assert.equal(buildIcon.height, 1024);
+        assert.notEqual(
+            buildIcon.sha256.slice(0, 8),
+            "897be86c",
+            "build/icon.png must no longer be the legacy dark-navy R icon",
+        );
+    });
+
+    it("uses ui/logo.png across shell, onboarding, recovery, offline, and main process", () => {
+        const shellJs = fs.readFileSync(path.join(root, "ui", "shell.js"), "utf8");
+        assert.ok(shellJs.includes('<img class="app-brand-logo" src="logo.png"'), "Sidebar brand must render logo.png");
+        assert.ok(!shellJs.includes('<div class="app-brand"><span>R</span>'), "Sidebar brand must not use legacy letter R placeholder");
+
+        const indexHtml = fs.readFileSync(path.join(root, "ui", "index.html"), "utf8");
+        assert.ok(indexHtml.includes('<link rel="icon" type="image/png" href="logo.png">'), "index.html must include favicon");
+
+        const recoveryHtml = fs.readFileSync(path.join(root, "ui", "recovery.html"), "utf8");
+        assert.ok(recoveryHtml.includes('href="logo.png"') && recoveryHtml.includes('src="logo.png"'), "recovery.html must include Rechly logo and favicon");
+
+        const offlineHtml = fs.readFileSync(path.join(root, "offline.html"), "utf8");
+        assert.ok(offlineHtml.includes('href="ui/logo.png"') && offlineHtml.includes('src="ui/logo.png"'), "offline.html must include Rechly logo and favicon");
+
+        const appJs = fs.readFileSync(path.join(root, "ui", "app.js"), "utf8");
+        assert.ok(appJs.includes('class="onb-brand-logo" src="logo.png"'), "Onboarding welcome screen must render logo.png");
+
+        const mainTs = fs.readFileSync(path.join(root, "src", "main.ts"), "utf8");
+        assert.ok(mainTs.includes('path.join(__dirname, "..", "ui", "logo.png")'), "main.ts must load ui/logo.png for window/dock/about icons");
     });
 });

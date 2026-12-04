@@ -20,7 +20,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
   Object.entries(paths).forEach(([key,path])=>{const icon=document.querySelector(`#nav-${key} .icon`);if(icon)icon.innerHTML=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;});
   const sidebar=document.querySelector('.sidebar');
-  sidebar.insertAdjacentHTML('afterbegin','<div class="app-brand"><span>R</span><div>rechly<small>BUSINESS WORKSPACE</small></div></div>');
+  sidebar.insertAdjacentHTML('afterbegin','<div class="app-brand"><img class="app-brand-logo" src="logo.png" alt="Rechly" width="36" height="36"><div>rechly<small>BUSINESS WORKSPACE</small></div></div>');
   const shortcut=window.rechly?.platform==='darwin'?'⌘':'Strg+';
   document.querySelector('.titlebar-right .btn-primary').textContent=`+ Neue Rechnung (${shortcut}N)`;
   document.querySelector('.sidebar-footer').innerHTML='<div class="vault-status-indicator"><div class="vault-dot"></div><span>Persönlicher Arbeitsplatz</span></div><div>Lokal auf diesem Gerät gespeichert</div>';

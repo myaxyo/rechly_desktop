@@ -4844,7 +4844,10 @@
         ['🔒', '100% Offline', 'Keine Anmeldung, kein Cloud-Server. Alle Daten bleiben in einer Datei auf diesem Gerät.'],
       ];
       return `
-        <div class="onb-title">Willkommen bei Rechly 👋</div>
+        <div class="onb-title" style="display:flex; align-items:center; gap:12px;">
+          <img class="onb-brand-logo" src="logo.png" alt="Rechly" width="44" height="44" style="border-radius:10px; object-fit:contain; background:#fff; border:1px solid #e2e8f0; flex-shrink:0;">
+          <span>Willkommen bei Rechly 👋</span>
+        </div>
         <div class="onb-lead">
           Rechly ist Ihre Rechnungssoftware für Freelancer und kleine Unternehmen, die vollständig auf Ihrem Rechner läuft.
           In wenigen Schritten richten wir Datenschutz, die lokale KI und Ihre Firmendaten ein. Das dauert etwa 3 Minuten.
