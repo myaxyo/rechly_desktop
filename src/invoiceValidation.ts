@@ -1,4 +1,5 @@
 import type { Invoice, InvoiceItem } from './types';
+import { normalizeIntroText } from './introText';
 
 const cents = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
 const validDate = (value: unknown): value is string => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
@@ -44,6 +45,7 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
         return cleanedItem;
     });
     if (!Number.isSafeInteger(Math.round((subtotal + vat) * 100))) throw new Error('Der Rechnungsbetrag ist zu groß.');
+    const introText = normalizeIntroText(invoice.intro_text);
     const cleanedInvoice: Invoice = {
         ...invoice,
         invoice_number: number,
@@ -52,6 +54,8 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
         total_vat: cents(vat),
         total_gross: cents(subtotal + vat),
     };
+    if (introText !== undefined) cleanedInvoice.intro_text = introText;
+    else delete cleanedInvoice.intro_text;
     if (deliveryDate) cleanedInvoice.delivery_date = deliveryDate;
     else delete cleanedInvoice.delivery_date;
     if (deliveryDateUntil) cleanedInvoice.delivery_date_until = deliveryDateUntil;

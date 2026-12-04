@@ -28,6 +28,8 @@ export interface Company {
     invoiceNumberPrefix?: string;
     next_invoice_number?: number;
     nextInvoiceNumber?: number;
+    intro_text_invoice?: string;
+    intro_text_offer?: string;
 }
 
 export interface InvoiceItem {
@@ -55,6 +57,7 @@ export interface Invoice {
     status?: string;
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;
@@ -70,6 +73,7 @@ export interface InvoiceTemplate {
     items: InvoiceItem[];
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
     created_at?: number;
 }
 
@@ -111,6 +115,7 @@ export interface Offer {
     total_gross?: number;
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
     created_at?: number;
 }
 

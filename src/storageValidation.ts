@@ -1,5 +1,6 @@
 import type { StoreData } from "./types";
 import { getDefaultStore } from "./storeDefaults";
+import { MAX_INTRO_TEXT_LENGTH } from "./introText";
 
 export const collectionNames = [
   "invoices",
@@ -126,10 +127,18 @@ export function validateStore(raw: unknown): StoreData {
     "invoice_number_pattern",
     "invoice_number_prefix",
     "invoiceNumberPrefix",
+    "intro_text_invoice",
+    "intro_text_offer",
   ], [
     "next_invoice_number",
     "nextInvoiceNumber",
   ]);
+  for (const key of ["intro_text_invoice", "intro_text_offer"] as const) {
+    const val = data.company[key];
+    if (typeof val === "string" && val.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH) {
+      fail(`${key} darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
+    }
+  }
   if (
     data.company.is_small_business !== undefined &&
     typeof data.company.is_small_business !== "boolean"
@@ -181,6 +190,7 @@ export function validateStore(raw: unknown): StoreData {
           "delivery_date",
           "delivery_date_until",
           "payment_terms",
+          "intro_text",
           "body",
           "recipient",
           "kind",
@@ -209,6 +219,11 @@ export function validateStore(raw: unknown): StoreData {
           "reminder",
         ],
       );
+      if (
+        typeof r.intro_text === "string" &&
+        r.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH
+      )
+        fail(`intro_text darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
       if (r.items !== undefined) {
         if (!Array.isArray(r.items))
           fail("Rechnungspositionen sind keine Liste.");
@@ -307,7 +322,12 @@ export function validateStore(raw: unknown): StoreData {
     for (const tpl of data.invoiceTemplates) {
       if (!object(tpl) || typeof tpl.id !== "string" || typeof tpl.name !== "string")
         fail("Rechnungsvorlage ungültig.");
-      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms"], ["created_at"]);
+      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms", "intro_text"], ["created_at"]);
+      if (
+        typeof tpl.intro_text === "string" &&
+        tpl.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH
+      )
+        fail(`intro_text darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`);
       if (!Array.isArray(tpl.items)) fail("Vorlage-Positionen sind keine Liste.");
       for (const item of tpl.items) {
         if (!object(item)) fail("Ungültige Vorlage-Position.");

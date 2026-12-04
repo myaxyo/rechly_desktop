@@ -534,6 +534,7 @@
         status: 'draft',
         notes: source.notes || '',
         payment_terms: source.payment_terms || currentStore.company?.payment_terms_default || '',
+        ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
         items: (source.items || []).map(it => ({
           description: it.description || '',
           quantity: it.quantity || 1,
@@ -629,6 +630,7 @@
         status: 'draft',
         notes: tpl.notes || '',
         payment_terms: tpl.payment_terms || currentStore.company?.payment_terms_default || '',
+        ...(typeof tpl.intro_text === 'string' ? { intro_text: tpl.intro_text } : {}),
         items: (tpl.items || []).map(it => ({
           description: it.description || '',
           quantity: it.quantity || 1,
@@ -657,6 +659,10 @@
       if (tpl.payment_terms) {
         const termsInput = document.getElementById('inv-terms');
         if (termsInput) termsInput.value = tpl.payment_terms;
+      }
+      if (typeof tpl.intro_text === 'string') {
+        const introInput = document.getElementById('inv-intro');
+        if (introInput) introInput.value = tpl.intro_text;
       }
 
       const tbody = document.getElementById('inv-items-body');
@@ -713,12 +719,14 @@
         }
       });
 
+      const introInputEl = document.getElementById('inv-intro');
       const template = {
         id: `tpl-${Date.now()}`,
         name: name.trim(),
         client_id: clientId || null,
         items,
         payment_terms: document.getElementById('inv-terms')?.value || '',
+        ...(introInputEl ? { intro_text: introInputEl.value.replace(/\r\n?/g, '\n').trim() } : {}),
         created_at: Date.now(),
       };
 
@@ -783,6 +791,11 @@
       const deliveryDateValue = inv ? (inv.delivery_date || '') : (prefill?.delivery_date || '');
       const deliveryUntilValue = inv ? (inv.delivery_date_until || '') : (prefill?.delivery_date_until || '');
       const termsValue = inv ? (inv.payment_terms || '') : (prefill?.payment_terms || (currentStore.company.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'));
+      const introValue = inv
+        ? resolveDocumentIntroText(docType, inv.intro_text, currentStore.company)
+        : (prefill && typeof prefill.intro_text === 'string'
+            ? prefill.intro_text
+            : resolveDocumentIntroText(docType, undefined, currentStore.company));
       const statusValue = inv ? inv.status : (prefill?.status || (isOffer ? 'draft' : 'sent'));
 
       const titleText = isEditing && inv ? `${docLabel} ${docNumber || ''} bearbeiten` : `${isOffer ? 'Neues Angebot' : 'Neue Rechnung'} erstellen`;
@@ -945,8 +958,19 @@
           </div>
 
           <div class="form-group" style="margin-top:20px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <label for="inv-intro" style="margin:0;">Einleitungstext (optional, DIN 5008 Klassisch)</label>
+              <div style="display:flex; gap:6px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="setDocumentIntroField('')">Kein Text</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="setDocumentIntroField(resolveDocumentIntroText(editorDocType, undefined, currentStore.company))">Standard</button>
+              </div>
+            </div>
+            <textarea id="inv-intro" rows="2" maxlength="1000" placeholder="Leer lassen, um keinen Einleitungstext anzuzeigen">${esc(introValue)}</textarea>
+          </div>
+
+          <div class="form-group" style="margin-top:16px;">
             <label>Zahlungsbedingungen</label>
-            <textarea id="inv-terms" rows="2">${termsValue}</textarea>
+            <textarea id="inv-terms" rows="2">${esc(termsValue)}</textarea>
           </div>
 
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:24px; padding-top:16px; border-top:1px solid var(--border);">
@@ -1238,6 +1262,10 @@
           ['.item-vat', v => v !== '' && Number.isFinite(parseDecimalInput(v)) && parseDecimalInput(v)>=0 && parseDecimalInput(v)<=100, 'Der Steuersatz muss zwischen 0 und 100 liegen.']
         ]) { const element=row.querySelector(selector); if (!valid(element.value)) return {element,message}; }
       }
+      const introEl = document.getElementById('inv-intro');
+      if (introEl && introEl.value.replace(/\r\n?/g, '\n').trim().length > MAX_INTRO_TEXT_LENGTH) {
+        return { element: introEl, message: `Der Einleitungstext darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.` };
+      }
       return null;
     }
 
@@ -1279,12 +1307,15 @@
         const totals = calculateTotals();
         const deliveryDate = document.getElementById('inv-delivery-date')?.value?.trim();
         const deliveryDateUntil = document.getElementById('inv-delivery-until')?.value?.trim();
+        const introEl = document.getElementById('inv-intro');
+        const introText = introEl ? introEl.value.replace(/\r\n?/g, '\n').trim() : undefined;
         const invoiceData = {
           client_id: clientId,
           invoice_number: document.getElementById('inv-num').value.trim(),
           issue_date: document.getElementById('inv-date').value,
           due_date: document.getElementById('inv-due').value,
           payment_terms: document.getElementById('inv-terms').value,
+          ...(introText !== undefined ? { intro_text: introText } : {}),
           items,
           subtotal: totals.subtotal,
           total_vat: totals.totalVat,
@@ -1301,6 +1332,7 @@
             issue_date: invoiceData.issue_date,
             valid_until: invoiceData.due_date,
             payment_terms: invoiceData.payment_terms,
+            ...(introText !== undefined ? { intro_text: introText } : {}),
             items,
             subtotal: totals.subtotal,
             total_vat: totals.totalVat,
@@ -1387,24 +1419,72 @@
     let activePreviewInvoiceId = null;
     let activePreviewKind = 'invoice';
 
+    const MAX_INTRO_TEXT_LENGTH = 1000;
+    const INTRO_PRESETS = {
+      invoice: {
+        wir: 'Sehr geehrte Damen und Herren, wir bedanken uns für Ihren Auftrag und stellen folgende Positionen in Rechnung:',
+        ich: 'Sehr geehrte Damen und Herren, ich bedanke mich für Ihren Auftrag und stelle folgende Positionen in Rechnung:',
+        none: '',
+      },
+      offer: {
+        wir: 'Sehr geehrte Damen und Herren, vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:',
+        ich: 'Sehr geehrte Damen und Herren, vielen Dank für Ihre Anfrage. Gerne biete ich Ihnen folgende Leistungen an:',
+        none: '',
+      },
+    };
+
+    function resolveDocumentIntroText(kind, docIntroText, comp) {
+      const safeKind = kind === 'offer' ? 'offer' : 'invoice';
+      if (typeof docIntroText === 'string') {
+        return docIntroText.replace(/\r\n?/g, '\n').trim();
+      }
+      const companyDefault = safeKind === 'offer' ? comp?.intro_text_offer : comp?.intro_text_invoice;
+      if (typeof companyDefault === 'string') {
+        return companyDefault.replace(/\r\n?/g, '\n').trim();
+      }
+      return INTRO_PRESETS[safeKind].wir;
+    }
+
+    function formatIntroHtml(text) {
+      const cleaned = String(text ?? '').replace(/\r\n?/g, '\n').trim();
+      if (!cleaned) return '';
+      return esc(cleaned).replace(/\n/g, '<br>');
+    }
+
+    function setDocumentIntroField(value) {
+      const el = document.getElementById('inv-intro');
+      if (el) el.value = value ?? '';
+    }
+
+    function applySettingsIntroPreset(kind, preset) {
+      const id = kind === 'offer' ? 'set-intro-offer' : 'set-intro-invoice';
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.value = INTRO_PRESETS[kind === 'offer' ? 'offer' : 'invoice'][preset] ?? '';
+    }
+
     const PRINT_LABELS = {
       invoice: {
         number: 'Rechnungs-Nr.', date: 'Rechnungsdatum', due: 'Zahlbar bis', dueShort: 'Fälligkeitsdatum', dueCaps: 'FÄLLIGKEIT',
         title: 'Rechnung', titleCaps: 'RECHNUNG', recipientCaps: 'RECHNUNGSEMPFÄNGER', detailsCaps: 'RECHNUNGSDETAILS',
-        intro: 'Sehr geehrte Damen und Herren, wir bedanken uns für Ihren Auftrag und stellen folgende Positionen in Rechnung:',
+        intro: INTRO_PRESETS.invoice.wir,
         total: 'Zahlbetrag:', paymentBox: '💳 Zahlungsanweisung & Bankverbindung', showDelivery: true,
       },
       offer: {
         number: 'Angebots-Nr.', date: 'Angebotsdatum', due: 'Gültig bis', dueShort: 'Gültig bis', dueCaps: 'GÜLTIG BIS',
         title: 'Angebot', titleCaps: 'ANGEBOT', recipientCaps: 'EMPFÄNGER', detailsCaps: 'ANGEBOTSDETAILS',
-        intro: 'Sehr geehrte Damen und Herren, vielen Dank für Ihre Anfrage. Gerne bieten wir Ihnen folgende Leistungen an:',
+        intro: INTRO_PRESETS.offer.wir,
         total: 'Angebotssumme:', paymentBox: '💳 Zahlungsbedingungen & Bankverbindung', showDelivery: false,
       },
     };
     let printLabels = PRINT_LABELS.invoice;
 
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
-      const returnAddress = `${comp.name || 'Meine Firma'} • ${comp.address_line1 || ''} • ${comp.postal_code || ''} ${comp.city || ''}`;
+      const returnAddressRaw = `${comp.name || 'Meine Firma'} • ${comp.address_line1 || ''} • ${comp.postal_code || ''} ${comp.city || ''}`;
+      const returnAddress = esc(returnAddressRaw);
+      const introText = resolveDocumentIntroText(activePreviewKind, inv.intro_text, comp);
+      const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.');
+      const invNum = esc(inv.invoice_number || '');
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #1e293b; font-size: 10pt; line-height: 1.45;">
           
@@ -1413,45 +1493,45 @@
             
             <!-- Left: Absenderzeile + Anschriftfeld DIN 5008 (45mm) -->
             <div style="width: 58%; min-height: 48mm; padding-top: 8px;">
-              <div style="font-size: 8pt; color: #64748b; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 10px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+              <div style="font-size: 8pt; color: #64748b; border-bottom: 1px solid #cbd5e1; padding-bottom: 3px; margin-bottom: 10px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;" title="${returnAddress}">
                 ${returnAddress}
               </div>
               <div style="font-size: 11pt; color: #0f172a; line-height: 1.4;">
-                <b>${client.name || 'Kunde'}</b><br>
-                ${client.contact_person ? `${client.contact_person}<br>` : ''}
-                ${client.address_line1 || ''}<br>
-                ${client.postal_code || ''} ${client.city || ''}
-                ${client.leitweg_id ? `<br><span style="font-size:8.5pt; color:#64748b;">Leitweg-ID: ${client.leitweg_id}</span>` : ''}
+                <b>${esc(client.name || 'Kunde')}</b><br>
+                ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
+                ${esc(client.address_line1 || '')}<br>
+                ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                ${client.leitweg_id ? `<br><span style="font-size:8.5pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
               </div>
             </div>
 
             <!-- Right: DIN Meta Information Block -->
             <div style="width: 38%; text-align: left; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 14px 16px;">
-              ${comp.logo_base64 ? `<div style="margin-bottom: 12px; display: flex; align-items: center;"><img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 52px; max-width: 100%; object-fit: contain; display: block;"></div>` : ''}
-              <div style="font-size: 15pt; font-weight: 800; color: #0f172a; margin-bottom: 2px;">${comp.name || 'Meine Firma'}</div>
-              <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 12px;">${comp.legal_form || 'Unternehmen'}</div>
+              ${comp.logo_base64 ? `<div style="margin-bottom: 12px; display: flex; align-items: center;"><img src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="max-height: 52px; max-width: 100%; object-fit: contain; display: block;"></div>` : ''}
+              <div style="font-size: 15pt; font-weight: 800; color: #0f172a; margin-bottom: 2px;">${esc(comp.name || 'Meine Firma')}</div>
+              <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 12px;">${esc(comp.legal_form || 'Unternehmen')}</div>
               
               <table style="width: 100%; font-size: 9pt; border-collapse: collapse;">
                 <tr>
                   <td style="color: #64748b; padding: 2px 0;">${printLabels.number}:</td>
-                  <td style="font-weight: 700; text-align: right; padding: 2px 0;">${inv.invoice_number}</td>
+                  <td style="font-weight: 700; text-align: right; padding: 2px 0;">${invNum}</td>
                 </tr>
                 <tr>
                   <td style="color: #64748b; padding: 2px 0;">${printLabels.date}:</td>
-                  <td style="text-align: right; padding: 2px 0;">${dateLabel(inv.issue_date)}</td>
+                  <td style="text-align: right; padding: 2px 0;">${esc(dateLabel(inv.issue_date))}</td>
                 </tr>
                 ${printLabels.showDelivery ? `<tr>
                   <td style="color: #64748b; padding: 2px 0;">Liefer-/Leistung:</td>
-                  <td style="text-align: right; padding: 2px 0;">${formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date)}</td>
+                  <td style="text-align: right; padding: 2px 0;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</td>
                 </tr>` : ''}
                 <tr>
                   <td style="color: #64748b; padding: 2px 0;">${printLabels.due}:</td>
-                  <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${dateLabel(inv.due_date)}</td>
+                  <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${esc(dateLabel(inv.due_date))}</td>
                 </tr>
                 ${client.vat_id ? `
                 <tr>
                   <td style="color: #64748b; padding: 2px 0;">USt-IdNr. Kunde:</td>
-                  <td style="text-align: right; padding: 2px 0; font-size: 8pt;">${client.vat_id}</td>
+                  <td style="text-align: right; padding: 2px 0; font-size: 8pt;">${esc(client.vat_id)}</td>
                 </tr>` : ''}
               </table>
             </div>
@@ -1459,12 +1539,10 @@
 
           <!-- Document Title -->
           <div style="margin-bottom: 20px;">
-            <h1 style="font-size: 16pt; font-weight: 800; color: #0f172a; margin: 0 0 6px 0;">
-              ${printLabels.title} ${inv.invoice_number}
+            <h1 style="font-size: 16pt; font-weight: 800; color: #0f172a; margin: ${introText ? '0 0 6px 0' : '0'};">
+              ${printLabels.title} ${invNum}
             </h1>
-            <p style="font-size: 9.5pt; color: #475569; margin: 0;">
-              ${printLabels.intro}
-            </p>
+            ${introText ? `<p class="classic-intro-text" style="font-size: 9.5pt; color: #475569; margin: 0;">${formatIntroHtml(introText)}</p>` : ''}
           </div>
 
           <!-- DIN Positions Table -->
@@ -1508,31 +1586,31 @@
           <!-- Payment Terms -->
           <div style="margin-bottom: 35px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 12px 14px; font-size: 9pt; color: #334155;">
             ${printLabels.showDelivery ? `
-            <b>Zahlungshinweis:</b> ${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'}<br>
-            Bitte überweisen Sie den Gesamtbetrag unter Angabe der Rechnungsnummer <b>${inv.invoice_number}</b> auf das unten genannte Konto.` : `
-            <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${dateLabel(inv.due_date)}</b>.<br>
-            <b>Zahlungsbedingungen:</b> ${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'}`}
+            <b>Zahlungshinweis:</b> ${paymentTermsText}<br>
+            Bitte überweisen Sie den Gesamtbetrag unter Angabe der Rechnungsnummer <b>${invNum}</b> auf das unten genannte Konto.` : `
+            <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${esc(dateLabel(inv.due_date))}</b>.<br>
+            <b>Zahlungsbedingungen:</b> ${paymentTermsText}`}
           </div>
 
           <!-- DIN 3-Column GoBD Footer -->
           <div class="print-footer-section" style="border-top: 1px solid #cbd5e1; padding-top: 14px; font-size: 8pt; color: #64748b; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px;">
             <div>
-              <b style="color: #334155;">${comp.name || 'Meine Firma'}</b><br>
-              ${comp.address_line1 || ''}<br>
-              ${comp.postal_code || ''} ${comp.city || ''}<br>
-              ${comp.email ? `E-Mail: ${comp.email}` : ''}
+              <b style="color: #334155;">${esc(comp.name || 'Meine Firma')}</b><br>
+              ${esc(comp.address_line1 || '')}<br>
+              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}<br>
+              ${comp.email ? `E-Mail: ${esc(comp.email)}` : ''}
             </div>
             <div>
               <b style="color: #334155;">Steuer- & Unternehmensangaben</b><br>
-              ${comp.vat_id ? `USt-IdNr.: ${comp.vat_id}<br>` : ''}
-              ${comp.tax_number ? `Steuernr.: ${comp.tax_number}<br>` : ''}
-              ${comp.legal_form ? `Rechtsform: ${comp.legal_form}` : ''}
+              ${comp.vat_id ? `USt-IdNr.: ${esc(comp.vat_id)}<br>` : ''}
+              ${comp.tax_number ? `Steuernr.: ${esc(comp.tax_number)}<br>` : ''}
+              ${comp.legal_form ? `Rechtsform: ${esc(comp.legal_form)}` : ''}
             </div>
             <div>
               <b style="color: #334155;">Bankverbindung</b><br>
-              Bank: ${comp.bank_name || '-'}<br>
-              IBAN: ${comp.bank_iban || '-'}<br>
-              BIC: ${comp.bank_bic || '-'}
+              Bank: ${esc(comp.bank_name || '-')}<br>
+              IBAN: ${esc(comp.bank_iban || '-')}<br>
+              BIC: ${esc(comp.bank_bic || '-')}
             </div>
           </div>
 
@@ -1541,23 +1619,25 @@
     }
 
     function getModernInvoiceHtml(inv, comp, client, itemsRows) {
+      const invNum = esc(inv.invoice_number || '');
+      const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.');
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;">
           
           <!-- Top Modern Header Banner -->
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
             <div style="display: flex; align-items: center; gap: 16px;">
-              ${comp.logo_base64 ? `<img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 55px; max-width: 150px; object-fit: contain; display: block;">` : ''}
+              ${comp.logo_base64 ? `<img src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="max-height: 55px; max-width: 150px; object-fit: contain; display: block;">` : ''}
               <div>
-                <div style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">${comp.name || 'Meine Firma'}</div>
-                <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${comp.legal_form || 'Business'} • ${comp.city || ''}</div>
+                <div style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">${esc(comp.name || 'Meine Firma')}</div>
+                <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Business')} • ${esc(comp.city || '')}</div>
               </div>
             </div>
             <div style="text-align: right;">
               <div style="display: inline-block; background: #2563eb; color: #ffffff; font-weight: 800; font-size: 11pt; padding: 4px 12px; border-radius: 6px; letter-spacing: 0.5px; margin-bottom: 4px;">
                 ${printLabels.titleCaps}
               </div>
-              <div style="font-size: 12pt; font-weight: 700; color: #0f172a;">${inv.invoice_number}</div>
+              <div style="font-size: 12pt; font-weight: 700; color: #0f172a;">${invNum}</div>
             </div>
           </div>
 
@@ -1565,12 +1645,12 @@
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px;">
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
               <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: #2563eb; margin-bottom: 6px; letter-spacing: 0.5px;">👤 ${printLabels.recipientCaps}</div>
-              <div style="font-size: 11pt; font-weight: 700; color: #0f172a; margin-bottom: 3px;">${client.name || 'Kunde'}</div>
+              <div style="font-size: 11pt; font-weight: 700; color: #0f172a; margin-bottom: 3px;">${esc(client.name || 'Kunde')}</div>
               <div style="font-size: 9.5pt; color: #475569; line-height: 1.4;">
-                ${client.contact_person ? `${client.contact_person}<br>` : ''}
-                ${client.address_line1 || ''}<br>
-                ${client.postal_code || ''} ${client.city || ''}
-                ${client.leitweg_id ? `<br><span style="font-size:8pt; color:#64748b;">Leitweg-ID: ${client.leitweg_id}</span>` : ''}
+                ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
+                ${esc(client.address_line1 || '')}<br>
+                ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                ${client.leitweg_id ? `<br><span style="font-size:8pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
               </div>
             </div>
 
@@ -1579,15 +1659,15 @@
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 9pt;">
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.date}</span>
-                  <b>${dateLabel(inv.issue_date)}</b>
+                  <b>${esc(dateLabel(inv.issue_date))}</b>
                 </div>
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.dueShort}</span>
-                  <b style="color: #dc2626;">${dateLabel(inv.due_date)}</b>
+                  <b style="color: #dc2626;">${esc(dateLabel(inv.due_date))}</b>
                 </div>
                 ${printLabels.showDelivery ? `<div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">Liefer-/Leistung</span>
-                  <b>${formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date)}</b>
+                  <b>${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</b>
                 </div>` : ''}
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">Status</span>
@@ -1638,18 +1718,18 @@
           <!-- Payment & Banking Box -->
           <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: #1e3a8a;">
             <div style="font-weight: 700; margin-bottom: 4px;">${printLabels.paymentBox}</div>
-            <div style="margin-bottom: 6px;">${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.'}</div>
+            <div style="margin-bottom: 6px;">${paymentTermsText}</div>
             <div style="display: flex; gap: 20px; font-size: 8.5pt; font-family: monospace;">
-              <span>IBAN: <b>${comp.bank_iban || '-'}</b></span>
-              <span>BIC: <b>${comp.bank_bic || '-'}</b></span>
-              <span>Bank: <b>${comp.bank_name || '-'}</b></span>
+              <span>IBAN: <b>${esc(comp.bank_iban || '-')}</b></span>
+              <span>BIC: <b>${esc(comp.bank_bic || '-')}</b></span>
+              <span>Bank: <b>${esc(comp.bank_name || '-')}</b></span>
             </div>
           </div>
 
           <!-- Modern Footer -->
           <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 8pt; color: #64748b; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
-            <div><b>${comp.name || 'Meine Firma'}</b> • ${comp.address_line1 || ''}, ${comp.postal_code || ''} ${comp.city || ''}</div>
-            <div>USt-IdNr.: ${comp.vat_id || comp.tax_number || '-'}</div>
+            <div><b>${esc(comp.name || 'Meine Firma')}</b> • ${esc(comp.address_line1 || '')}, ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</div>
+            <div>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</div>
           </div>
 
         </div>
@@ -1657,19 +1737,21 @@
     }
 
     function getMinimalInvoiceHtml(inv, comp, client, itemsRows) {
+      const invNum = esc(inv.invoice_number || '');
+      const paymentTermsText = esc(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.');
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;">
           
           <!-- Minimal Header -->
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 45px;">
             <div>
-              ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 48px; max-width: 160px; object-fit: contain; display: block;"></div>` : ''}
-              <div style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${comp.name || 'Meine Firma'}</div>
-              <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${comp.legal_form || ''}</div>
+              ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="max-height: 48px; max-width: 160px; object-fit: contain; display: block;"></div>` : ''}
+              <div style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${esc(comp.name || 'Meine Firma')}</div>
+              <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${esc(comp.legal_form || '')}</div>
             </div>
             <div style="text-align: right;">
               <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600;">${printLabels.titleCaps}</div>
-              <div style="font-size: 14pt; font-weight: 600; color: #0f172a;">#${inv.invoice_number}</div>
+              <div style="font-size: 14pt; font-weight: 600; color: #0f172a;">#${invNum}</div>
             </div>
           </div>
 
@@ -1677,20 +1759,22 @@
           <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; border-top: 1px solid #0f172a; border-bottom: 1px solid #e2e8f0; padding: 14px 0; margin-bottom: 35px; font-size: 9pt;">
             <div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">EMPFÄNGER</div>
-              <div style="font-weight: 600; color: #0f172a;">${client.name || 'Kunde'}</div>
-              <div style="color: #64748b; font-size: 8.5pt;">${client.city || ''}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(client.name || 'Kunde')}</div>
+              ${client.contact_person ? `<div style="color: #64748b; font-size: 8.5pt;">${esc(client.contact_person)}</div>` : ''}
+              <div style="color: #64748b; font-size: 8.5pt;">${esc(client.city || '')}</div>
+              ${client.leitweg_id ? `<div style="color: #94a3b8; font-size: 7.5pt;">Leitweg-ID: ${esc(client.leitweg_id)}</div>` : ''}
             </div>
             <div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">DATUM</div>
-              <div style="font-weight: 600; color: #0f172a;">${dateLabel(inv.issue_date)}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(dateLabel(inv.issue_date))}</div>
             </div>
             <div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">${printLabels.dueCaps}</div>
-              <div style="font-weight: 600; color: #0f172a;">${dateLabel(inv.due_date)}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(dateLabel(inv.due_date))}</div>
             </div>
             ${printLabels.showDelivery ? `<div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">LEISTUNGSZEITRAUM</div>
-              <div style="font-weight: 600; color: #0f172a;">${formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date)}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</div>
             </div>` : '<div></div>'}
           </div>
 
@@ -1731,14 +1815,14 @@
 
           <!-- Minimal Notes -->
           <div style="margin-bottom: 45px; font-size: 9pt; color: #64748b; line-height: 1.6;">
-            ${inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen.'}<br>
-            Bank: <b>${comp.bank_name || '-'}</b> • IBAN: <b>${comp.bank_iban || '-'}</b> • BIC: <b>${comp.bank_bic || '-'}</b>
+            ${paymentTermsText}<br>
+            Bank: <b>${esc(comp.bank_name || '-')}</b> • IBAN: <b>${esc(comp.bank_iban || '-')}</b> • BIC: <b>${esc(comp.bank_bic || '-')}</b>
           </div>
 
           <!-- Minimal Footer -->
           <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between;">
-            <span>${comp.name || ''} • ${comp.address_line1 || ''} • ${comp.postal_code || ''} ${comp.city || ''}</span>
-            <span>USt-IdNr.: ${comp.vat_id || comp.tax_number || '-'}</span>
+            <span>${esc(comp.name || '')} • ${esc(comp.address_line1 || '')} • ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</span>
+            <span>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</span>
           </div>
 
         </div>
@@ -1787,7 +1871,7 @@
           <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
             <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 12px;"><b>${invoicePositionDescription(it, comp)}</b></td>
-            <td style="padding: 10px 12px; text-align: right;">${it.quantity} ${it.unit_of_measure || ''}</td>
+            <td style="padding: 10px 12px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 12px; text-align: right;">${(it.price || 0).toFixed(2)} €</td>
             <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${invoicePositionAmount(it).toFixed(2)} €</td>
           </tr>
@@ -1798,7 +1882,7 @@
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
             <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp)}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${it.quantity} ${it.unit_of_measure || ''}</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 12px 0; text-align: right; color: #64748b;">${(it.price || 0).toFixed(2)} €</td>
             <td style="padding: 12px 0; text-align: right; font-weight: 500;">${invoicePositionAmount(it).toFixed(2)} €</td>
           </tr>
@@ -1810,7 +1894,7 @@
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 6px;"><b>${invoicePositionDescription(it, comp)}</b></td>
-            <td style="padding: 10px 6px; text-align: right;">${it.quantity} ${it.unit_of_measure || ''}</td>
+            <td style="padding: 10px 6px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 6px; text-align: right;">${(it.price || 0).toFixed(2)} €</td>
             <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${invoicePositionAmount(it).toFixed(2)} €</td>
           </tr>
@@ -3378,19 +3462,19 @@
         <div class="card">
           <div class="card-title">🏢 Unternehmensdaten & Bankverbindung</div>
           <div class="form-grid">
-            <div class="form-group"><label>Firmenname</label><input type="text" id="set-name" value="${comp.name || ''}"></div>
-            <div class="form-group"><label>Rechtsform</label><input type="text" id="set-legal" value="${comp.legal_form || ''}"></div>
-            <div class="form-group"><label>Straße & Hausnummer</label><input type="text" id="set-addr" value="${comp.address_line1 || ''}"></div>
-            <div class="form-group"><label>PLZ</label><input type="text" id="set-plz" value="${comp.postal_code || ''}"></div>
-            <div class="form-group"><label>Stadt</label><input type="text" id="set-city" value="${comp.city || ''}"></div>
-            <div class="form-group"><label>Land (ISO-Code)</label><input type="text" id="set-country" value="${comp.country || 'DE'}" placeholder="DE"></div>
-            <div class="form-group"><label>E-Mail-Adresse (BT-34)</label><input type="email" id="set-email" value="${comp.email || ''}" placeholder="rechnung@meine-firma.de"></div>
-            <div class="form-group"><label>Telefon</label><input type="tel" id="set-phone" value="${comp.phone || ''}"></div>
-            <div class="form-group"><label>USt-IdNr.</label><input type="text" id="set-vat" value="${comp.vat_id || ''}"></div>
-            <div class="form-group"><label>Steuernummer</label><input type="text" id="set-tax" value="${comp.tax_number || ''}" placeholder="z. B. 21/123/45678 oder 35123/45678 (BW)"></div>
-            <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${comp.bank_iban || ''}"></div>
-            <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${comp.bank_bic || ''}"></div>
-            <div class="form-group"><label>Bankname</label><input type="text" id="set-bank" value="${comp.bank_name || ''}"></div>
+            <div class="form-group"><label>Firmenname</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
+            <div class="form-group"><label>Rechtsform</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
+            <div class="form-group"><label>Straße & Hausnummer</label><input type="text" id="set-addr" value="${esc(comp.address_line1 || '')}"></div>
+            <div class="form-group"><label>PLZ</label><input type="text" id="set-plz" value="${esc(comp.postal_code || '')}"></div>
+            <div class="form-group"><label>Stadt</label><input type="text" id="set-city" value="${esc(comp.city || '')}"></div>
+            <div class="form-group"><label>Land (ISO-Code)</label><input type="text" id="set-country" value="${esc(comp.country || 'DE')}" placeholder="DE"></div>
+            <div class="form-group"><label>E-Mail-Adresse (BT-34)</label><input type="email" id="set-email" value="${esc(comp.email || '')}" placeholder="rechnung@meine-firma.de"></div>
+            <div class="form-group"><label>Telefon</label><input type="tel" id="set-phone" value="${esc(comp.phone || '')}"></div>
+            <div class="form-group"><label>USt-IdNr.</label><input type="text" id="set-vat" value="${esc(comp.vat_id || '')}"></div>
+            <div class="form-group"><label>Steuernummer</label><input type="text" id="set-tax" value="${esc(comp.tax_number || '')}" placeholder="z. B. 21/123/45678 oder 35123/45678 (BW)"></div>
+            <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${esc(comp.bank_iban || '')}"></div>
+            <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${esc(comp.bank_bic || '')}"></div>
+            <div class="form-group"><label>Bankname</label><input type="text" id="set-bank" value="${esc(comp.bank_name || '')}"></div>
           </div>
           <div class="form-group" style="margin-top:12px;">
             <label>
@@ -3450,6 +3534,36 @@
               <b>✨ Minimal</b>
               <div style="font-size:12px; color:#64748b; margin-top:4px;">Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.</div>
             </label>
+          </div>
+        </div>
+
+        <!-- Default Intro Text (DIN 5008 Klassisch) -->
+        <div class="card">
+          <div class="card-title">✉️ Standard-Einleitungstext (DIN 5008 Klassisch)</div>
+          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
+            Legen Sie fest, ob und welcher Einleitungstext auf neuen Rechnungen und Angeboten im DIN-5008-Layout erscheint. Sie können diesen Text zusätzlich in jedem Dokument individuell bearbeiten oder ganz entfernen.
+          </p>
+          <div class="form-group" style="margin-bottom:14px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-invoice" style="margin:0;">Standard-Einleitungstext für Rechnungen</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-wir" onclick="applySettingsIntroPreset('invoice', 'wir')">Wir-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-ich" onclick="applySettingsIntroPreset('invoice', 'ich')">Ich-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-none" onclick="applySettingsIntroPreset('invoice', 'none')">Kein Einleitungstext</button>
+              </div>
+            </div>
+            <textarea id="set-intro-invoice" rows="2" maxlength="1000" placeholder="Leer lassen für Rechnungen ohne Anrede / Einleitungstext">${esc(resolveDocumentIntroText('invoice', undefined, comp))}</textarea>
+          </div>
+          <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-offer" style="margin:0;">Standard-Einleitungstext für Angebote</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-wir" onclick="applySettingsIntroPreset('offer', 'wir')">Wir-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-ich" onclick="applySettingsIntroPreset('offer', 'ich')">Ich-Variante</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-none" onclick="applySettingsIntroPreset('offer', 'none')">Kein Einleitungstext</button>
+              </div>
+            </div>
+            <textarea id="set-intro-offer" rows="2" maxlength="1000" placeholder="Leer lassen für Angebote ohne Anrede / Einleitungstext">${esc(resolveDocumentIntroText('offer', undefined, comp))}</textarea>
           </div>
         </div>
 
@@ -3746,6 +3860,8 @@
           next_invoice_number: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
           nextInvoiceNumber: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
           invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || currentStore.company?.invoice_template || 'classic',
+          intro_text_invoice: (document.getElementById('set-intro-invoice')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
+          intro_text_offer: (document.getElementById('set-intro-offer')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
           logo_base64: currentSettingsLogo || undefined,
         };
         if (!currentSettingsLogo) {

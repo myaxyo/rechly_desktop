@@ -71,21 +71,23 @@ describe("Company Logo Integration & Parity", () => {
     it("verifies template and UI integration in the loaded UI", () => {
         const uiHtml = readLoadedUiSource();
 
-        // Classic template embeds logo when present
+        // Classic template embeds escaped logo when present
         assert.ok(
-            uiHtml.includes('comp.logo_base64 ? `<div style="margin-bottom: 12px; display: flex; align-items: center;"><img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 52px; max-width: 100%; object-fit: contain; display: block;"></div>` : \'\''),
+            uiHtml.includes('comp.logo_base64 ? `<div') && uiHtml.includes('src="${esc(comp.logo_base64)}" alt="Firmenlogo"'),
             "Classic DIN 5008 template must embed logo when comp.logo_base64 is present",
         );
 
-        // Modern template embeds logo when present
+        // Modern template embeds escaped logo when present
         assert.ok(
-            uiHtml.includes('comp.logo_base64 ? `<img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 55px; max-width: 150px; object-fit: contain; display: block;">` : \'\''),
+            uiHtml.includes('function getModernInvoiceHtml') &&
+                uiHtml.slice(uiHtml.indexOf('function getModernInvoiceHtml'), uiHtml.indexOf('function getMinimalInvoiceHtml')).includes('src="${esc(comp.logo_base64)}" alt="Firmenlogo"'),
             "Modern template must embed logo when comp.logo_base64 is present",
         );
 
-        // Minimal template embeds logo when present
+        // Minimal template embeds escaped logo when present
         assert.ok(
-            uiHtml.includes('comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img src="${comp.logo_base64}" alt="Firmenlogo" style="max-height: 48px; max-width: 160px; object-fit: contain; display: block;"></div>` : \'\''),
+            uiHtml.includes('function getMinimalInvoiceHtml') &&
+                uiHtml.slice(uiHtml.indexOf('function getMinimalInvoiceHtml'), uiHtml.indexOf('function previewInvoice')).includes('src="${esc(comp.logo_base64)}" alt="Firmenlogo"'),
             "Minimal template must embed logo when comp.logo_base64 is present",
         );
 

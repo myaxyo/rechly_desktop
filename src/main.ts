@@ -8,6 +8,7 @@ import { validateEvent, occurrences, exportCalendar, importCalendar, localStamp 
 import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, documentHtml } from "./business";
 import { randomUUID } from "node:crypto";
 import { validateInvoice } from "./invoiceValidation";
+import { normalizeIntroText } from "./introText";
 import { invoicePaymentQr } from "./invoicePayment";
 import {
     app,
@@ -393,7 +394,14 @@ ipcMain.handle("business:export", async (_e, id: string, format: unknown): Promi
 ipcMain.handle("store:get", () => store.getAll());
 ipcMain.handle("company:get", () => store.get("company"));
 ipcMain.handle("company:save", (_e, data: Company) => {
-    store.set("company", data);
+    const cleaned: Company = { ...data };
+    const invIntro = normalizeIntroText(cleaned.intro_text_invoice);
+    if (invIntro !== undefined) cleaned.intro_text_invoice = invIntro;
+    else delete cleaned.intro_text_invoice;
+    const offIntro = normalizeIntroText(cleaned.intro_text_offer);
+    if (offIntro !== undefined) cleaned.intro_text_offer = offIntro;
+    else delete cleaned.intro_text_offer;
+    store.set("company", cleaned);
     return true;
 });
 
@@ -441,11 +449,14 @@ ipcMain.handle("invoiceTemplates:save", (_e, data: InvoiceTemplate) => {
     const templates = store.get("invoiceTemplates") || [];
     const id = data.id || `tpl-${randomUUID()}`;
     const idx = templates.findIndex((t) => t.id === id);
+    const tplIntro = normalizeIntroText(data.intro_text);
     const item: InvoiceTemplate = {
         ...data,
         id,
         created_at: data.created_at || Date.now(),
     };
+    if (tplIntro !== undefined) item.intro_text = tplIntro;
+    else delete item.intro_text;
     if (idx !== -1) {
         templates[idx] = item;
     } else {
@@ -526,7 +537,10 @@ ipcMain.handle("products:delete", (_e, id: string) => {
 ipcMain.handle("offers:getAll", () => store.get("offers") || []);
 ipcMain.handle("offers:create", (_e, data: Draft<Offer>) => {
     const offers = store.get("offers") || [];
+    const introText = normalizeIntroText(data.intro_text);
     const newOffer: Offer = { id: `off-${Date.now()}`, created_at: Date.now(), ...data };
+    if (introText !== undefined) newOffer.intro_text = introText;
+    else delete newOffer.intro_text;
     offers.unshift(newOffer);
     store.set("offers", offers);
     return newOffer;
@@ -535,7 +549,13 @@ ipcMain.handle("offers:update", (_e, id: string, data: Draft<Offer>) => {
     const offers = store.get("offers") || [];
     const idx = offers.findIndex((o) => o.id === id);
     if (idx !== -1) {
-        offers[idx] = { ...offers[idx], ...data };
+        const merged: Offer = { ...offers[idx], ...data };
+        if ("intro_text" in data) {
+            const introText = normalizeIntroText(data.intro_text);
+            if (introText !== undefined) merged.intro_text = introText;
+            else delete merged.intro_text;
+        }
+        offers[idx] = merged;
         store.set("offers", offers);
         return offers[idx];
     }
@@ -569,6 +589,7 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
         total_gross: offer.total_gross || 0,
         notes: offer.notes || "",
         payment_terms: offer.payment_terms || "",
+        ...(offer.intro_text === "" ? { intro_text: "" } : {}),
         created_at: Date.now(),
     };
     invoices.unshift(newInvoice);

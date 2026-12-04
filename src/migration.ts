@@ -277,6 +277,7 @@ export interface NormalizedMigrationInvoice {
     total_gross: number;
     notes?: string;
     payment_terms?: string;
+    intro_text?: string;
     items: NormalizedMigrationInvoiceItem[];
 }
 
@@ -322,6 +323,7 @@ export interface RechlyBackupBundle {
         total_gross: number;
         notes?: string;
         payment_terms?: string;
+        intro_text?: string;
         items: NormalizedMigrationInvoiceItem[];
     }>;
     expenses: NormalizedMigrationExpense[];
@@ -2811,6 +2813,8 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               ...(storeData.company.logo_base64 ? { logo_base64: storeData.company.logo_base64 } : {}),
               ...(storeData.company.invoice_number_pattern ? { invoice_number_pattern: storeData.company.invoice_number_pattern } : {}),
               ...(typeof storeData.company.next_invoice_number === "number" ? { next_invoice_number: storeData.company.next_invoice_number } : {}),
+              ...(typeof storeData.company.intro_text_invoice === "string" ? { intro_text_invoice: storeData.company.intro_text_invoice } : {}),
+              ...(typeof storeData.company.intro_text_offer === "string" ? { intro_text_offer: storeData.company.intro_text_offer } : {}),
           }
         : null;
 
@@ -2879,6 +2883,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             total_gross: finiteNum(inv.total_gross, 0),
             notes: inv.notes || undefined,
             payment_terms: inv.payment_terms || undefined,
+            ...(typeof inv.intro_text === "string" ? { intro_text: inv.intro_text } : {}),
             items,
         };
     });
@@ -2918,6 +2923,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             total_gross: finiteNum(off.total_gross, 0),
             notes: off.notes || undefined,
             payment_terms: off.payment_terms || undefined,
+            ...(typeof off.intro_text === "string" ? { intro_text: off.intro_text } : {}),
             items,
         };
     });
@@ -3028,6 +3034,8 @@ export function executeMigrationImport(
                 show_payment_qr: comp.show_payment_qr !== undefined ? Boolean(comp.show_payment_qr) : Boolean(nextStore.company?.show_payment_qr),
                 ...(comp.invoice_number_pattern ? { invoice_number_pattern: String(comp.invoice_number_pattern) } : (nextStore.company?.invoice_number_pattern ? { invoice_number_pattern: nextStore.company.invoice_number_pattern } : {})),
                 ...(typeof comp.next_invoice_number === "number" ? { next_invoice_number: comp.next_invoice_number } : (typeof nextStore.company?.next_invoice_number === "number" ? { next_invoice_number: nextStore.company.next_invoice_number } : {})),
+                ...(typeof comp.intro_text_invoice === "string" ? { intro_text_invoice: comp.intro_text_invoice.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : (typeof nextStore.company?.intro_text_invoice === "string" ? { intro_text_invoice: nextStore.company.intro_text_invoice } : {})),
+                ...(typeof comp.intro_text_offer === "string" ? { intro_text_offer: comp.intro_text_offer.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : (typeof nextStore.company?.intro_text_offer === "string" ? { intro_text_offer: nextStore.company.intro_text_offer } : {})),
             };
             if (typeof comp.logo_base64 === "string" && comp.logo_base64.startsWith("data:image/")) {
                 updatedComp.logo_base64 = comp.logo_base64;
@@ -3268,6 +3276,7 @@ export function executeMigrationImport(
             status: toDesktopInvoiceStatus(inv.status),
             notes: String(inv.notes || ""),
             payment_terms: String(inv.payment_terms || ""),
+            ...(typeof inv.intro_text === "string" ? { intro_text: inv.intro_text.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : {}),
             items,
             subtotal: finiteNum(inv.subtotal, 0),
             total_vat: finiteNum(inv.total_vat, 0),
@@ -3343,6 +3352,7 @@ export function executeMigrationImport(
             total_gross: finiteNum(off.total_gross, 0),
             notes: String(off.notes || ""),
             payment_terms: String(off.payment_terms || ""),
+            ...(typeof off.intro_text === "string" ? { intro_text: off.intro_text.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : {}),
             created_at: Date.now(),
         };
 
