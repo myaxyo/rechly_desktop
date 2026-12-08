@@ -93,7 +93,7 @@ jobs:
       - name: Desktop workflows
         run: |
           export RECHLY_PLAYWRIGHT_PATH="$GITHUB_WORKSPACE/.ci-tools/node_modules/playwright-core"
-          node scripts/run-desktop-tests.cjs tests/business.electron.cjs tests/calendar.electron.cjs tests/core.electron.cjs tests/worklog.electron.cjs tests/storage.electron.cjs tests/decimalInput.electron.cjs
+          node scripts/run-desktop-tests.cjs tests/business.electron.cjs tests/calendar.electron.cjs tests/core.electron.cjs tests/worklog.electron.cjs tests/storage.electron.cjs tests/decimalInput.electron.cjs tests/companies.electron.cjs
       - name: Build native installer
         run: npx electron-builder --${{ matrix.target }} --${{ matrix.arch }} --publish never
       - name: Verify Mac bundle signature
