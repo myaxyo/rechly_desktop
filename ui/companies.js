@@ -1,0 +1,296 @@
+// Firmen-Wechsler: jede Firma hat einen vollständig getrennten Datenordner.
+// Der Wechsel lädt den Renderer neu (Main-Prozess), damit kein Zustand leckt.
+window.CompaniesUI = (() => {
+  const esc = (v) =>
+    String(v ?? "").replace(
+      /[&<>"']/g,
+      (c) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[c],
+    );
+  let state = null;
+  let busy = false;
+
+  const toast = (text, error = false) => {
+    if (typeof showToast === "function")
+      showToast(text, error ? "error" : "success");
+  };
+
+  function ensureModal(id, title, body, footer) {
+    let modal = document.getElementById(id);
+    if (!modal) {
+      modal = document.createElement("div");
+      modal.className = "modal-backdrop";
+      modal.id = id;
+      document.body.append(modal);
+    }
+    modal.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+      <div class="modal-header"><div class="modal-title">${esc(title)}</div>
+      <button class="btn btn-secondary btn-sm" data-close aria-label="Schließen">✕</button></div>
+      <div class="modal-body">${body}</div>
+      <div class="modal-footer">${footer}</div></div>`;
+    modal.querySelector("[data-close]").onclick = () => hide(id);
+    modal.addEventListener("click", (event) => {
+      if (event.target === modal) hide(id);
+    });
+    return modal;
+  }
+  function show(id) {
+    document.getElementById(id).style.display = "flex";
+  }
+  function hide(id) {
+    const modal = document.getElementById(id);
+    if (modal) modal.style.display = "none";
+  }
+
+  function confirmDialog(title, text, confirmLabel) {
+    return new Promise((resolve) => {
+      const modal = ensureModal(
+        "modal-company-confirm",
+        title,
+        `<p>${esc(text)}</p>`,
+        `<button class="btn btn-secondary" id="company-confirm-no">Abbrechen</button>
+         <button class="btn btn-primary" id="company-confirm-yes">${esc(confirmLabel)}</button>`,
+      );
+      const done = (value) => {
+        hide("modal-company-confirm");
+        resolve(value);
+      };
+      modal.querySelector("[data-close]").onclick = () => done(false);
+      modal.querySelector("#company-confirm-no").onclick = () => done(false);
+      modal.querySelector("#company-confirm-yes").onclick = () => done(true);
+      show("modal-company-confirm");
+    });
+  }
+
+  function hasUnsavedEdits() {
+    const ownModals = new Set([
+      "modal-companies",
+      "modal-company-new",
+      "modal-company-rename",
+      "modal-company-confirm",
+    ]);
+    for (const modal of document.querySelectorAll(".modal-backdrop"))
+      if (!ownModals.has(modal.id) && modal.style.display === "flex")
+        return true;
+    const print = document.getElementById("print-modal");
+    if (print && print.style.display === "flex") return true;
+    const onboarding = document.getElementById("onboarding");
+    if (onboarding && onboarding.style.display !== "none" && onboarding.style.display !== "")
+      return true;
+    // Invoice/offer editor is rendered into the content area.
+    return Boolean(document.getElementById("save-document"));
+  }
+
+  async function confirmUnsaved() {
+    if (!hasUnsavedEdits()) return true;
+    return confirmDialog(
+      "Firma wechseln?",
+      "Sie bearbeiten gerade etwas oder ein Dialog ist geöffnet. Nicht gespeicherte Eingaben gehen beim Firmenwechsel verloren. Möchten Sie trotzdem wechseln?",
+      "Trotzdem wechseln",
+    );
+  }
+
+  function setSwitching(on) {
+    let overlay = document.getElementById("company-switching");
+    if (!overlay) {
+      overlay = document.createElement("div");
+      overlay.id = "company-switching";
+      overlay.className = "no-print";
+      overlay.innerHTML = "<div>Firma wird gewechselt …</div>";
+      document.body.append(overlay);
+    }
+    overlay.style.display = on ? "flex" : "none";
+  }
+
+  async function doSwitch(id, force = false) {
+    if (busy) return;
+    busy = true;
+    setSwitching(true);
+    try {
+      const result = await window.rechly.switchCompany(id, force);
+      if (result.needsConfirm) {
+        setSwitching(false);
+        busy = false;
+        const ok = await confirmDialog(
+          "Firma wechseln?",
+          result.reason || "Möchten Sie trotzdem wechseln?",
+          "Trotzdem wechseln",
+        );
+        if (ok) return doSwitch(id, true);
+        return;
+      }
+      // Erfolg: Der Main-Prozess lädt den Renderer neu; Overlay bleibt stehen.
+    } catch (error) {
+      setSwitching(false);
+      toast(error.message, true);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function switchTo(id) {
+    hide("modal-companies");
+    if (!(await confirmUnsaved())) return;
+    await doSwitch(id);
+  }
+
+  function openRename(profile) {
+    hide("modal-companies");
+    const modal = ensureModal(
+      "modal-company-rename",
+      "Firma umbenennen",
+      `<div class="form-group"><label for="company-rename-name">Firmenname</label>
+       <input type="text" id="company-rename-name" maxlength="80" value="${esc(profile.name)}"></div>
+       <p class="companies-note">Nur die Bezeichnung in der Firmenliste und im Fenstertitel ändert sich. Die Daten der Firma bleiben unverändert.</p>
+       <p class="companies-error" id="company-rename-error" role="alert"></p>`,
+      `<button class="btn btn-secondary" id="company-rename-cancel">Abbrechen</button>
+       <button class="btn btn-primary" id="company-rename-save">Umbenennen</button>`,
+    );
+    modal.querySelector("#company-rename-cancel").onclick = () =>
+      hide("modal-company-rename");
+    modal.querySelector("#company-rename-save").onclick = async () => {
+      const name = modal.querySelector("#company-rename-name").value;
+      try {
+        await window.rechly.renameCompany(profile.id, name);
+        hide("modal-company-rename");
+        await refresh();
+        toast("Firma umbenannt.");
+      } catch (error) {
+        modal.querySelector("#company-rename-error").textContent =
+          error.message;
+      }
+    };
+    show("modal-company-rename");
+    modal.querySelector("#company-rename-name").focus();
+    modal.querySelector("#company-rename-name").select();
+  }
+
+  function openNew() {
+    hide("modal-companies");
+    const modal = ensureModal(
+      "modal-company-new",
+      "Neue Firma anlegen",
+      `<p>Die neue Firma erhält einen vollständig getrennten Datenbestand: eigene Firmendaten und Steuernummern, eigene Kunden und Artikel, eigene Rechnungsnummernkreise sowie getrennte Rechnungen und Angebote.</p>
+       <div class="form-group"><label for="company-new-name">Name der Firma *</label>
+       <input type="text" id="company-new-name" maxlength="80" placeholder="z. B. Beispiel Fotografie"></div>
+       <p class="companies-note">Sie starten leer und richten die Firma danach wie bei einer Neuinstallation ein. Eine vorhandene Sicherung können Sie anschließend in der neuen Firma wiederherstellen.</p>
+       <p class="companies-error" id="company-new-error" role="alert"></p>`,
+      `<button class="btn btn-secondary" id="company-new-cancel">Abbrechen</button>
+       <button class="btn btn-primary" id="company-new-create">Firma anlegen und wechseln</button>`,
+    );
+    modal.querySelector("#company-new-cancel").onclick = () =>
+      hide("modal-company-new");
+    modal.querySelector("#company-new-create").onclick = async () => {
+      const name = modal.querySelector("#company-new-name").value;
+      const errorBox = modal.querySelector("#company-new-error");
+      errorBox.textContent = "";
+      if (!(await confirmUnsaved())) return;
+      setSwitching(true);
+      try {
+        const result = await window.rechly.createCompany(name, false);
+        if (result.needsConfirm) {
+          setSwitching(false);
+          const ok = await confirmDialog(
+            "Firma wechseln?",
+            result.reason || "Möchten Sie trotzdem wechseln?",
+            "Trotzdem wechseln",
+          );
+          if (ok && result.profile) await doSwitch(result.profile.id, true);
+          else hide("modal-company-new");
+        }
+        // Erfolg ohne Rückfrage: der Renderer wird neu geladen.
+      } catch (error) {
+        setSwitching(false);
+        errorBox.textContent = error.message;
+      }
+    };
+    show("modal-company-new");
+    modal.querySelector("#company-new-name").focus();
+  }
+
+  function openSwitcher() {
+    if (!state) return;
+    const rows = state.profiles
+      .map((profile) => {
+        const active = profile.id === state.activeProfileId;
+        const last = profile.lastOpenedAt
+          ? new Date(profile.lastOpenedAt).toLocaleDateString("de-DE")
+          : "";
+        return `<div class="company-row${active ? " active" : ""}" data-company-id="${esc(profile.id)}">
+          <span class="company-dot" style="background:${esc(profile.color || "#2855d9")}"></span>
+          <span class="company-row-main"><strong>${esc(profile.name)}</strong>
+          <small>${active ? "● Aktiv" : `Zuletzt geöffnet: ${esc(last)}`}</small></span>
+          ${active ? "" : `<button class="btn btn-primary btn-sm" data-switch="${esc(profile.id)}">Wechseln</button>`}
+          <button class="btn btn-secondary btn-sm" data-rename="${esc(profile.id)}">Umbenennen</button>
+        </div>`;
+      })
+      .join("");
+    const modal = ensureModal(
+      "modal-companies",
+      "Firma wechseln",
+      `<p class="companies-note">Aktive Firma: <strong>${esc(state.active.name)}</strong>. Jede Firma besitzt einen vollständig getrennten Datenbestand.</p>
+       <div class="company-list">${rows}</div>`,
+      `<button class="btn btn-secondary" id="company-list-close">Schließen</button>
+       <button class="btn btn-primary" id="company-list-new">+ Neue Firma anlegen</button>`,
+    );
+    modal.querySelector("#company-list-close").onclick = () =>
+      hide("modal-companies");
+    modal.querySelector("#company-list-new").onclick = openNew;
+    for (const button of modal.querySelectorAll("[data-switch]"))
+      button.onclick = () => switchTo(button.dataset.switch);
+    for (const button of modal.querySelectorAll("[data-rename]"))
+      button.onclick = () => {
+        const profile = state.profiles.find((p) => p.id === button.dataset.rename);
+        if (profile) openRename(profile);
+      };
+    show("modal-companies");
+  }
+
+  function render() {
+    const box = document.getElementById("company-switcher");
+    if (!box || !state) return;
+    const active = state.active;
+    window.__activeCompanyName = active.name;
+    document.title = `Rechly Desktop — ${active.name}`;
+    if (state.disabled) {
+      box.innerHTML = `<div class="company-active-label">Aktive Firma</div>
+        <div class="company-active-name"><span class="company-dot" style="background:${esc(active.color || "#2855d9")}"></span>${esc(active.name)}</div>
+        <p class="company-disabled-note">Gestartet mit --user-data-dir – Firmenwechsel ist hier deaktiviert.</p>`;
+      return;
+    }
+    box.innerHTML = `<div class="company-active-label">Aktive Firma</div>
+      <button type="button" class="company-switcher-button" id="company-switcher-button" title="Firma wechseln">
+        <span class="company-dot" style="background:${esc(active.color || "#2855d9")}"></span>
+        <span class="company-switcher-name">${esc(active.name)}</span>
+        <span aria-hidden="true">▾</span>
+      </button>`;
+    box.querySelector("#company-switcher-button").onclick = openSwitcher;
+  }
+
+  async function refresh() {
+    if (!window.rechly?.listCompanies) return;
+    state = await window.rechly.listCompanies();
+    render();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    refresh().catch(() => {
+      /* Ohne Firmen-API bleibt die App wie bisher bedienbar. */
+    });
+  });
+
+  return {
+    refresh,
+    openSwitcher,
+    openNew,
+    get activeName() {
+      return state?.active?.name || "";
+    },
+  };
+})();

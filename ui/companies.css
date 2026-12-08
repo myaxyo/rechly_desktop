@@ -1,0 +1,119 @@
+/* Firmen-Wechsler (Sidebar, Liste, Modals) */
+#company-switcher {
+  padding: 0 8px 14px 8px;
+  border-bottom: 1px solid var(--sidebar-border, rgba(255, 255, 255, 0.12));
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+.company-active-label {
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #91aaa0;
+  margin-bottom: 6px;
+}
+.company-switcher-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius, 8px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+.company-switcher-button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+.company-switcher-name {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.company-active-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.company-disabled-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #91aaa0;
+  margin: 6px 0 0 0;
+}
+.company-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-block;
+}
+.company-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.company-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 8px);
+  background: var(--bg-surface, #ffffff);
+}
+.company-row.active {
+  border-color: var(--primary);
+  background: var(--primary-light, #eef3ff);
+}
+.company-row-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.company-row-main strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.company-row-main small {
+  color: var(--text-muted);
+}
+.companies-note {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.companies-error {
+  color: var(--danger, #dc2626);
+  font-size: 13px;
+  min-height: 1em;
+}
+#company-switching {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.55);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+}
+@media print {
+  #company-switcher,
+  #company-switching {
+    display: none !important;
+  }
+}
