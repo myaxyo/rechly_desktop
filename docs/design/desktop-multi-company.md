@@ -1,11 +1,53 @@
 # Design Document: Multi-Company / Profile Switcher in Rechly Desktop
 
-- **Status:** Plan only (Phase 2 — no feature code in this PR)
+- **Status:** Implemented in feat/multi-company (v1) — see "Implementation status & deviations" below
 - **Target product:** Rechly Desktop (`rechly_desktop`, Electron + vanilla HTML/CSS/JS + SQLite)
 - **Requester:** Julian (Bechtle AG, IT Team Lead Finance Applications)
 - **Related files inspected:** `src/singleInstance.ts`, `src/store.ts`, `src/databaseStore.ts`, `src/backupCrypto.ts`, `src/migration.ts`, `src/updater.ts`, `src/main.ts`
 
 ---
+
+## Implementation status & deviations (feat/multi-company, v1)
+
+Implemented: profile registry (`src/profileManager.ts`, schema as in §4.1 with
+`id` equal to the folder suffix `prof-<hex>`), zero-move legacy bootstrap,
+in-process hot swap (**Option A** — `src/store.ts` is now a delegating facade
+over `ProfileManager.activeStore()`, `DatabaseStore.close()` checkpoints the
+WAL, renderer reloads on switch), sidebar switcher + create/rename modals
+(`ui/companies.js`/`ui/companies.css`), window title `Rechly Desktop —
+<Firmenname>`, active-company pill in the PDF preview toolbar, per-company
+backup filenames/titles, recovery-screen "Andere Firma öffnen", unit tests
+(`tests/profileManager.test.cjs`) and an Electron E2E test
+(`tests/companies.electron.cjs`, incl. screenshots in `docs/images/`).
+IPC channels are `companies:list|active|create|rename|switch`.
+
+Deviations from this design doc (owner decisions for v1):
+
+1. **No delete in v1.** Create, rename, switch only (data-loss risk).
+   TODO: design safe deletion later (typed confirmation, backup-first flow,
+   never the root folder itself) — see §9, question 4.
+2. **No parallel windows** ("In neuem Fenster öffnen") in v1. Single window,
+   single-instance lock stays on the root userData folder.
+3. **No "create from backup" option** in the new-company modal in v1. A new
+   company starts empty; the existing per-company restore can import a
+   `.rechly-backup` afterwards.
+4. **AI/Ollama settings stay per company** (they already live in each vault);
+   no shared-settings refactor. See §9, question 2.
+5. **Wording:** user-facing German says "Firma / Firmen" ("Firma wechseln",
+   "Neue Firma anlegen", "Firma umbenennen", "Aktive Firma"), formal "Sie"
+   — not "Profil/Unternehmen" as sketched in §3. No i18n layer was added.
+6. **Switching:** Option A as recommended in §4.2. Guards: hard refusal while
+   a backup preview/export/restore or an Ollama pull is in flight;
+   confirmation when a worklog timer runs (main) or an editor/modal is open
+   (renderer). If the target vault fails to open, the current company stays
+   active. `--user-data-dir` remains a single-company mode with no
+   `profiles.json` written and the switcher replaced by a short note.
+7. The Electron test file is named `companies.electron.cjs` (not
+   `profiles.electron.cjs`), and color dots are assigned from a fixed palette
+   instead of a picker in the create modal.
+
+Open questions in §9 remain open (delete, parallel windows, shared AI
+settings, all-companies backup).
 
 ## 1. Problem Statement & Interim Workaround Audit
 

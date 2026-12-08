@@ -49,6 +49,37 @@ If you restore a valid backup from the recovery screen, Rechly creates `rechly-r
 
 A newer database schema is rejected rather than downgraded. A missing database selected by the recovery pointer is also treated as an error. For manual repair or forensic work, preserve the entire profile directory before changing files.
 
+## Multiple companies (Firmen)
+
+One installation can manage several companies, each with a **fully separate data folder**: its own SQLite vault, company master data and tax numbers, logo, clients, products, offers, invoices, credit notes, expenses, worklog, calendar, number ranges, recovery snapshots and settings (including per-company AI/Ollama settings). Data never mixes between companies, and there is no limit on the number of companies.
+
+Layout below the app's data folder (`userData`):
+
+```text
+<userData>/
+  rechly.sqlite            # Company 1 ("default") — your existing data, never moved
+  storage-location.json    # Company 1 database pointer
+  recovery/                # Company 1 local snapshots
+  profiles.json            # Company registry (names, active company, folders)
+  profiles/
+    prof-<hex>/            # Company 2, 3, … each with their own files above
+      rechly.sqlite
+      storage-location.json
+      recovery/
+```
+
+Upgrading is zero-move: on first launch your existing folder becomes company 1 (`"default"`, folder `"."`), named after your company master data or "Meine Firma". No data file is moved, copied or rewritten, and downgrading to the previous version still opens company 1. If `profiles.json` is damaged or manipulated, Rechly keeps a copy (`profiles.json.corrupt-<timestamp>`) and falls back to company 1 without touching any data.
+
+Use the company switcher at the top of the sidebar ("Aktive Firma") to create a new empty company, rename a company, or switch. The OS window title always shows `Rechly Desktop — <company name>`. Switching is refused while a backup/restore or a model download runs, and Rechly asks first if a worklog timer is running or an editor is open. Deleting companies is not offered yet.
+
+Backups stay per company: export and restore always act on the active company only, the dialogs name it ("Sicherung der Firma „…“"), and the default filename contains a slug, e.g. `Rechly_Backup_Musterfirma_GmbH_2026-12-08.rechly-backup`. Restoring never writes into another company's folder. Create a separate encrypted backup for each company.
+
+Starting with an explicit `--user-data-dir` keeps working exactly as before: that folder is then the only company, no `profiles.json` is written, and the switcher shows a short note that switching is disabled there.
+
+### Mehrere Firmen (Kurzfassung)
+
+Jede Firma besitzt einen vollständig getrennten Datenordner mit eigener Datenbank, eigenen Steuernummern, Kunden, Artikeln und Rechnungsnummernkreisen. Ihre bisherigen Daten werden beim Update unverändert zur ersten Firma; es wird nichts verschoben. Über „Aktive Firma" in der Seitenleiste legen Sie neue Firmen an, benennen sie um und wechseln zwischen ihnen. Sicherungen gelten immer nur für die aktive Firma und tragen ihren Namen im Dateinamen. Der Start mit `--user-data-dir` funktioniert wie bisher, deaktiviert dann aber den Firmenwechsel.
+
 ## Build and testing notes
 
 `better-sqlite3` 13 is an N-API addon with prebuilt binaries for Windows and macOS (x64 and arm64); the `postinstall` script still prepares it for Electron. Run `npm ci` after pulling dependency changes and run `npm test` rather than loading the native addon under a different Node ABI. Native Windows and both Mac builds run the same storage tests and packaged migration/backup/recovery workflows.
