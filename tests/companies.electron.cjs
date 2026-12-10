@@ -1,7 +1,8 @@
 // Multi-company ("Firmen") end-to-end: legacy upgrade, create, switch, rename.
-// Runs against a sandboxed HOME so Electron's default userData is isolated
-// (linux: $HOME/.config/Rechly, macOS: ~/Library/Application Support/Rechly,
-// Windows: %APPDATA%/Rechly via the env below).
+// Runs against a sandboxed HOME. Electron ignores $HOME/%APPDATA% for the
+// default userData on macOS and Windows, so RECHLY_TEST_APPDATA_DIR (honoured
+// only by unpackaged builds) pins the root userData inside the sandbox on
+// every platform and the test can never touch a real Rechly install.
 const { _electron } = require(process.env.RECHLY_PLAYWRIGHT_PATH || "playwright-core");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -16,6 +17,7 @@ const env = {
   XDG_CONFIG_HOME: path.join(home, ".config"),
   APPDATA: path.join(home, "AppData", "Roaming"),
   LOCALAPPDATA: path.join(home, "AppData", "Local"),
+  RECHLY_TEST_APPDATA_DIR: path.join(home, "appdata"),
 };
 const imagesDir = path.join(root, "docs", "images");
 fs.mkdirSync(imagesDir, { recursive: true });
@@ -59,13 +61,8 @@ async function waitActive(page, name) {
 (async () => {
   // Phase 1: seed a legacy (pre-multi-company) vault via --user-data-dir,
   // exactly like an existing v1.7.0 user. No profiles.json may appear there.
-  // Electron's default userData below the sandboxed home, per platform.
-  const userData =
-    process.platform === "darwin"
-      ? path.join(home, "Library", "Application Support", "Rechly")
-      : process.platform === "win32"
-        ? path.join(env.APPDATA, "Rechly")
-        : path.join(env.XDG_CONFIG_HOME, "Rechly");
+  // Root userData inside the sandbox (see RECHLY_TEST_APPDATA_DIR above).
+  const userData = path.join(env.RECHLY_TEST_APPDATA_DIR, "Rechly");
   {
     const { app, page } = await launch(["--user-data-dir=" + userData]);
     try {
