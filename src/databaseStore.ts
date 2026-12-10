@@ -422,7 +422,16 @@ export class DatabaseStore {
     return target;
   }
   close(): void {
-    this.db?.close();
+    if (this.db) {
+      try {
+        // Fold the WAL back into the main file so the next company (or a
+        // downgrade) never depends on sidecar files we leave behind.
+        this.db.pragma("wal_checkpoint(TRUNCATE)");
+      } catch {
+        /* Closing still releases the handle; SQLite recovers the WAL. */
+      }
+      this.db.close();
+    }
     this.db = null;
     this.data = null;
   }

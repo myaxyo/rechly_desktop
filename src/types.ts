@@ -298,6 +298,32 @@ export interface CompleteOnboardingRequest {
     remove_sample_data: boolean;
 }
 
+/** One company ("Firma") in the multi-company registry. */
+export interface CompanyProfile {
+    id: string;
+    name: string;
+    relativeDir: string;
+    createdAt: string;
+    lastOpenedAt: string;
+    color?: string;
+}
+
+export interface CompaniesState {
+    profiles: CompanyProfile[];
+    activeProfileId: string;
+    active: CompanyProfile;
+    /** True when started with --user-data-dir: switching is disabled. */
+    disabled: boolean;
+}
+
+export interface CompanySwitchResult {
+    success: boolean;
+    active?: CompanyProfile;
+    /** Soft blocker (running timer): ask the user, then retry with force. */
+    needsConfirm?: boolean;
+    reason?: string;
+}
+
 export interface AppInfo {
     version: string;
     platform: NodeJS.Platform;

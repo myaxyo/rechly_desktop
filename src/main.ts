@@ -25,7 +25,8 @@ import {
 import * as path from "node:path";
 import * as fs from "node:fs";
 
-import store from "./store";
+import store, { profileManager } from "./store";
+import { companySlug } from "./profileManager";
 import { BackupSelection } from "./backupService";
 import { checkPassword } from "./backupCrypto";
 import { generateXRechnungXML, generateZugferdXML, generateDatevExport, eInvoiceSellerIdentifierWarning } from "./eRechnung";
@@ -113,6 +114,22 @@ function getAppIconImage(): Electron.NativeImage | undefined {
 
 let storageFailure = "";
 const backupSelection = new BackupSelection();
+// In-flight work that must finish in the current company before a switch.
+let backupInFlight = 0;
+let ollamaPullInFlight = false;
+let companySwitchInFlight = false;
+let reminderTimer: ReturnType<typeof setInterval> | null = null;
+
+function windowTitle(): string {
+    try {
+        return `Rechly Desktop — ${profileManager.activeProfile().name}`;
+    } catch {
+        return "Rechly Desktop";
+    }
+}
+function updateWindowTitle(): void {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setTitle(windowTitle());
+}
 const createWindow = () => {
     const appIconPath = getAppIconPath();
     mainWindow = new BrowserWindow({
@@ -120,7 +137,7 @@ const createWindow = () => {
         height: 880,
         minWidth: 980,
         minHeight: 650,
-        title: "Rechly Desktop",
+        title: windowTitle(),
         ...(appIconPath ? { icon: appIconPath } : {}),
         titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
         trafficLightPosition: { x: 16, y: 16 },
@@ -143,6 +160,13 @@ const createWindow = () => {
 
     mainWindow.on("closed", () => {
         mainWindow = null;
+    });
+
+    // The OS title always names the active company; the page <title> must not
+    // overwrite it, otherwise two companies would look identical.
+    mainWindow.on("page-title-updated", (event) => {
+        event.preventDefault();
+        updateWindowTitle();
     });
 
     // Open external links in user default browser
@@ -282,18 +306,97 @@ async function exportDatevHandler(): Promise<ExportResult> {
 async function exportBackupHandler(password: string): Promise<ExportResult> {
     checkPassword(password);
     if (!mainWindow) return { success: false };
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: "Rechly Offline Tresor sichern",
-        defaultPath: `Rechly_Backup_${new Date().toISOString().slice(0, 10)}.rechly-backup`,
-        filters: [{ name: "Rechly Backup", extensions: ["rechly-backup"] }],
-    });
+    backupInFlight++;
+    try {
+        // Capture the company up front: the export always belongs to it.
+        const active = profileManager.activeProfile();
+        const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+            title: `Sicherung der Firma „${active.name}“`,
+            defaultPath: `Rechly_Backup_${companySlug(active.name)}_${new Date().toISOString().slice(0, 10)}.rechly-backup`,
+            filters: [{ name: "Rechly Backup", extensions: ["rechly-backup"] }],
+        });
 
-    if (canceled || !filePath) return { success: false };
+        if (canceled || !filePath) return { success: false };
+        if (profileManager.activeProfile().id !== active.id)
+            throw new Error("Die Firma wurde gewechselt. Bitte starten Sie die Sicherung erneut.");
 
-    await store.exportBackup(filePath, password);
-    shell.showItemInFolder(filePath);
-    return { success: true, filePath };
+        await store.exportBackup(filePath, password);
+        shell.showItemInFolder(filePath);
+        return { success: true, filePath };
+    } finally {
+        backupInFlight--;
+    }
 }
+
+// ─── Firmen (multi-company) ──────────────────────────────────────────────────
+
+function assertSwitchAllowed(): void {
+    if (companySwitchInFlight)
+        throw new Error("Der Firmenwechsel läuft bereits.");
+    if (backupInFlight > 0)
+        throw new Error("Es läuft gerade eine Sicherung oder Wiederherstellung. Bitte warten Sie, bis der Vorgang abgeschlossen ist, und wechseln Sie dann die Firma.");
+    if (ollamaPullInFlight)
+        throw new Error("Es wird gerade ein KI-Modell heruntergeladen. Bitte warten Sie, bis der Download abgeschlossen ist, und wechseln Sie dann die Firma.");
+}
+
+/** Option A: swap the active store in-process, then reload the renderer so no
+ * renderer global (currentStore, editors, modals, timers) can leak across. */
+function switchCompany(id: unknown, force: boolean) {
+    assertSwitchAllowed();
+    if (typeof id !== "string") throw new Error("Ungültige Firma.");
+    if (id === profileManager.activeProfile().id)
+        return { success: true, active: profileManager.activeProfile() };
+    if (!storageFailure && !force) {
+        const running = store.get("runningTimer");
+        if (running)
+            return {
+                success: false,
+                needsConfirm: true,
+                reason: "In der aktuellen Firma läuft noch ein Zeittimer. Er bleibt gespeichert und zählt in dieser Firma weiter. Möchten Sie trotzdem wechseln?",
+            };
+    }
+    companySwitchInFlight = true;
+    try {
+        backupSelection.clear();
+        const wasFailure = Boolean(storageFailure);
+        const active = profileManager.switchTo(id);
+        storageFailure = "";
+        updateWindowTitle();
+        startReminderTimer();
+        setTimeout(() => {
+            if (!mainWindow || mainWindow.isDestroyed()) return;
+            if (wasFailure)
+                mainWindow.loadFile(path.join(__dirname, "..", "ui", "index.html"));
+            else mainWindow.webContents.reload();
+        }, 30);
+        return { success: true, active };
+    } finally {
+        companySwitchInFlight = false;
+    }
+}
+
+ipcMain.handle("companies:list", () => profileManager.list());
+ipcMain.handle("companies:active", () => profileManager.activeProfile());
+ipcMain.handle("companies:create", (_e, name: unknown, force?: unknown) => {
+    assertSwitchAllowed();
+    const profile = profileManager.createCompany(name);
+    try {
+        return { profile, ...switchCompany(profile.id, force === true) };
+    } catch (error) {
+        // The empty company exists and can be opened later from the list.
+        throw new Error(
+            `Die Firma „${profile.name}“ wurde angelegt, der Wechsel ist aber fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+        );
+    }
+});
+ipcMain.handle("companies:rename", (_e, id: unknown, name: unknown) => {
+    const profile = profileManager.renameCompany(id, name);
+    if (profile.id === profileManager.activeProfile().id) updateWindowTitle();
+    return profile;
+});
+ipcMain.handle("companies:switch", (_e, id: unknown, force?: unknown) =>
+    switchCompany(id, force === true),
+);
 
 // Project work, billing and reports share the local vault transaction boundary.
 ipcMain.handle("work:get", () => {
@@ -355,6 +458,13 @@ ipcMain.handle("calendar:import", async () => {
     if(confirmation.response!==1)return {success:false};
     store.set("calendar",imported);return {success:true,count};
 });
+function startReminderTimer(): void {
+    if (reminderTimer || storageFailure) return;
+    checkCalendarReminders();
+    // The callback reads through the delegating store, so after a company
+    // switch it only ever sees the newly active company's calendar.
+    reminderTimer = setInterval(checkCalendarReminders, 30000);
+}
 function checkCalendarReminders(): void {
     if(!Notification.isSupported())return;
     try {
@@ -723,11 +833,16 @@ ipcMain.handle("app:getInfo", (): AppInfo => ({
 ipcMain.handle("setup:getSystemProfile", () => getSystemProfile());
 ipcMain.handle("setup:detectOllama", () => detectOllama());
 ipcMain.handle("setup:launchOllama", () => launchOllama());
-ipcMain.handle("ai:pullModel", (event, host?: string, model?: string) =>
-    pullOllamaModel(host, model, (progress) => {
-        if (!event.sender.isDestroyed()) event.sender.send("ai:pullProgress", progress);
-    })
-);
+ipcMain.handle("ai:pullModel", async (event, host?: string, model?: string) => {
+    ollamaPullInFlight = true;
+    try {
+        return await pullOllamaModel(host, model, (progress) => {
+            if (!event.sender.isDestroyed()) event.sender.send("ai:pullProgress", progress);
+        });
+    } finally {
+        ollamaPullInFlight = false;
+    }
+});
 ipcMain.handle("onboarding:setCloudOptIn", (_e, allowed: boolean) => {
     const current = store.get("onboarding");
     if (current) store.set("onboarding", { ...current, cloud_ai_opt_in: Boolean(allowed) });
@@ -1139,13 +1254,26 @@ ipcMain.handle("backup:select", async () => {
     if (canceled || !filePaths[0]) return null;
     return {...backupSelection.select(filePaths[0], file => store.readSnapshot(file)), name: path.basename(filePaths[0])};
 });
-ipcMain.handle("backup:preview", (_e, token: unknown, password: string) => backupSelection.preview(token, password));
+ipcMain.handle("backup:preview", async (_e, token: unknown, password: string) => {
+    backupInFlight++;
+    try {
+        return await backupSelection.preview(token, password);
+    } finally {
+        backupInFlight--;
+    }
+});
 ipcMain.handle("backup:restore", (_e, token: unknown) => {
-    const data = backupSelection.take(token);
-    if (storageFailure) store.recover(data); else store.restore(data);
-    storageFailure = "";
-    backupSelection.clear();
-    return {success: true};
+    // Restore acts strictly on the active company via the delegating store.
+    backupInFlight++;
+    try {
+        const data = backupSelection.take(token);
+        if (storageFailure) store.recover(data); else store.restore(data);
+        storageFailure = "";
+        backupSelection.clear();
+        return {success: true};
+    } finally {
+        backupInFlight--;
+    }
 });
 
 ipcMain.handle("storage:relaunch", () => { store.close(); app.relaunch(); app.exit(0); });
@@ -1183,10 +1311,10 @@ app.whenReady().then(() => {
     catch (error) { storageFailure = error instanceof Error ? error.message : String(error); }
     buildMenu();
     createWindow();
+    updateWindowTitle();
     if (storageFailure) return;
-    checkCalendarReminders();
-    const reminderTimer = setInterval(checkCalendarReminders, 30000);
-    app.once("before-quit", () => clearInterval(reminderTimer));
+    startReminderTimer();
+    app.once("before-quit", () => { if (reminderTimer) clearInterval(reminderTimer); });
 
     // Non-intrusive background update check after window displays
     setTimeout(async () => {

@@ -5,6 +5,9 @@ import type {
     AppUpdateProgress,
     Client,
     Company,
+    CompaniesState,
+    CompanyProfile,
+    CompanySwitchResult,
     Draft,
     Expense,
     CompleteOnboardingRequest,
@@ -37,6 +40,16 @@ const api = {
     exportDocument: (id: string, format: "pdf" | "txt") => ipcRenderer.invoke("business:export", id, format),
     isDesktop: true,
     platform: process.platform,
+
+    // Firmen (multi-company)
+    listCompanies: (): Promise<CompaniesState> => ipcRenderer.invoke("companies:list"),
+    getActiveCompany: (): Promise<CompanyProfile> => ipcRenderer.invoke("companies:active"),
+    createCompany: (name: string, force?: boolean): Promise<CompanySwitchResult & { profile: CompanyProfile }> =>
+        ipcRenderer.invoke("companies:create", name, force),
+    renameCompany: (id: string, name: string): Promise<CompanyProfile> =>
+        ipcRenderer.invoke("companies:rename", id, name),
+    switchCompany: (id: string, force?: boolean): Promise<CompanySwitchResult> =>
+        ipcRenderer.invoke("companies:switch", id, force),
 
     // Store & Data
     getStore: () => ipcRenderer.invoke("store:get"),

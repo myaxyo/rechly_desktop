@@ -54,10 +54,20 @@ window.StorageUI = (() => {
       if (button) button.disabled = false;
     }
   }
+  async function activeCompanyName() {
+    try {
+      if (window.rechly?.getActiveCompany)
+        return (await window.rechly.getActiveCompany()).name || "";
+    } catch {
+      /* Firmen-API nicht verfügbar: generischer Text. */
+    }
+    return window.__activeCompanyName || "";
+  }
   async function exportBackup() {
+    const companyName = await activeCompanyName();
     const done = open(
       "Verschlüsselte Sicherung erstellen",
-      `<p>Diese portable Sicherung enthält Ihre Geschäftsdaten, aber keine Cloud-API-Schlüssel. Bewahren Sie eine Kopie auf einem separaten Laufwerk auf.</p><label>Passwort (mindestens 12 Zeichen)<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><label>Passwort wiederholen<input name="confirmation" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><p class="storage-note">Ohne dieses Passwort kann die Sicherung nicht wiederhergestellt werden. Speichern Sie es in Ihrem Passwortmanager.</p>`,
+      `${companyName ? `<p><b>Sicherung der Firma „${esc(companyName)}“</b> – die Sicherung enthält nur die Daten dieser Firma.</p>` : ""}<p>Diese portable Sicherung enthält Ihre Geschäftsdaten, aber keine Cloud-API-Schlüssel. Bewahren Sie eine Kopie auf einem separaten Laufwerk auf.</p><label>Passwort (mindestens 12 Zeichen)<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><label>Passwort wiederholen<input name="confirmation" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></label><p class="storage-note">Ohne dieses Passwort kann die Sicherung nicht wiederhergestellt werden. Speichern Sie es in Ihrem Passwortmanager.</p>`,
       "Datei speichern …",
     );
     document.getElementById("storage-form").onsubmit = (event) => {
@@ -86,9 +96,10 @@ window.StorageUI = (() => {
     }
     if (!file) return false;
     let phase = "preview";
+    const companyName = await activeCompanyName();
     const done = open(
       "Sicherung wiederherstellen",
-      `<p><b>${esc(file.name)}</b></p>${file.encrypted ? '<label>Sicherungspasswort<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="current-password"></label>' : "<p>Diese ältere oder lokale Sicherung ist nicht passwortverschlüsselt. Ihre Inhalte werden vor dem Import geprüft.</p>"}<p class="storage-note">Zuerst prüfen Sie Firma und Datensatzanzahl. Erst im nächsten Schritt werden Ihre aktuellen Daten ersetzt.</p>`,
+      `${companyName ? `<p>Die Sicherung wird in die aktive Firma <b>„${esc(companyName)}“</b> wiederhergestellt. Andere Firmen bleiben unverändert.</p>` : ""}<p><b>${esc(file.name)}</b></p>${file.encrypted ? '<label>Sicherungspasswort<input name="password" type="password" required minlength="12" maxlength="1024" autocomplete="current-password"></label>' : "<p>Diese ältere oder lokale Sicherung ist nicht passwortverschlüsselt. Ihre Inhalte werden vor dem Import geprüft.</p>"}<p class="storage-note">Zuerst prüfen Sie Firma und Datensatzanzahl. Erst im nächsten Schritt werden Ihre aktuellen Daten ersetzt.</p>`,
       "Sicherung prüfen",
     );
     document.getElementById("storage-form").onsubmit = (event) => {
@@ -139,7 +150,8 @@ window.StorageUI = (() => {
       const info = await window.rechly.getStorageInfo();
       const box = document.getElementById("storage-status");
       if (!box) return;
-      box.innerHTML = `<strong>SQLite · lokale Datenbank</strong><p class="storage-path">${esc(info.databasePath)}</p><p>Transaktionen schützen zusammengehörige Änderungen. Lokale Rücksicherungen werden an Nutzungstagen angelegt (bis zu 7 Tagessicherungen und 3 Sicherungen vor Wiederherstellungen).</p><p><b>Geräteschutz:</b> Die Geschäftsdatenbank und lokalen Rücksicherungen sind nicht verschlüsselt. Nutzen Sie FileVault (Mac) bzw. BitLocker (Windows) und ein geschütztes Benutzerkonto. Cloud-API-Schlüssel werden über den sicheren Betriebssystemspeicher geschützt.</p><p><b>Portable Sicherungen:</b> Exporte sind mit Ihrem Passwort verschlüsselt. Sie enthalten keine Cloud-API-Schlüssel.</p>${info.legacyFiles?.length ? `<p class="storage-warning">Alte, unverschlüsselte JSON-Dateien wurden zur Sicherheit behalten: ${info.legacyFiles.map(esc).join(", ")}. Entfernen Sie diese erst, nachdem Sie die übernommenen Daten und eine externe Sicherung geprüft haben.</p>` : ""}${info.warning ? `<p class="storage-warning">${esc(info.warning)}</p>` : ""}`;
+      const companyName = await activeCompanyName();
+      box.innerHTML = `${companyName ? `<p><b>Aktive Firma:</b> ${esc(companyName)}</p>` : ""}<strong>SQLite · lokale Datenbank</strong><p class="storage-path">${esc(info.databasePath)}</p><p>Transaktionen schützen zusammengehörige Änderungen. Lokale Rücksicherungen werden an Nutzungstagen angelegt (bis zu 7 Tagessicherungen und 3 Sicherungen vor Wiederherstellungen).</p><p><b>Geräteschutz:</b> Die Geschäftsdatenbank und lokalen Rücksicherungen sind nicht verschlüsselt. Nutzen Sie FileVault (Mac) bzw. BitLocker (Windows) und ein geschütztes Benutzerkonto. Cloud-API-Schlüssel werden über den sicheren Betriebssystemspeicher geschützt.</p><p><b>Portable Sicherungen:</b> Exporte sind mit Ihrem Passwort verschlüsselt. Sie enthalten keine Cloud-API-Schlüssel.</p>${info.legacyFiles?.length ? `<p class="storage-warning">Alte, unverschlüsselte JSON-Dateien wurden zur Sicherheit behalten: ${info.legacyFiles.map(esc).join(", ")}. Entfernen Sie diese erst, nachdem Sie die übernommenen Daten und eine externe Sicherung geprüft haben.</p>` : ""}${info.warning ? `<p class="storage-warning">${esc(info.warning)}</p>` : ""}`;
     } catch (error) {
       message(error.message, true);
     }

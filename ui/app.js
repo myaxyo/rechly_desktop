@@ -2587,6 +2587,7 @@
             <button class="btn btn-secondary" onclick="window.rechly.exportPdf('${inv.id}')">Als PDF speichern</button>
             ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">📎 ZUGFeRD (PDF)</button>` : ''}
             ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">📄 XRechnung (XML)</button>` : ''}
+            <span class="badge" id="preview-active-company">Aktive Firma: ${esc(window.__activeCompanyName || currentStore.company?.name || '')}</span>
           </div>
           
           <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;">
