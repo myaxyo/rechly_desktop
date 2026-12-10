@@ -1057,7 +1057,7 @@
 
     @page din5008 {
       size: A4 portrait;
-      margin: 15mm 20mm 10mm 25mm;
+      margin: 13mm 20mm 10mm 25mm;
     }
 
     @media print {

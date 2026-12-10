@@ -2099,7 +2099,7 @@
             <tbody>
               <tr>
                 <td>
-                  <!-- DIN 5008 Form B Top Letterhead Band (30mm; +15mm page top = 45mm address window top) -->
+                  <!-- DIN 5008 Form B Top Letterhead Band (32mm; +13mm page top = 45mm address window top, same as the screen padding) -->
                   <div class="din5008-letterhead">
                     <div>
                       <div style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.2;">${esc(comp.name || 'Meine Firma')}</div>
