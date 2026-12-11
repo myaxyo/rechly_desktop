@@ -75,6 +75,8 @@ export interface Invoice {
     delivery_date?: string;
     delivery_date_until?: string;
     status?: string;
+    /** Date (YYYY-MM-DD) the invoice was marked paid; only kept while status is "paid". */
+    paid_at?: string;
     notes?: string;
     payment_terms?: string;
     intro_text?: string;

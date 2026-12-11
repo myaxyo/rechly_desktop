@@ -227,6 +227,9 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     if (deliveryDateUntil && !validDate(deliveryDateUntil)) throw new Error('Das Enddatum des Leistungszeitraums ist ungültig.');
     if (deliveryDate && deliveryDateUntil && deliveryDateUntil < deliveryDate) throw new Error('Das Enddatum des Leistungszeitraums darf nicht vor dem Beginn liegen.');
     if (!['draft', 'sent', 'paid'].includes(invoice.status || '')) throw new Error('Ungültiger Rechnungsstatus.');
+    const paidAt = typeof invoice.paid_at === 'string' ? invoice.paid_at.trim() || undefined : undefined;
+    if (invoice.paid_at !== undefined && invoice.paid_at !== null && typeof invoice.paid_at !== 'string') throw new Error('Das Zahlungsdatum ist ungültig.');
+    if (paidAt && !validDate(paidAt)) throw new Error('Das Zahlungsdatum ist ungültig.');
 
     const precedingNumber = normalizeReferenceField(invoice.preceding_invoice_number, 'Die Bezugsrechnungsnummer');
     const precedingDate = invoice.preceding_invoice_date?.trim() || undefined;
@@ -273,7 +276,21 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     else delete cleanedInvoice.delivery_date;
     if (deliveryDateUntil) cleanedInvoice.delivery_date_until = deliveryDateUntil;
     else delete cleanedInvoice.delivery_date_until;
+    if (invoice.status === 'paid' && paidAt) cleanedInvoice.paid_at = paidAt;
+    else delete cleanedInvoice.paid_at;
     return cleanedInvoice;
+}
+
+/**
+ * Record the payment date when an invoice becomes "paid" (unless one was given).
+ * Invoices that were already paid keep their date; legacy paid invoices without
+ * a date stay without one. Leaving "paid" drops the date in validateInvoice.
+ */
+export function stampPaymentDate(previous: Pick<Invoice, 'status'> | undefined, next: Invoice, today: string): Invoice {
+    if (next.status === 'paid' && previous?.status !== 'paid' && !next.paid_at) {
+        return { ...next, paid_at: today };
+    }
+    return next;
 }
 
 /** Validate persisted offers using the shared item validation and total calculation. */

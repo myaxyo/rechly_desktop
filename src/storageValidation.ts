@@ -205,6 +205,7 @@ export function validateStore(raw: unknown): StoreData {
           "valid_until",
           "delivery_date",
           "delivery_date_until",
+          "paid_at",
           "payment_terms",
           "intro_text",
           "purchase_order_ref",

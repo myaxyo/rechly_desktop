@@ -7,7 +7,7 @@ import {
 import { validateEvent, occurrences, exportCalendar, importCalendar, localStamp } from "./calendar";
 import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, documentHtml } from "./business";
 import { randomUUID } from "node:crypto";
-import { validateInvoice, validateOffer } from "./invoiceValidation";
+import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
 import { parseDeliveryLocations, parseIdentifier } from "./identifiers";
 import { invoicePaymentQr } from "./invoicePayment";
@@ -536,6 +536,10 @@ ipcMain.handle("company:save", (_e, data: Company) => {
 });
 
 // Invoices
+/** Local calendar date (YYYY-MM-DD) for user-facing dates such as the payment date. */
+function localIsoDate(date = new Date()): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 ipcMain.handle("invoices:getAll", () => store.get("invoices") || []);
 ipcMain.handle("invoices:getNextNumber", () => {
     const company = store.get("company") || {};
@@ -544,11 +548,11 @@ ipcMain.handle("invoices:getNextNumber", () => {
 });
 ipcMain.handle("invoices:create", (_e, data: Draft<Invoice>) => {
     const invoices = store.get("invoices") || [];
-    const newInvoice = validateInvoice({
+    const newInvoice = validateInvoice(stampPaymentDate(undefined, {
         ...data,
         id: `inv-${randomUUID()}`,
         created_at: Date.now(),
-    }, invoices, (store.get("clients") || []).map(c => c.id));
+    }, localIsoDate()), invoices, (store.get("clients") || []).map(c => c.id));
     invoices.unshift(newInvoice);
     store.set("invoices", invoices);
 
@@ -562,7 +566,11 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
     const invoices = store.get("invoices") || [];
     const idx = invoices.findIndex((i) => i.id === id);
     if (idx !== -1) {
-        invoices[idx] = validateInvoice({ ...invoices[idx], ...data, id, updated_at: Date.now() }, invoices, (store.get("clients") || []).map(c => c.id));
+        invoices[idx] = validateInvoice(
+            stampPaymentDate(invoices[idx], { ...invoices[idx], ...data, id, updated_at: Date.now() }, localIsoDate()),
+            invoices,
+            (store.get("clients") || []).map(c => c.id),
+        );
         store.set("invoices", invoices);
         return invoices[idx];
     }

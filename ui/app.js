@@ -2076,6 +2076,22 @@
       return labels[lower] || raw;
     }
 
+    // A paid invoice must not ask for payment again: no due date, no transfer request.
+    const BUILTIN_PAYMENT_TERMS = new Set(['Zahlbar innerhalb von 14 Tagen ohne Abzug.', 'Zahlbar innerhalb von 14 Tagen.']);
+    const PAID_INVOICE_NOTE = 'Diese Rechnung wurde bereits bezahlt – vielen Dank.';
+    function isPaidInvoiceDocument(inv) {
+      return activePreviewKind === 'invoice' && inv?.document_type !== 'credit_note' && inv?.status === 'paid';
+    }
+    function paidStatusEntry(inv) {
+      return /^\d{4}-\d{2}-\d{2}$/.test(inv?.paid_at || '')
+        ? { label: 'Bezahlt am', value: dateLabel(inv.paid_at) }
+        : { label: 'Zahlung', value: 'Bezahlt' };
+    }
+    function paidInvoiceNote(inv, comp) {
+      const terms = String(inv?.payment_terms || comp?.payment_terms_default || '').trim();
+      return terms && !BUILTIN_PAYMENT_TERMS.has(terms) ? terms : PAID_INVOICE_NOTE;
+    }
+
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
       const returnAddressParts = [
         comp.name || 'Meine Firma',
@@ -2093,6 +2109,8 @@
       const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
       const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
       const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
+      const isPaid = isPaidInvoiceDocument(inv);
+      const paidEntry = paidStatusEntry(inv);
       return `
         <div class="din5008-document">
           <table class="din5008-page-frame">
@@ -2139,10 +2157,13 @@
                           <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">Liefer-/Leistung:</td>
                           <td style="text-align: right; padding: 2px 0;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</td>
                         </tr>` : ''}
-                        <tr>
+                        ${isPaid ? `<tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${paidEntry.label}:</td>
+                          <td style="font-weight: 600; color: #059669; text-align: right; padding: 2px 0;">${esc(paidEntry.value)}</td>
+                        </tr>` : `<tr>
                           <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.due}:</td>
                           <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${esc(dateLabel(inv.due_date))}</td>
-                        </tr>
+                        </tr>`}
                         ${client.vat_id ? `
                         <tr>
                           <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">USt-IdNr. Kunde:</td>
@@ -2209,7 +2230,8 @@
                   <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 10px 12px; font-size: 9pt; color: #334155;">
                     ${printLabels.isCreditNote ? `
                     <b>Gutschriftshinweis:</b> ${paymentTermsText}<br>
-                    Der Gutschriftbetrag wird Ihrem Kundenkonto gutgeschrieben bzw. erstattet.` : printLabels.showDelivery ? `
+                    Der Gutschriftbetrag wird Ihrem Kundenkonto gutgeschrieben bzw. erstattet.` : isPaid ? `
+                    <b>Zahlungshinweis:</b> ${esc(paidInvoiceNote(inv, comp))}` : printLabels.showDelivery ? `
                     <b>Zahlungshinweis:</b> ${paymentTermsText}<br>
                     Bitte überweisen Sie den ${invoiceTotalPrepaid(inv) > 0 ? 'offenen Restbetrag' : 'Gesamtbetrag'} unter Angabe der Rechnungsnummer <b>${invNum}</b> auf das unten genannte Konto.` : `
                     <b>Gültigkeit:</b> Dieses Angebot ist gültig bis <b>${esc(dateLabel(inv.due_date))}</b>.<br>
@@ -2258,6 +2280,8 @@
       const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
       const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
       const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
+      const isPaid = isPaidInvoiceDocument(inv);
+      const paidEntry = paidStatusEntry(inv);
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;">
           
@@ -2300,10 +2324,13 @@
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.date}</span>
                   <b>${esc(dateLabel(inv.issue_date))}</b>
                 </div>
-                <div>
+                ${isPaid ? `<div>
+                  <span style="color: #64748b; font-size: 8pt; display: block;">${paidEntry.label}</span>
+                  <b style="color: #059669;">${esc(paidEntry.value)}</b>
+                </div>` : `<div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.dueShort}</span>
                   <b style="color: #dc2626;">${esc(dateLabel(inv.due_date))}</b>
-                </div>
+                </div>`}
                 ${printLabels.showDelivery ? `<div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">Liefer-/Leistung</span>
                   <b>${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</b>
@@ -2362,8 +2389,8 @@
 
           <!-- Payment & Banking Box -->
           <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: #1e3a8a;">
-            <div style="font-weight: 700; margin-bottom: 4px;">${printLabels.paymentBox}</div>
-            <div style="margin-bottom: 6px;">${paymentTermsText}</div>
+            <div style="font-weight: 700; margin-bottom: 4px;">${isPaid ? '💳 Zahlung & Bankverbindung' : printLabels.paymentBox}</div>
+            <div style="margin-bottom: 6px;">${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}</div>
             <div style="display: flex; gap: 20px; font-size: 8.5pt; font-family: monospace;">
               <span>IBAN: <b>${esc(comp.bank_iban || '-')}</b></span>
               <span>BIC: <b>${esc(comp.bank_bic || '-')}</b></span>
@@ -2387,6 +2414,8 @@
       const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
       const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
       const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
+      const isPaid = isPaidInvoiceDocument(inv);
+      const paidEntry = paidStatusEntry(inv);
       return `
         <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;">
           
@@ -2418,8 +2447,8 @@
               <div style="font-weight: 600; color: #0f172a;">${esc(dateLabel(inv.issue_date))}</div>
             </div>
             <div>
-              <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">${printLabels.dueCaps}</div>
-              <div style="font-weight: 600; color: #0f172a;">${esc(dateLabel(inv.due_date))}</div>
+              <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">${isPaid ? paidEntry.label.toUpperCase() : printLabels.dueCaps}</div>
+              <div style="font-weight: 600; color: #0f172a;">${esc(isPaid ? paidEntry.value : dateLabel(inv.due_date))}</div>
             </div>
             ${printLabels.showDelivery ? `<div>
               <div style="font-size: 7.5pt; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; margin-bottom: 3px;">LEISTUNGSZEITRAUM</div>
@@ -2470,7 +2499,7 @@
 
           <!-- Minimal Notes -->
           <div style="margin-bottom: 45px; font-size: 9pt; color: #64748b; line-height: 1.6;">
-            ${paymentTermsText}<br>
+            ${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}<br>
             Bank: <b>${esc(comp.bank_name || '-')}</b> • IBAN: <b>${esc(comp.bank_iban || '-')}</b> • BIC: <b>${esc(comp.bank_bic || '-')}</b>
           </div>
 
