@@ -3501,6 +3501,7 @@
       preview: {
         clients: [],
         invalidClientRows: [],
+        invalidInvoiceRows: [],
         products: [],
         invoices: [],
         expenses: [],
@@ -3537,7 +3538,7 @@
       });
       if (migState.preview.clients.length > 0) migState.activePreviewTab = 'clients';
       else if (migState.preview.products.length > 0) migState.activePreviewTab = 'products';
-      else if (migState.preview.invoices.length > 0) migState.activePreviewTab = 'invoices';
+      else if (migState.preview.invoices.length > 0 || migState.preview.invalidInvoiceRows?.length > 0) migState.activePreviewTab = 'invoices';
       else if (migState.preview.expenses.length > 0) migState.activePreviewTab = 'expenses';
     }
 
@@ -3679,6 +3680,7 @@
       migState.preview = {
         clients: [],
         invalidClientRows: [],
+        invalidInvoiceRows: [],
         products: [],
         invoices: [],
         expenses: [],
@@ -3775,6 +3777,7 @@
 
       let previewTableHtml = '';
       const invalidClientRows = Array.isArray(p.invalidClientRows) ? p.invalidClientRows : [];
+      const invalidInvoiceRows = Array.isArray(p.invalidInvoiceRows) ? p.invalidInvoiceRows : [];
       if (migState.activePreviewTab === 'clients') {
         const invalidBanner = invalidClientRows.length > 0 ? `
           <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:10px 14px; font-size:12px; color:#92400e; margin-bottom:10px;">
@@ -3827,20 +3830,30 @@
           `;
         }
       } else if (migState.activePreviewTab === 'invoices') {
+        const invalidInvoiceBanner = invalidInvoiceRows.length > 0 ? `
+          <div class="mig-invalid-invoices" role="alert" style="background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; padding:10px 14px; font-size:12px; color:#991b1b; margin-bottom:10px;">
+            <b>⚠️ ${invalidInvoiceRows.length} Rechnungszeile(n) werden nicht importiert:</b>
+            <ul style="margin:6px 0 0 18px; padding:0;">
+              ${invalidInvoiceRows.slice(0, 5).map(r => `<li>${esc(r.reason)}</li>`).join('')}
+              ${invalidInvoiceRows.length > 5 ? `<li>… und ${invalidInvoiceRows.length - 5} weitere</li>` : ''}
+            </ul>
+          </div>
+        ` : '';
         if (p.invoices.length === 0) {
-          previewTableHtml = '<div style="padding:24px; text-align:center; color:#64748b;">Noch keine Rechnungen geladen</div>';
+          previewTableHtml = invalidInvoiceBanner + '<div style="padding:24px; text-align:center; color:#64748b;">Noch keine Rechnungen geladen</div>';
         } else {
-          previewTableHtml = `
+          previewTableHtml = invalidInvoiceBanner + `
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 14px; font-size:12px; color:#1e40af; margin-bottom:10px;">
               ℹ️ <b>Kunden-Automatik aktiv:</b> Falls ein Rechnungsempfänger noch nicht in deiner Kundenliste existiert, legt Rechly ihn beim Import automatisch an.
             </div>
             <table>
-              <thead><tr><th>Rechnungs-Nr.</th><th>Datum</th><th>Kunde</th><th>Netto</th><th>MwSt.</th><th>Brutto</th><th>Status</th></tr></thead>
+              <thead><tr><th>Rechnungs-Nr.</th><th>Datum</th><th>Leistungszeitraum</th><th>Kunde</th><th>Netto</th><th>MwSt.</th><th>Brutto</th><th>Status</th></tr></thead>
               <tbody>
                 ${p.invoices.slice(0, 25).map(r => `
                   <tr>
                     <td><b>${esc(r.invoice_number)}</b></td>
                     <td>${esc(r.issue_date)}</td>
+                    <td>${esc(formatServicePeriod(r.delivery_date, r.delivery_date_until) || '—')}</td>
                     <td>${esc(r.client_name)}</td>
                     <td>${Number(r.subtotal || 0).toFixed(2)} €</td>
                     <td>${Number(r.total_vat || 0).toFixed(2)} €</td>
@@ -4045,7 +4058,7 @@
           ` : ''}
 
           <!-- Live Data Preview -->
-          ${(p.totalItems > 0 || invalidClientRows.length > 0 || p.hasCompany) ? `
+          ${(p.totalItems > 0 || invalidClientRows.length > 0 || invalidInvoiceRows.length > 0 || p.hasCompany) ? `
             <div style="margin-top:20px; padding-top:16px; border-top:1px solid #e2e8f0;">
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
                 <div>

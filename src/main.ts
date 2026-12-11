@@ -45,12 +45,13 @@ import {
     generateSampleCsvTemplate,
     mapRowsToClientsWithIssues,
     mapRowsToExpenses,
-    mapRowsToInvoices,
+    mapRowsToInvoicesWithIssues,
     mapRowsToProducts,
     normalizeExpenseCategory,
     parseCsvTextToRows,
     parseEInvoiceXmlForMigration,
     type InvalidClientRow,
+    type InvalidInvoiceRow,
     type MigrationEntityType,
     type MigrationImportPayload,
     type MigrationImportResult,
@@ -1042,6 +1043,7 @@ ipcMain.handle(
     ) => {
         const clients: NormalizedMigrationClient[] = [];
         const invalidClientRows: InvalidClientRow[] = [];
+        const invalidInvoiceRows: InvalidInvoiceRow[] = [];
         const products: NormalizedMigrationProduct[] = [];
         const invoices: NormalizedMigrationInvoice[] = [];
         const expenses: NormalizedMigrationExpense[] = [];
@@ -1054,7 +1056,9 @@ ipcMain.handle(
             } else if (csv.entityType === "products") {
                 products.push(...mapRowsToProducts(csv.rows, csv.mapping));
             } else if (csv.entityType === "invoices") {
-                invoices.push(...mapRowsToInvoices(csv.rows, csv.mapping));
+                const mapped = mapRowsToInvoicesWithIssues(csv.rows, csv.mapping);
+                invoices.push(...mapped.invoices);
+                invalidInvoiceRows.push(...mapped.invalidRows);
             } else if (csv.entityType === "expenses") {
                 expenses.push(...mapRowsToExpenses(csv.rows, csv.mapping));
             }
@@ -1116,6 +1120,7 @@ ipcMain.handle(
         return {
             clients,
             invalidClientRows,
+            invalidInvoiceRows,
             products,
             invoices,
             expenses,
