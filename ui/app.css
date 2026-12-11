@@ -1027,7 +1027,7 @@
       padding: 3.5mm 4mm;
     }
     .din5008-footer-spacer {
-      height: 24mm;
+      height: var(--din5008-footer-space, 24mm);
     }
     .din5008-footer {
       position: absolute;
@@ -1125,7 +1125,7 @@
       }
 
       .din5008-footer-spacer {
-        height: 24mm !important;
+        height: var(--din5008-footer-space, 24mm) !important;
       }
 
       table {

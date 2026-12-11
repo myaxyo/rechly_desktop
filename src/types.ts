@@ -17,11 +17,17 @@ export interface Company {
     country?: string;
     email?: string;
     phone?: string;
+    fax?: string;
+    website?: string;
     vat_id?: string;
     tax_number?: string;
     bank_name?: string;
     bank_iban?: string;
     bank_bic?: string;
+    /** Optional second bank account, printed in the PDF footer only (never in GiroCode or XML). */
+    bank2_name?: string;
+    bank2_iban?: string;
+    bank2_bic?: string;
     payment_terms_default?: string;
     is_small_business?: boolean;
     invoice_template?: string;

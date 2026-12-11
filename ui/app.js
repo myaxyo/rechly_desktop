@@ -2132,6 +2132,32 @@
       return terms && !BUILTIN_PAYMENT_TERMS.has(terms) ? terms : PAID_INVOICE_NOTE;
     }
 
+    /** Footer contact entries (escaped): e-mail without label (DIN 5008 footer only), phone, fax and website when set. */
+    function companyFooterContacts(comp, { includeEmail = false } = {}) {
+      const value = key => String(comp?.[key] ?? '').trim();
+      return [
+        includeEmail && value('email') ? esc(value('email')) : '',
+        value('phone') ? `Tel. ${esc(value('phone'))}` : '',
+        value('fax') ? `Fax ${esc(value('fax'))}` : '',
+        value('website') ? esc(value('website')) : '',
+      ].filter(Boolean);
+    }
+    /** Optional second bank account (footer only; GiroCode and XML use the primary account). */
+    function secondBankAccount(comp) {
+      const iban = String(comp?.bank2_iban ?? '').trim();
+      if (!iban) return null;
+      return { name: String(comp.bank2_name ?? '').trim(), iban, bic: String(comp.bank2_bic ?? '').trim() };
+    }
+    function secondBankFooterLine(comp) {
+      const bank2 = secondBankAccount(comp);
+      if (!bank2) return '';
+      return `Weitere Bankverbindung: ${[bank2.name ? esc(bank2.name) : '', `IBAN: ${esc(bank2.iban)}`, bank2.bic ? `BIC: ${esc(bank2.bic)}` : ''].filter(Boolean).join(' • ')}`;
+    }
+    /** Space the pinned DIN 5008 footer needs, so page content never runs underneath it. */
+    function classicFooterSpaceMm(lineCount) {
+      return Math.max(24, Math.ceil(5 + lineCount * 3.7));
+    }
+
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
       const returnAddressParts = [
         comp.name || 'Meine Firma',
@@ -2151,8 +2177,15 @@
       const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
+      const footerContacts = companyFooterContacts(comp, { includeEmail: true });
+      const bank2 = secondBankAccount(comp);
+      const footerLines = Math.max(
+        3 + footerContacts.length,
+        1 + [comp.vat_id, comp.tax_number, comp.legal_form].filter(Boolean).length,
+        4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
+      );
       return `
-        <div class="din5008-document">
+        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(footerLines)}mm;">
           <table class="din5008-page-frame">
             <tbody>
               <tr>
@@ -2294,8 +2327,8 @@
             <div>
               <b style="color: #334155;">${esc(comp.name || 'Meine Firma')}</b><br>
               ${esc(comp.address_line1 || '')}<br>
-              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}<br>
-              ${comp.email ? `E-Mail: ${esc(comp.email)}` : ''}
+              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}${footerContacts.length ? '<br>' : ''}
+              ${footerContacts.join('<br>')}
             </div>
             <div>
               <b style="color: #334155;">Steuer- & Unternehmensangaben</b><br>
@@ -2307,7 +2340,12 @@
               <b style="color: #334155;">Bankverbindung</b><br>
               Bank: ${esc(comp.bank_name || '-')}<br>
               IBAN: ${esc(comp.bank_iban || '-')}<br>
-              BIC: ${esc(comp.bank_bic || '-')}
+              BIC: ${esc(comp.bank_bic || '-')}${bank2 ? `
+              <div class="din5008-footer-bank2" style="margin-top: 1mm;">
+                ${bank2.name ? `Bank: ${esc(bank2.name)}<br>` : ''}
+                IBAN: ${esc(bank2.iban)}${bank2.bic ? `<br>
+                BIC: ${esc(bank2.bic)}` : ''}
+              </div>` : ''}
             </div>
           </div>
         </div>
@@ -2442,6 +2480,8 @@
           <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 8pt; color: #64748b; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
             <div><b>${esc(comp.name || 'Meine Firma')}</b> • ${esc(comp.address_line1 || '')}, ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</div>
             <div>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</div>
+            ${companyFooterContacts(comp).length ? `<div class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</div>` : ''}
+            ${secondBankAccount(comp) ? `<div class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</div>` : ''}
           </div>
 
         </div>
@@ -2544,9 +2584,11 @@
           </div>
 
           <!-- Minimal Footer -->
-          <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between;">
+          <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between; flex-wrap: wrap;">
             <span>${esc(comp.name || '')} • ${esc(comp.address_line1 || '')} • ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</span>
             <span>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</span>
+            ${companyFooterContacts(comp).length ? `<span class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</span>` : ''}
+            ${secondBankAccount(comp) ? `<span class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</span>` : ''}
           </div>
 
         </div>
@@ -4320,11 +4362,17 @@
             <div class="form-group"><label>Land (ISO-Code)</label><input type="text" id="set-country" value="${esc(comp.country || 'DE')}" placeholder="DE"></div>
             <div class="form-group"><label>E-Mail-Adresse (BT-34)</label><input type="email" id="set-email" value="${esc(comp.email || '')}" placeholder="rechnung@meine-firma.de"></div>
             <div class="form-group"><label>Telefon</label><input type="tel" id="set-phone" value="${esc(comp.phone || '')}"></div>
+            <div class="form-group"><label for="set-fax">Fax (optional)</label><input type="tel" id="set-fax" value="${esc(comp.fax || '')}"></div>
+            <div class="form-group"><label for="set-website">Webseite (optional)</label><input type="text" id="set-website" value="${esc(comp.website || '')}" placeholder="www.meine-firma.de"></div>
             <div class="form-group"><label>USt-IdNr.</label><input type="text" id="set-vat" value="${esc(comp.vat_id || '')}"></div>
             <div class="form-group"><label>Steuernummer</label><input type="text" id="set-tax" value="${esc(comp.tax_number || '')}" placeholder="z. B. 21/123/45678 oder 35123/45678 (BW)"></div>
             <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${esc(comp.bank_iban || '')}"></div>
             <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${esc(comp.bank_bic || '')}"></div>
             <div class="form-group"><label>Bankname</label><input type="text" id="set-bank" value="${esc(comp.bank_name || '')}"></div>
+            <div class="form-group" style="grid-column: 1 / -1; font-size:12px; color:#64748b; margin-bottom:-6px;"><b style="color:#334155;">Zweite Bankverbindung (optional)</b> – erscheint nur in der Fußzeile. GiroCode, XRechnung und ZUGFeRD nutzen immer die erste Bankverbindung.</div>
+            <div class="form-group"><label for="set-iban2">IBAN (2. Konto)</label><input type="text" id="set-iban2" value="${esc(comp.bank2_iban || '')}"></div>
+            <div class="form-group"><label for="set-bic2">BIC (2. Konto)</label><input type="text" id="set-bic2" value="${esc(comp.bank2_bic || '')}"></div>
+            <div class="form-group"><label for="set-bank2">Bankname (2. Konto)</label><input type="text" id="set-bank2" value="${esc(comp.bank2_name || '')}"></div>
             <div class="form-group">
               <label for="set-seller-gln-value">Verkäufer-GLN / Verkäuferkennung (optional)</label>
               <input type="text" id="set-seller-gln-value" value="${esc(comp.seller_identifier?.value || '')}" placeholder="z. B. 4012345000009">
@@ -4710,11 +4758,16 @@
           country: document.getElementById('set-country')?.value.trim() || currentStore.company?.country || 'DE',
           email: document.getElementById('set-email')?.value.trim() || currentStore.company?.email || '',
           phone: document.getElementById('set-phone')?.value.trim() || currentStore.company?.phone || '',
+          fax: document.getElementById('set-fax')?.value.trim() ?? currentStore.company?.fax ?? '',
+          website: document.getElementById('set-website')?.value.trim() ?? currentStore.company?.website ?? '',
           vat_id: document.getElementById('set-vat').value,
           tax_number: document.getElementById('set-tax').value,
           bank_iban: document.getElementById('set-iban').value,
           bank_bic: document.getElementById('set-bic').value,
           bank_name: document.getElementById('set-bank').value,
+          bank2_iban: document.getElementById('set-iban2')?.value.trim() ?? currentStore.company?.bank2_iban ?? '',
+          bank2_bic: document.getElementById('set-bic2')?.value.trim() ?? currentStore.company?.bank2_bic ?? '',
+          bank2_name: document.getElementById('set-bank2')?.value.trim() ?? currentStore.company?.bank2_name ?? '',
           is_small_business: document.getElementById('set-smallbiz').checked,
           show_payment_qr: document.getElementById('set-payment-qr').checked,
           invoice_number_pattern: document.getElementById('set-invoice-pattern')?.value.trim() || 'RE-{YYYY}-{###}',
@@ -4726,6 +4779,16 @@
           logo_size: document.getElementById('set-logo-size')?.value || currentStore.company?.logo_size || 'medium',
           logo_base64: currentSettingsLogo || undefined,
         };
+        if (updatedComp.bank2_iban && !isValidIban(updatedComp.bank2_iban)) {
+          showToast('Die IBAN der zweiten Bankverbindung ist ungültig (Prüfsumme stimmt nicht).', 'error');
+          document.getElementById('set-iban2')?.focus();
+          return;
+        }
+        if (!updatedComp.bank2_iban && (updatedComp.bank2_bic || updatedComp.bank2_name)) {
+          showToast('Bitte für die zweite Bankverbindung auch die IBAN angeben.', 'error');
+          document.getElementById('set-iban2')?.focus();
+          return;
+        }
         const sellerGlnVal = document.getElementById('set-seller-gln-value')?.value.trim() || '';
         const sellerGlnScheme = document.getElementById('set-seller-gln-scheme')?.value || '';
         if (sellerGlnVal) {
