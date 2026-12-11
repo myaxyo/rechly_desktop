@@ -415,6 +415,15 @@
       if (abs === '0,00') return '0,00\u00a0€';
       return n < 0 ? `−${abs}\u00a0€` : `${abs}\u00a0€`;
     }
+    function pdfRoundCents(n) {
+      const r = Math.round((Number(n) + Number.EPSILON) * 100) / 100;
+      return r === 0 || !Number.isFinite(r) ? 0 : r;
+    }
+    /** "19 %" with a non-breaking space (DIN 5008), "7,8 %" for fractional rates. */
+    function formatPercentLabel(rate) {
+      const n = Number(rate);
+      return `${PDF_QUANTITY_FORMAT.format(Number.isFinite(n) ? n : 0)}\u00a0%`;
+    }
     function formatPdfQuantity(value) {
       const n = Number(value);
       if (!Number.isFinite(n)) return esc(value ?? '');
@@ -2224,10 +2233,10 @@
                       <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
                         Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.
                       </div>` : `
-                      <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
-                        <span>Umsatzsteuer:</span>
-                        <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
-                      </div>`}
+                      ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
+                        <span>${row.label}:</span>
+                        <span style="font-weight: 600;">${formatPdfAmount(row.amount)}</span>
+                      </div>`).join('')}`}
                       <div style="display: flex; justify-content: space-between; font-size: 12.5pt; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 5px 0; margin-top: 6px;">
                         <span>${printLabels.total}</span>
                         <span>${formatPdfAmount(inv.total_gross || 0)}</span>
@@ -2385,10 +2394,10 @@
               <div style="font-size: 8pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
                 § 19 UStG: Keine Ausweisung von MwSt.
               </div>` : `
-              <div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 8px;">
-                <span>MwSt.:</span>
-                <span style="font-weight: 600;">${formatPdfAmount(inv.total_vat || 0)}</span>
-              </div>`}
+              ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 8px;">
+                <span>${row.label}:</span>
+                <span style="font-weight: 600;">${formatPdfAmount(row.amount)}</span>
+              </div>`).join('')}`}
               <div style="display: flex; justify-content: space-between; align-items: center; background: #2563eb; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
                 <span style="font-size: 10pt; font-weight: 700;">${printLabels.isCreditNote ? 'Gutschriftbetrag (Brutto):' : 'Gesamtbetrag (Brutto):'}</span>
                 <span style="font-size: 13pt; font-weight: 800;">${formatPdfAmount(inv.total_gross || 0)}</span>
@@ -2495,10 +2504,10 @@
                 <span style="color: #0f172a;">${formatPdfAmount(inv.subtotal || 0)}</span>
               </div>
               ${comp.is_small_business ? '' : `
-              <div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
-                <span>MwSt.</span>
-                <span style="color: #0f172a;">${formatPdfAmount(inv.total_vat || 0)}</span>
-              </div>`}
+              ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
+                <span>${row.label}</span>
+                <span style="color: #0f172a;">${formatPdfAmount(row.amount)}</span>
+              </div>`).join('')}`}
               <div style="display: flex; justify-content: space-between; font-size: 14pt; font-weight: 600; color: #0f172a; border-top: 1px solid #0f172a; padding: 10px 0 0 0; margin-top: 6px;">
                 <span>${printLabels.isCreditNote ? 'Gutschrift' : 'Gesamt'}</span>
                 <span>${formatPdfAmount(inv.total_gross || 0)}</span>
@@ -2534,8 +2543,28 @@
     function invoicePositionAmount(item) {
       return (item.quantity || 0) * (item.price || 0) * (1 - (item.discount_percent || 0) / 100);
     }
-    function invoicePositionDescription(item, company) {
-      const detail = [item.discount_percent ? `${Number(item.discount_percent)}% Rabatt` : '', company.is_small_business ? '' : `${Number(item.tax_rate_percent ?? 0)}% USt.`].filter(Boolean).join(' · ');
+    /** Net amount and VAT per rate, computed like validateDocumentItems (sorted by rate). */
+    function documentVatGroups(inv, comp) {
+      if (comp?.is_small_business) return [];
+      const groups = new Map();
+      for (const it of inv?.items || []) {
+        const rawRate = Number(it.tax_rate_percent ?? 0);
+        const rate = Number.isFinite(rawRate) ? rawRate : 0;
+        groups.set(rate, pdfRoundCents((groups.get(rate) || 0) + pdfRoundCents(invoicePositionAmount(it))));
+      }
+      const list = [...groups].sort((a, b) => a[0] - b[0]).map(([rate, net]) => ({ rate, net, vat: pdfRoundCents((net * rate) / 100) }));
+      // The stored total is authoritative when there is only one rate.
+      if (list.length === 1) list[0].vat = Number(inv.total_vat) || 0;
+      return list;
+    }
+    /** Totals rows: one "Umsatzsteuer 19 %" row per rate. */
+    function vatTotalsEntries(inv, comp) {
+      const groups = documentVatGroups(inv, comp);
+      if (!groups.length) return [{ label: 'Umsatzsteuer', amount: Number(inv.total_vat) || 0 }];
+      return groups.map(g => ({ label: `Umsatzsteuer ${formatPercentLabel(g.rate)}`, amount: g.vat }));
+    }
+    function invoicePositionDescription(item, company, showVatNote = true) {
+      const detail = [item.discount_percent ? `${formatPercentLabel(item.discount_percent)} Rabatt` : '', company.is_small_business || !showVatNote ? '' : `${formatPercentLabel(item.tax_rate_percent ?? 0)} USt.`].filter(Boolean).join(' · ');
       const period = formatServicePeriod(item.delivery_date, item.delivery_date_until);
       const periodHtml = period ? `<br><small style="color: #64748b;">Leistungszeitraum: ${esc(period)}</small>` : '';
       return `${esc(item.description || '')}${detail ? `<br><small>${detail}</small>` : ''}${periodHtml}`;
@@ -2561,13 +2590,15 @@
       const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || { name: 'Kunde' };
       const comp = currentStore.company || {};
       const currentTpl = comp.invoice_template || 'classic';
+      // One VAT rate: say it once in the totals. Mixed rates: keep the per-line note.
+      const showLineVat = documentVatGroups(inv, comp).length > 1;
 
       let templateHtml = '';
       if (currentTpl === 'modern') {
         const modernItems = (inv.items || []).map((it, idx) => `
           <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
             <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
-            <td style="padding: 10px 12px;"><b>${invoicePositionDescription(it, comp)}</b></td>
+            <td style="padding: 10px 12px;"><b>${invoicePositionDescription(it, comp, showLineVat)}</b></td>
             <td style="padding: 10px 12px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it))}</td>
@@ -2578,7 +2609,7 @@
         const minimalItems = (inv.items || []).map((it, idx) => `
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
-            <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp)}</td>
+            <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp, showLineVat)}</td>
             <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it))}</td>
@@ -2590,7 +2621,7 @@
         const classicItems = (inv.items || []).map((it, idx) => `
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
-            <td style="padding: 10px 6px;"><b>${invoicePositionDescription(it, comp)}</b></td>
+            <td style="padding: 10px 6px;"><b>${invoicePositionDescription(it, comp, showLineVat)}</b></td>
             <td style="padding: 10px 6px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it))}</td>

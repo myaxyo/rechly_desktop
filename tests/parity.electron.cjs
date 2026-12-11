@@ -36,8 +36,9 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'rechly-parity-'));
             assert.equal(await page.locator('.invoice-payment-qr img').evaluate(img => img.complete && img.naturalWidth > 0), true);
             const text = await page.locator('#print-sheet-content').innerText();
             assert.match(text, /90,00\s€/);
-            assert.match(text, /10% Rabatt/);
-            assert.match(text, /7% USt/);
+            assert.match(text, /10\s%\sRabatt/);
+            assert.match(text, /Umsatzsteuer 7\s%/);
+            assert.doesNotMatch(text, /7\s?% USt/, 'single VAT rate is shown once in the totals, not per line');
             assert.match(text, /Beratung <b>Text<\/b>/);
             assert.doesNotMatch(text, /MwSt\. \(19%\)/);
         }
