@@ -17,11 +17,17 @@ export interface Company {
     country?: string;
     email?: string;
     phone?: string;
+    fax?: string;
+    website?: string;
     vat_id?: string;
     tax_number?: string;
     bank_name?: string;
     bank_iban?: string;
     bank_bic?: string;
+    /** Optional second bank account, printed in the PDF footer only (never in GiroCode or XML). */
+    bank2_name?: string;
+    bank2_iban?: string;
+    bank2_bic?: string;
     payment_terms_default?: string;
     is_small_business?: boolean;
     invoice_template?: string;
@@ -40,7 +46,10 @@ export interface Company {
 
 export interface InvoiceItem {
     id?: string;
+    /** Item name (BT-153), printed in bold. */
     description: string;
+    /** Optional multi-line item description (BT-154), printed below the name. */
+    long_description?: string;
     quantity: number;
     unit_of_measure?: string;
     price: number;
@@ -75,6 +84,8 @@ export interface Invoice {
     delivery_date?: string;
     delivery_date_until?: string;
     status?: string;
+    /** Date (YYYY-MM-DD) the invoice was marked paid; only kept while status is "paid". */
+    paid_at?: string;
     notes?: string;
     payment_terms?: string;
     intro_text?: string;

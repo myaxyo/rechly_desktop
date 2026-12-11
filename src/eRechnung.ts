@@ -240,7 +240,8 @@ function generateCiiInvoiceXml(
         <ram:LineID>${index + 1}</ram:LineID>
       </ram:AssociatedDocumentLineDocument>
       <ram:SpecifiedTradeProduct>
-        <ram:Name>${escapeXml(item.description)}</ram:Name>
+        <ram:Name>${escapeXml(item.description)}</ram:Name>${item.long_description?.trim() ? `
+        <ram:Description>${escapeXml(item.long_description.trim())}</ram:Description>` : ""}
       </ram:SpecifiedTradeProduct>
       <ram:SpecifiedLineTradeAgreement>
         <ram:NetPriceProductTradePrice>

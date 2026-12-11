@@ -48,6 +48,23 @@ function applyNormalizedReferences<T extends {
     }
 }
 
+export const MAX_ITEM_LONG_DESCRIPTION_LENGTH = 2000;
+
+/** Optional multi-line item description (BT-154): keeps line breaks, rejects other control characters. */
+export function normalizeItemLongDescription(value: unknown): string | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== 'string') throw new Error('Die Positionsbeschreibung muss Text sein.');
+    const text = value.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim();
+    if (!text) return undefined;
+    if (/[\x00-\x08\x0B-\x1F\x7F]/.test(text)) {
+        throw new Error('Die Positionsbeschreibung darf keine Steuerzeichen enthalten.');
+    }
+    if (text.length > MAX_ITEM_LONG_DESCRIPTION_LENGTH) {
+        throw new Error(`Die Positionsbeschreibung darf maximal ${MAX_ITEM_LONG_DESCRIPTION_LENGTH} Zeichen lang sein.`);
+    }
+    return text;
+}
+
 export interface ValidatedItemsSummary {
     items: InvoiceItem[];
     subtotal: number;
@@ -129,6 +146,9 @@ export function validateDocumentItems(
         if (item.is_discount !== undefined) {
             cleanedItem.is_discount = Boolean(item.is_discount);
         }
+        const longDescription = normalizeItemLongDescription(item.long_description);
+        if (longDescription) cleanedItem.long_description = longDescription;
+        else delete cleanedItem.long_description;
         if (itemDeliveryDate) cleanedItem.delivery_date = itemDeliveryDate;
         else delete cleanedItem.delivery_date;
         if (itemDeliveryDateUntil) cleanedItem.delivery_date_until = itemDeliveryDateUntil;
@@ -227,6 +247,9 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     if (deliveryDateUntil && !validDate(deliveryDateUntil)) throw new Error('Das Enddatum des Leistungszeitraums ist ungültig.');
     if (deliveryDate && deliveryDateUntil && deliveryDateUntil < deliveryDate) throw new Error('Das Enddatum des Leistungszeitraums darf nicht vor dem Beginn liegen.');
     if (!['draft', 'sent', 'paid'].includes(invoice.status || '')) throw new Error('Ungültiger Rechnungsstatus.');
+    const paidAt = typeof invoice.paid_at === 'string' ? invoice.paid_at.trim() || undefined : undefined;
+    if (invoice.paid_at !== undefined && invoice.paid_at !== null && typeof invoice.paid_at !== 'string') throw new Error('Das Zahlungsdatum ist ungültig.');
+    if (paidAt && !validDate(paidAt)) throw new Error('Das Zahlungsdatum ist ungültig.');
 
     const precedingNumber = normalizeReferenceField(invoice.preceding_invoice_number, 'Die Bezugsrechnungsnummer');
     const precedingDate = invoice.preceding_invoice_date?.trim() || undefined;
@@ -273,7 +296,21 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     else delete cleanedInvoice.delivery_date;
     if (deliveryDateUntil) cleanedInvoice.delivery_date_until = deliveryDateUntil;
     else delete cleanedInvoice.delivery_date_until;
+    if (invoice.status === 'paid' && paidAt) cleanedInvoice.paid_at = paidAt;
+    else delete cleanedInvoice.paid_at;
     return cleanedInvoice;
+}
+
+/**
+ * Record the payment date when an invoice becomes "paid" (unless one was given).
+ * Invoices that were already paid keep their date; legacy paid invoices without
+ * a date stay without one. Leaving "paid" drops the date in validateInvoice.
+ */
+export function stampPaymentDate(previous: Pick<Invoice, 'status'> | undefined, next: Invoice, today: string): Invoice {
+    if (next.status === 'paid' && previous?.status !== 'paid' && !next.paid_at) {
+        return { ...next, paid_at: today };
+    }
+    return next;
 }
 
 /** Validate persisted offers using the shared item validation and total calculation. */

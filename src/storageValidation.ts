@@ -117,11 +117,16 @@ export function validateStore(raw: unknown): StoreData {
     "country",
     "email",
     "phone",
+    "fax",
+    "website",
     "vat_id",
     "tax_number",
     "bank_name",
     "bank_iban",
     "bank_bic",
+    "bank2_name",
+    "bank2_iban",
+    "bank2_bic",
     "payment_terms_default",
     "invoice_template",
     "logo_base64",
@@ -205,6 +210,7 @@ export function validateStore(raw: unknown): StoreData {
           "valid_until",
           "delivery_date",
           "delivery_date_until",
+          "paid_at",
           "payment_terms",
           "intro_text",
           "purchase_order_ref",
@@ -255,6 +261,8 @@ export function validateStore(raw: unknown): StoreData {
         }
       }
       if (name === "clients") {
+        // Historical clients may hold a country name or nothing (= DE); new ones store ISO codes.
+        fields(r, ["country"]);
         if (r.buyer_identifier !== undefined && r.buyer_identifier !== null) {
           try {
             const parsed = parseIdentifier(r.buyer_identifier);
@@ -305,7 +313,7 @@ export function validateStore(raw: unknown): StoreData {
           if (!object(item)) fail("Ungültige Position.");
           fields(
             item,
-            ["id", "description", "unit_of_measure", "delivery_date", "delivery_date_until"],
+            ["id", "description", "long_description", "unit_of_measure", "delivery_date", "delivery_date_until"],
             [
               "quantity",
               "price",
@@ -417,7 +425,7 @@ export function validateStore(raw: unknown): StoreData {
         if (!object(item)) fail("Ungültige Vorlage-Position.");
         fields(
           item,
-          ["id", "description", "unit_of_measure", "delivery_date", "delivery_date_until"],
+          ["id", "description", "long_description", "unit_of_measure", "delivery_date", "delivery_date_until"],
           ["quantity", "price", "tax_rate_percent", "discount_percent", "total"],
         );
         if (item.is_discount !== undefined && typeof item.is_discount !== "boolean")

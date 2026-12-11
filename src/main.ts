@@ -7,9 +7,9 @@ import {
 import { validateEvent, occurrences, exportCalendar, importCalendar, localStamp } from "./calendar";
 import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, documentHtml } from "./business";
 import { randomUUID } from "node:crypto";
-import { validateInvoice, validateOffer } from "./invoiceValidation";
+import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
-import { parseDeliveryLocations, parseIdentifier } from "./identifiers";
+import { parseCountryCode, parseDeliveryLocations, parseIdentifier } from "./identifiers";
 import { invoicePaymentQr } from "./invoicePayment";
 import {
     app,
@@ -45,12 +45,13 @@ import {
     generateSampleCsvTemplate,
     mapRowsToClientsWithIssues,
     mapRowsToExpenses,
-    mapRowsToInvoices,
+    mapRowsToInvoicesWithIssues,
     mapRowsToProducts,
     normalizeExpenseCategory,
     parseCsvTextToRows,
     parseEInvoiceXmlForMigration,
     type InvalidClientRow,
+    type InvalidInvoiceRow,
     type MigrationEntityType,
     type MigrationImportPayload,
     type MigrationImportResult,
@@ -536,6 +537,10 @@ ipcMain.handle("company:save", (_e, data: Company) => {
 });
 
 // Invoices
+/** Local calendar date (YYYY-MM-DD) for user-facing dates such as the payment date. */
+function localIsoDate(date = new Date()): string {
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
 ipcMain.handle("invoices:getAll", () => store.get("invoices") || []);
 ipcMain.handle("invoices:getNextNumber", () => {
     const company = store.get("company") || {};
@@ -544,11 +549,11 @@ ipcMain.handle("invoices:getNextNumber", () => {
 });
 ipcMain.handle("invoices:create", (_e, data: Draft<Invoice>) => {
     const invoices = store.get("invoices") || [];
-    const newInvoice = validateInvoice({
+    const newInvoice = validateInvoice(stampPaymentDate(undefined, {
         ...data,
         id: `inv-${randomUUID()}`,
         created_at: Date.now(),
-    }, invoices, (store.get("clients") || []).map(c => c.id));
+    }, localIsoDate()), invoices, (store.get("clients") || []).map(c => c.id));
     invoices.unshift(newInvoice);
     store.set("invoices", invoices);
 
@@ -562,7 +567,11 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
     const invoices = store.get("invoices") || [];
     const idx = invoices.findIndex((i) => i.id === id);
     if (idx !== -1) {
-        invoices[idx] = validateInvoice({ ...invoices[idx], ...data, id, updated_at: Date.now() }, invoices, (store.get("clients") || []).map(c => c.id));
+        invoices[idx] = validateInvoice(
+            stampPaymentDate(invoices[idx], { ...invoices[idx], ...data, id, updated_at: Date.now() }, localIsoDate()),
+            invoices,
+            (store.get("clients") || []).map(c => c.id),
+        );
         store.set("invoices", invoices);
         return invoices[idx];
     }
@@ -610,6 +619,7 @@ ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
         created_at: Date.now(),
         ...data,
     };
+    newClient.country = parseCountryCode(newClient.country);
     const buyerId = parseIdentifier(newClient.buyer_identifier);
     if (buyerId) newClient.buyer_identifier = buyerId;
     else delete newClient.buyer_identifier;
@@ -625,6 +635,7 @@ ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
     const idx = clients.findIndex((c) => c.id === id);
     if (idx !== -1) {
         const merged: Client = { ...clients[idx], ...data };
+        if ("country" in data) merged.country = parseCountryCode(data.country);
         if ("buyer_identifier" in data) {
             const buyerId = parseIdentifier(data.buyer_identifier);
             if (buyerId) merged.buyer_identifier = buyerId;
@@ -1032,6 +1043,7 @@ ipcMain.handle(
     ) => {
         const clients: NormalizedMigrationClient[] = [];
         const invalidClientRows: InvalidClientRow[] = [];
+        const invalidInvoiceRows: InvalidInvoiceRow[] = [];
         const products: NormalizedMigrationProduct[] = [];
         const invoices: NormalizedMigrationInvoice[] = [];
         const expenses: NormalizedMigrationExpense[] = [];
@@ -1044,7 +1056,9 @@ ipcMain.handle(
             } else if (csv.entityType === "products") {
                 products.push(...mapRowsToProducts(csv.rows, csv.mapping));
             } else if (csv.entityType === "invoices") {
-                invoices.push(...mapRowsToInvoices(csv.rows, csv.mapping));
+                const mapped = mapRowsToInvoicesWithIssues(csv.rows, csv.mapping);
+                invoices.push(...mapped.invoices);
+                invalidInvoiceRows.push(...mapped.invalidRows);
             } else if (csv.entityType === "expenses") {
                 expenses.push(...mapRowsToExpenses(csv.rows, csv.mapping));
             }
@@ -1106,6 +1120,7 @@ ipcMain.handle(
         return {
             clients,
             invalidClientRows,
+            invalidInvoiceRows,
             products,
             invoices,
             expenses,

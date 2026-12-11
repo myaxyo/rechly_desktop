@@ -32,6 +32,7 @@ import type {
     StoreData,
 } from "./types";
 import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
+import { normalizeItemLongDescription } from "./invoiceValidation";
 
 export type MigrationEntityType =
     | "clients"
@@ -257,6 +258,9 @@ export interface NormalizedMigrationProduct {
 
 export interface NormalizedMigrationInvoiceItem {
     description: string;
+    long_description?: string;
+    delivery_date?: string;
+    delivery_date_until?: string;
     quantity: number;
     unit_of_measure: string;
     price: number;
@@ -273,6 +277,8 @@ export interface NormalizedMigrationInvoice {
     issue_date: string;
     due_date: string;
     delivery_date?: string;
+    /** End of the service period (BT-74 / BillingSpecifiedPeriod end). */
+    delivery_date_until?: string;
     status: "draft" | "sent" | "paid" | "overdue" | "cancelled";
     client_name: string;
     client_email?: string;
@@ -353,6 +359,12 @@ export interface RechlyBackupBundle {
 }
 
 export interface InvalidClientRow {
+    rowNumber: number;
+    reason: string;
+}
+
+/** CSV invoice row that cannot be imported (shown in the preview). */
+export interface InvalidInvoiceRow {
     rowNumber: number;
     reason: string;
 }
@@ -820,14 +832,29 @@ export const INVOICE_FIELD_DEFINITIONS: MigrationFieldDefinition[] = [
     },
     {
         key: "delivery_date",
-        labelDe: "Leistungsdatum / Lieferdatum",
-        labelEn: "Delivery / Service Date",
+        labelDe: "Leistungsdatum / Leistungszeitraum (von)",
+        labelEn: "Delivery / Service Date (start)",
         aliases: [
             "leistungsdatum",
             "lieferdatum",
             "leistungszeitraum",
+            "leistungszeitraum von",
+            "leistungsbeginn",
             "deliverydate",
             "servicedate",
+            "service period start",
+        ],
+    },
+    {
+        key: "delivery_date_until",
+        labelDe: "Leistungszeitraum bis",
+        labelEn: "Service Period End",
+        aliases: [
+            "leistungszeitraum bis",
+            "leistungsende",
+            "bis",
+            "service period end",
+            "delivery date until",
         ],
     },
     {
@@ -1941,15 +1968,133 @@ export function mapRowsToProducts(
     return result;
 }
 
+const GERMAN_MONTHS: Record<string, number> = {
+    januar: 1, jan: 1, jaenner: 1, jänner: 1, january: 1,
+    februar: 2, feb: 2, february: 2,
+    maerz: 3, märz: 3, mrz: 3, mär: 3, mar: 3, march: 3,
+    april: 4, apr: 4,
+    mai: 5, may: 5,
+    juni: 6, jun: 6, june: 6,
+    juli: 7, jul: 7, july: 7,
+    august: 8, aug: 8,
+    september: 9, sep: 9, sept: 9,
+    oktober: 10, okt: 10, oct: 10, october: 10,
+    november: 11, nov: 11,
+    dezember: 12, dez: 12, dec: 12, december: 12,
+};
+
+function validIsoDate(value: string): boolean {
+    return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+}
+
+function wholeMonth(year: number, month: number): { start: string; end: string } | null {
+    if (!Number.isInteger(year) || year < 1900 || year > 2999 || !Number.isInteger(month) || month < 1 || month > 12) return null;
+    const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const mm = String(month).padStart(2, "0");
+    return { start: `${year}-${mm}-01`, end: `${year}-${mm}-${String(lastDay).padStart(2, "0")}` };
+}
+
+/** Strict single date: DD.MM.YYYY (or YY), YYYY-MM-DD, YYYYMMDD; null when it is no valid calendar date. */
+function parseStrictDate(raw: string): string | null {
+    const text = raw.trim();
+    if (!/^(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\d{8})$/.test(text)) return null;
+    const iso = parseFlexibleDate(text, "invalid");
+    return validIsoDate(iso) ? iso : null;
+}
+
+/**
+ * Parses a service period ("Leistungszeitraum") written in one CSV cell:
+ * - a single date: "05.10.2026", "2026-10-05"
+ * - a range: "01.10.2026-31.10.2026", "01.10.2026 – 31.10.2026", "2026-10-01/2026-10-31", "01.10.2026 bis 31.10.2026"
+ * - a whole month: "2026-10", "10/2026", "10.2026", "Oktober 2026", "Okt. 2026" -> first..last day
+ * Returns null when the text is not a recognizable date or period.
+ */
+export function parseServicePeriod(raw: string | null | undefined): { start: string; end?: string } | null {
+    const text = String(raw ?? "").trim().replace(/\s+/g, " ");
+    if (!text) return null;
+    const single = parseStrictDate(text);
+    if (single) return { start: single };
+
+    const DATE = "(\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}|\\d{4}-\\d{2}-\\d{2}|\\d{8})";
+    const range = text.match(new RegExp(`^${DATE}\\s*(?:-|–|—|/|bis)\\s*${DATE}$`, "i"));
+    if (range) {
+        const start = parseStrictDate(range[1]);
+        const end = parseStrictDate(range[2]);
+        return start && end ? { start, end } : null;
+    }
+
+    let month: { start: string; end: string } | null = null;
+    const isoMonth = text.match(/^(\d{4})-(\d{1,2})$/);
+    const deMonth = text.match(/^(\d{1,2})\s*[/.]\s*(\d{4})$/);
+    const namedMonth = text.match(/^([a-zäöü]+)\.?\s+(\d{4})$/i);
+    if (isoMonth) month = wholeMonth(Number(isoMonth[1]), Number(isoMonth[2]));
+    else if (deMonth) month = wholeMonth(Number(deMonth[2]), Number(deMonth[1]));
+    else if (namedMonth) {
+        const monthNumber = GERMAN_MONTHS[namedMonth[1].toLocaleLowerCase("de")];
+        if (monthNumber) month = wholeMonth(Number(namedMonth[2]), monthNumber);
+    }
+    return month;
+}
+
+function germanDate(iso: string): string {
+    return iso.split("-").reverse().join(".");
+}
+
+/**
+ * Service period of one CSV invoice row from the "Leistungsdatum / Leistungszeitraum (von)"
+ * column (single date, range or whole month) and the optional "Leistungszeitraum bis" column.
+ */
+function readServicePeriod(
+    row: Record<string, string>,
+    mapping: Record<string, string>,
+    issueDate: string,
+): { start: string; end?: string } | { error: string } {
+    const startRaw = readMappedCell(row, mapping, "delivery_date");
+    const endRaw = readMappedCell(row, mapping, "delivery_date_until");
+    let start = issueDate;
+    let end: string | undefined;
+    if (startRaw) {
+        const period = parseServicePeriod(startRaw);
+        if (period) {
+            start = period.start;
+            end = period.end;
+        } else {
+            // Unknown formats keep the historical lenient behaviour (fallback: issue date).
+            start = parseFlexibleDate(startRaw, issueDate);
+            if (!validIsoDate(start)) start = issueDate;
+        }
+    }
+    if (endRaw) {
+        const period = parseServicePeriod(endRaw);
+        if (!period) return { error: `Leistungszeitraum bis „${endRaw}“ ist kein gültiges Datum.` };
+        end = period.end ?? period.start;
+    }
+    if (end && end < start) {
+        return { error: `Leistungszeitraum: Das Ende (${germanDate(end)}) liegt vor dem Beginn (${germanDate(start)}).` };
+    }
+    return end ? { start, end } : { start };
+}
+
 export function mapRowsToInvoices(
     rows: Record<string, string>[],
     mapping: Record<string, string>,
 ): NormalizedMigrationInvoice[] {
-    const grouped = new Map<string, NormalizedMigrationInvoice>();
+    return mapRowsToInvoicesWithIssues(rows, mapping).invoices;
+}
 
-    for (const row of rows) {
+export function mapRowsToInvoicesWithIssues(
+    rows: Record<string, string>[],
+    mapping: Record<string, string>,
+): { invoices: NormalizedMigrationInvoice[]; invalidRows: InvalidInvoiceRow[] } {
+    const grouped = new Map<string, NormalizedMigrationInvoice>();
+    const invalidRows: InvalidInvoiceRow[] = [];
+    const rejectedNumbers = new Set<string>();
+
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+        const row = rows[rowIndex];
         const invoiceNumber = readMappedCell(row, mapping, "invoice_number");
         if (!invoiceNumber) continue;
+        if (rejectedNumbers.has(invoiceNumber)) continue;
 
         const issueDate = parseFlexibleDate(
             readMappedCell(row, mapping, "issue_date"),
@@ -1958,10 +2103,15 @@ export function mapRowsToInvoices(
         const dueDate = dueDateRaw
             ? parseFlexibleDate(dueDateRaw, addDaysToIsoDate(issueDate, 14))
             : addDaysToIsoDate(issueDate, 14);
-        const deliveryDateRaw = readMappedCell(row, mapping, "delivery_date");
-        const deliveryDate = deliveryDateRaw
-            ? parseFlexibleDate(deliveryDateRaw, issueDate)
-            : issueDate;
+        const servicePeriod = readServicePeriod(row, mapping, issueDate);
+        if ("error" in servicePeriod) {
+            // Reject the whole invoice: importing it without its period would be wrong.
+            rejectedNumbers.add(invoiceNumber);
+            grouped.delete(invoiceNumber);
+            invalidRows.push({ rowNumber: rowIndex + 2, reason: `Zeile ${rowIndex + 2} (Rechnung ${invoiceNumber}): ${servicePeriod.error}` });
+            continue;
+        }
+        const deliveryDate = servicePeriod.start;
 
         const clientName =
             readMappedCell(row, mapping, "client_name") || "Importierter Kunde";
@@ -2049,6 +2199,7 @@ export function mapRowsToInvoices(
                 issue_date: issueDate,
                 due_date: dueDate,
                 delivery_date: deliveryDate,
+                ...(servicePeriod.end ? { delivery_date_until: servicePeriod.end } : {}),
                 status,
                 client_name: clientName,
                 client_email: clientEmail,
@@ -2060,7 +2211,7 @@ export function mapRowsToInvoices(
         }
     }
 
-    return Array.from(grouped.values());
+    return { invoices: Array.from(grouped.values()), invalidRows };
 }
 
 export function mapRowsToExpenses(
@@ -2785,9 +2936,9 @@ export function generateSampleCsvTemplate(
             ].join("\r\n");
         case "invoices":
             return [
-                "Rechnungsnummer;Rechnungsdatum;Fälligkeitsdatum;Kunde;Positionsbeschreibung;Menge;Einheit;Nettobetrag;Steuersatz (%);Steuerbetrag;Bruttobetrag;Status",
-                "RE-2026-001;15.01.2026;29.01.2026;Müller Consulting GmbH;Strategie-Workshop & Konzeption;1;Pauschal;1200,00;19;228,00;1428,00;Bezahlt",
-                "RE-2026-002;02.02.2026;16.02.2026;Stadtverwaltung Musterstadt;IT-Beratung Januar;10;Stunde;1100,00;19;209,00;1309,00;Offen",
+                "Rechnungsnummer;Rechnungsdatum;Fälligkeitsdatum;Leistungszeitraum von;Leistungszeitraum bis;Kunde;Positionsbeschreibung;Menge;Einheit;Nettobetrag;Steuersatz (%);Steuerbetrag;Bruttobetrag;Status",
+                "RE-2026-001;15.01.2026;29.01.2026;12.01.2026;;Müller Consulting GmbH;Strategie-Workshop & Konzeption;1;Pauschal;1200,00;19;228,00;1428,00;Bezahlt",
+                "RE-2026-002;02.02.2026;16.02.2026;01.01.2026;31.01.2026;Stadtverwaltung Musterstadt;IT-Beratung Januar;10;Stunde;1100,00;19;209,00;1309,00;Offen",
             ].join("\r\n");
         case "expenses":
             return [
@@ -2824,11 +2975,16 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               country: storeData.company.country || "DE",
               email: storeData.company.email || "",
               phone: storeData.company.phone || "",
+              fax: storeData.company.fax || "",
+              website: storeData.company.website || "",
               vat_id: storeData.company.vat_id || "",
               tax_number: storeData.company.tax_number || "",
               bank_name: storeData.company.bank_name || "",
               bank_iban: storeData.company.bank_iban || "",
               bank_bic: storeData.company.bank_bic || "",
+              bank2_name: storeData.company.bank2_name || "",
+              bank2_iban: storeData.company.bank2_iban || "",
+              bank2_bic: storeData.company.bank2_bic || "",
               payment_terms_default: storeData.company.payment_terms_default || "",
               is_small_business: Boolean(storeData.company.is_small_business),
               invoice_template: storeData.company.invoice_template || "classic",
@@ -2897,6 +3053,9 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 tax_amount: taxAmount,
                 total,
                 ...(it.is_discount ? { is_discount: true } : {}),
+                ...(it.long_description ? { long_description: it.long_description } : {}),
+                ...(it.delivery_date ? { delivery_date: it.delivery_date } : {}),
+                ...(it.delivery_date_until ? { delivery_date_until: it.delivery_date_until } : {}),
             };
         });
 
@@ -2905,6 +3064,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             issue_date: parseFlexibleDate(inv.issue_date),
             due_date: parseFlexibleDate(inv.due_date, addDaysToIsoDate(parseFlexibleDate(inv.issue_date), 14)),
             delivery_date: inv.delivery_date ? parseFlexibleDate(inv.delivery_date) : undefined,
+            ...(inv.delivery_date_until ? { delivery_date_until: parseFlexibleDate(inv.delivery_date_until) } : {}),
             status: normalizeInvoiceStatus(inv.status),
             client_name: String(client?.name || "Unbekannter Kunde"),
             client_email: client?.email || undefined,
@@ -2954,6 +3114,9 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 tax_amount: taxAmount,
                 total,
                 ...(it.is_discount ? { is_discount: true } : {}),
+                ...(it.long_description ? { long_description: it.long_description } : {}),
+                ...(it.delivery_date ? { delivery_date: it.delivery_date } : {}),
+                ...(it.delivery_date_until ? { delivery_date_until: it.delivery_date_until } : {}),
             };
         });
 
@@ -3006,6 +3169,24 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
         invoices,
         offers,
         expenses,
+    };
+}
+
+function importedLongDescription(raw: unknown): { long_description?: string } {
+    try {
+        const text = normalizeItemLongDescription(raw);
+        return text ? { long_description: text } : {};
+    } catch {
+        return {};
+    }
+}
+
+function importedItemPeriod(it: Partial<NormalizedMigrationInvoiceItem>): { delivery_date?: string; delivery_date_until?: string } {
+    const start = typeof it.delivery_date === "string" && validIsoDate(it.delivery_date.trim()) ? it.delivery_date.trim() : "";
+    const end = typeof it.delivery_date_until === "string" && validIsoDate(it.delivery_date_until.trim()) ? it.delivery_date_until.trim() : "";
+    return {
+        ...(start ? { delivery_date: start } : {}),
+        ...(end && (!start || end >= start) ? { delivery_date_until: end } : {}),
     };
 }
 
@@ -3067,11 +3248,16 @@ export function executeMigrationImport(
                 country: toDesktopCountryIso(String(comp.country || "DE")),
                 email: String(comp.email || ""),
                 phone: String(comp.phone || ""),
+                fax: String(comp.fax || ""),
+                website: String(comp.website || ""),
                 vat_id: String(comp.vat_id || ""),
                 tax_number: String(comp.tax_number || ""),
                 bank_name: String(comp.bank_name || ""),
                 bank_iban: String(comp.bank_iban || ""),
                 bank_bic: String(comp.bank_bic || ""),
+                bank2_name: String(comp.bank2_name || ""),
+                bank2_iban: String(comp.bank2_iban || ""),
+                bank2_bic: String(comp.bank2_bic || ""),
                 payment_terms_default: String(
                     comp.payment_terms_default ||
                         nextStore.company?.payment_terms_default ||
@@ -3307,6 +3493,11 @@ export function executeMigrationImport(
         const deliveryDate = inv.delivery_date
             ? parseFlexibleDate(inv.delivery_date, issueDate)
             : issueDate;
+        const deliveryDateUntilRaw = typeof inv.delivery_date_until === "string" ? inv.delivery_date_until.trim() : "";
+        const deliveryDateUntil =
+            deliveryDateUntilRaw && validIsoDate(deliveryDateUntilRaw) && deliveryDateUntilRaw >= deliveryDate
+                ? deliveryDateUntilRaw
+                : undefined;
 
         const rawItems =
             Array.isArray(inv.items) && inv.items.length > 0
@@ -3341,6 +3532,8 @@ export function executeMigrationImport(
                 tax_rate_percent: tax,
                 discount_percent: discount,
                 ...(it.is_discount ? { is_discount: true } : {}),
+                ...importedLongDescription(it.long_description),
+                ...importedItemPeriod(it),
                 total,
             };
         });
@@ -3352,6 +3545,7 @@ export function executeMigrationImport(
             issue_date: issueDate,
             due_date: dueDate,
             delivery_date: deliveryDate,
+            ...(deliveryDateUntil ? { delivery_date_until: deliveryDateUntil } : {}),
             status: toDesktopInvoiceStatus(inv.status),
             notes: String(inv.notes || ""),
             payment_terms: String(inv.payment_terms || ""),
@@ -3443,6 +3637,8 @@ export function executeMigrationImport(
                     tax_rate_percent: tax,
                     discount_percent: discount,
                     ...(it.is_discount ? { is_discount: true } : {}),
+                    ...importedLongDescription(it.long_description),
+                    ...importedItemPeriod(it),
                     total,
                 };
             },
