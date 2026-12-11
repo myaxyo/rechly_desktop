@@ -406,10 +406,20 @@
       const safe = !Number.isFinite(n) || n === 0 ? 0 : n;
       return new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' }).format(safe);
     };
+    // PDF/preview display only (DIN 5008: 1.524,79 €). XML keeps dot decimals without grouping.
+    const PDF_AMOUNT_FORMAT = new Intl.NumberFormat('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const PDF_QUANTITY_FORMAT = new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 });
     function formatPdfAmount(value) {
       const n = Number(value);
-      if (!Number.isFinite(n) || n === 0) return '0.00 €';
-      return n < 0 ? `−${Math.abs(n).toFixed(2)} €` : `${n.toFixed(2)} €`;
+      const abs = Number.isFinite(n) ? PDF_AMOUNT_FORMAT.format(Math.abs(n)) : '0,00';
+      if (abs === '0,00') return '0,00\u00a0€';
+      return n < 0 ? `−${abs}\u00a0€` : `${abs}\u00a0€`;
+    }
+    function formatPdfQuantity(value) {
+      const n = Number(value);
+      if (!Number.isFinite(n)) return esc(value ?? '');
+      const formatted = PDF_QUANTITY_FORMAT.format(Math.abs(n));
+      return n < 0 && formatted !== '0' ? `−${formatted}` : formatted;
     }
     const dateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.split('-').reverse().join('.') : '—';
     function localToday() {
@@ -2558,7 +2568,7 @@
           <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
             <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 12px;"><b>${invoicePositionDescription(it, comp)}</b></td>
-            <td style="padding: 10px 12px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
+            <td style="padding: 10px 12px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
@@ -2569,7 +2579,7 @@
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
             <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp)}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>
@@ -2581,7 +2591,7 @@
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 6px;"><b>${invoicePositionDescription(it, comp)}</b></td>
-            <td style="padding: 10px 6px; text-align: right;">${it.quantity} ${esc(it.unit_of_measure || '')}</td>
+            <td style="padding: 10px 6px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it))}</td>
           </tr>

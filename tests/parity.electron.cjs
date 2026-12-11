@@ -35,7 +35,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'rechly-parity-'));
             await page.locator('.invoice-payment-qr img').waitFor();
             assert.equal(await page.locator('.invoice-payment-qr img').evaluate(img => img.complete && img.naturalWidth > 0), true);
             const text = await page.locator('#print-sheet-content').innerText();
-            assert.match(text, /90\.00/);
+            assert.match(text, /90,00\s€/);
             assert.match(text, /10% Rabatt/);
             assert.match(text, /7% USt/);
             assert.match(text, /Beratung <b>Text<\/b>/);

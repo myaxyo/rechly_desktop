@@ -76,9 +76,9 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-discount-"));
             }, { id: savedInv.id, tpl });
             const previewText = await page.locator("#print-sheet-content").innerText();
             assert.match(previewText, /Rabatt/, `${tpl}: shows Rabatt`);
-            assert.match(previewText, /−10\.00 €/, `${tpl}: formats negative discount cleanly`);
-            assert.match(previewText, /107\.10 €/, `${tpl}: shows gross 107.10`);
-            assert.doesNotMatch(previewText, /NaN|-0\.00/, `${tpl}: no NaN or -0.00`);
+            assert.match(previewText, /−10,00\s€/, `${tpl}: formats negative discount cleanly (de-DE)`);
+            assert.match(previewText, /107,10\s€/, `${tpl}: shows gross 107,10 (de-DE)`);
+            assert.doesNotMatch(previewText, /NaN|-0[.,]00|−0,00/, `${tpl}: no NaN or -0,00`);
         }
 
         // Verify offer with discount line converts to invoice preserving discount
