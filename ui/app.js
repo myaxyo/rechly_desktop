@@ -2153,6 +2153,11 @@
       if (!bank2) return '';
       return `Weitere Bankverbindung: ${[bank2.name ? esc(bank2.name) : '', `IBAN: ${esc(bank2.iban)}`, bank2.bic ? `BIC: ${esc(bank2.bic)}` : ''].filter(Boolean).join(' • ')}`;
     }
+    /** Space the pinned Modern/Minimal footer needs on every page (one footer row + optional rows). */
+    function pinnedFooterSpaceMm(comp) {
+      const rows = 1 + (companyFooterContacts(comp).length ? 1 : 0) + (secondBankAccount(comp) ? 1 : 0);
+      return Math.ceil(12 + rows * 4.5);
+    }
     /** Space the pinned DIN 5008 footer needs, so page content never runs underneath it. */
     function classicFooterSpaceMm(lineCount) {
       return Math.max(24, Math.ceil(5 + lineCount * 3.7));
@@ -2361,8 +2366,9 @@
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
       return `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;">
-          
+        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;">
+          <table class="pinned-page-frame"><tbody><tr><td>
+
           <!-- Top Modern Header Banner -->
           <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
             <div style="display: flex; align-items: center; gap: 16px;">
@@ -2476,8 +2482,13 @@
             </div>
           </div>
 
-          <!-- Modern Footer -->
-          <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 8pt; color: #64748b; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
+          <div class="print-qr-anchor"></div>
+          </td></tr></tbody>
+          <tfoot><tr><td><div class="pinned-footer-spacer"></div></td></tr></tfoot>
+          </table>
+
+          <!-- Modern Footer (pinned to the page bottom on every printed page, like DIN 5008) -->
+          <div class="print-footer-section pinned-footer" style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 8pt; color: #64748b; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
             <div><b>${esc(comp.name || 'Meine Firma')}</b> • ${esc(comp.address_line1 || '')}, ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</div>
             <div>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</div>
             ${companyFooterContacts(comp).length ? `<div class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</div>` : ''}
@@ -2497,8 +2508,9 @@
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
       return `
-        <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;">
-          
+        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;">
+          <table class="pinned-page-frame"><tbody><tr><td>
+
           <!-- Minimal Header -->
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 45px;">
             <div>
@@ -2583,8 +2595,13 @@
             Bank: <b>${esc(comp.bank_name || '-')}</b> • IBAN: <b>${esc(comp.bank_iban || '-')}</b> • BIC: <b>${esc(comp.bank_bic || '-')}</b>
           </div>
 
-          <!-- Minimal Footer -->
-          <div class="print-footer-section" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between; flex-wrap: wrap;">
+          <div class="print-qr-anchor"></div>
+          </td></tr></tbody>
+          <tfoot><tr><td><div class="pinned-footer-spacer"></div></td></tr></tfoot>
+          </table>
+
+          <!-- Minimal Footer (pinned to the page bottom on every printed page, like DIN 5008) -->
+          <div class="print-footer-section pinned-footer" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between; flex-wrap: wrap;">
             <span>${esc(comp.name || '')} • ${esc(comp.address_line1 || '')} • ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</span>
             <span>USt-IdNr.: ${esc(comp.vat_id || comp.tax_number || '-')}</span>
             ${companyFooterContacts(comp).length ? `<span class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</span>` : ''}

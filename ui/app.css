@@ -1044,6 +1044,33 @@
       grid-template-columns: 1fr 1fr 1fr;
       gap: 6mm;
     }
+    /* Modern & Minimal: footer pinned to the page bottom, same approach as DIN 5008 Klassisch.
+       The tfoot spacer repeats on every printed page and keeps content clear of the footer. */
+    .pinned-footer-document {
+      position: relative;
+      min-height: calc((840px - 80px) * 262 / 180);
+    }
+    .pinned-page-frame {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .pinned-page-frame > tbody > tr > td,
+    .pinned-page-frame > tfoot > tr > td {
+      padding: 0;
+      border: none;
+      vertical-align: top;
+    }
+    .pinned-footer-spacer {
+      height: var(--pinned-footer-space, 18mm);
+    }
+    .pinned-footer {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      background: #ffffff;
+      box-sizing: border-box;
+    }
     .din5008-totals-block,
     .din5008-payment-box {
       break-inside: avoid;
@@ -1126,6 +1153,20 @@
 
       .din5008-footer-spacer {
         height: var(--din5008-footer-space, 24mm) !important;
+      }
+
+      .pinned-footer-document {
+        min-height: auto !important;
+      }
+      .pinned-footer {
+        position: fixed !important;
+        left: 0 !important;
+        right: 0 !important;
+        bottom: 0 !important;
+        background: #ffffff !important;
+      }
+      .pinned-footer-spacer {
+        height: var(--pinned-footer-space, 18mm) !important;
       }
 
       table {
