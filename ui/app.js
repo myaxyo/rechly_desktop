@@ -2116,6 +2116,24 @@
       return labels[lower] || raw;
     }
 
+    function legalFormTokens(value) {
+      return String(value ?? '').toLocaleLowerCase('de').replace(/\./g, ' ').split(/\s+/).filter(Boolean);
+    }
+    /**
+     * Legal form for the letterhead, or '' when the company name already ends with it
+     * ("Beispiel GmbH" + "GmbH", "Muster e. K." + "e.K."): case-insensitive, dots ignored.
+     */
+    function headerLegalForm(comp) {
+      const legal = String(comp?.legal_form ?? '').trim();
+      const form = legalFormTokens(legal).join('');
+      if (!form) return '';
+      const nameTokens = legalFormTokens(comp?.name);
+      for (let i = 0; i < nameTokens.length; i++) {
+        if (nameTokens.slice(i).join('') === form) return '';
+      }
+      return legal;
+    }
+
     // A paid invoice must not ask for payment again: no due date, no transfer request.
     const BUILTIN_PAYMENT_TERMS = new Set(['Zahlbar innerhalb von 14 Tagen ohne Abzug.', 'Zahlbar innerhalb von 14 Tagen.']);
     const PAID_INVOICE_NOTE = 'Diese Rechnung wurde bereits bezahlt – vielen Dank.';
@@ -2182,6 +2200,7 @@
       const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
+      const letterheadSubline = [esc(headerLegalForm(comp) || (String(comp.legal_form ?? '').trim() ? '' : 'Unternehmen')), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ');
       const footerContacts = companyFooterContacts(comp, { includeEmail: true });
       const bank2 = secondBankAccount(comp);
       const footerLines = Math.max(
@@ -2198,8 +2217,8 @@
                   <!-- DIN 5008 Form B Top Letterhead Band (32mm; +13mm page top = 45mm address window top, same as the screen padding) -->
                   <div class="din5008-letterhead">
                     <div>
-                      <div style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.2;">${esc(comp.name || 'Meine Firma')}</div>
-                      <div style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Unternehmen')}${sellerIdText ? ` · ${esc(sellerIdText)}` : ''}</div>
+                      <div class="template-company-name" style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.1;">${esc(comp.name || 'Meine Firma')}</div>
+                      ${letterheadSubline ? `<div class="template-company-subline" style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${letterheadSubline}</div>` : ''}
                     </div>
                     ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${logoStyle}"></div>` : ''}
                   </div>
@@ -2222,35 +2241,36 @@
                     </div>
 
                     <div class="din5008-info-block">
-                      <table style="width: 100%; font-size: 8.5pt; border-collapse: collapse;">
+                      <table class="din5008-info-table" style="width: 100%; font-size: 8.5pt; border-collapse: collapse; table-layout: fixed;">
+                        <colgroup><col style="width: 27mm;"><col></colgroup>
                         <tr>
-                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.number}:</td>
-                          <td style="font-weight: 700; text-align: right; padding: 2px 0; overflow-wrap: anywhere;">${invNum}</td>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${printLabels.number}:</td>
+                          <td style="font-weight: 700; text-align: right; padding: 2px 0; vertical-align: top; overflow-wrap: anywhere;">${invNum}</td>
                         </tr>
                         <tr>
-                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.date}:</td>
-                          <td style="text-align: right; padding: 2px 0;">${esc(dateLabel(inv.issue_date))}</td>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${printLabels.date}:</td>
+                          <td style="text-align: right; padding: 2px 0; vertical-align: top; overflow-wrap: anywhere;">${esc(dateLabel(inv.issue_date))}</td>
                         </tr>
                         ${printLabels.showDelivery ? `<tr>
-                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">Liefer-/Leistung:</td>
-                          <td style="text-align: right; padding: 2px 0;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</td>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">Liefer-/Leistung:</td>
+                          <td style="text-align: right; padding: 2px 0; vertical-align: top; overflow-wrap: anywhere;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</td>
                         </tr>` : ''}
                         ${isPaid ? `<tr>
-                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${paidEntry.label}:</td>
-                          <td style="font-weight: 600; color: #059669; text-align: right; padding: 2px 0;">${esc(paidEntry.value)}</td>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${paidEntry.label}:</td>
+                          <td style="font-weight: 600; color: #059669; text-align: right; padding: 2px 0; vertical-align: top; overflow-wrap: anywhere;">${esc(paidEntry.value)}</td>
                         </tr>` : `<tr>
-                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${printLabels.due}:</td>
-                          <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0;">${esc(dateLabel(inv.due_date))}</td>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${printLabels.due}:</td>
+                          <td style="font-weight: 600; color: #dc2626; text-align: right; padding: 2px 0; vertical-align: top; overflow-wrap: anywhere;">${esc(dateLabel(inv.due_date))}</td>
                         </tr>`}
                         ${client.vat_id ? `
                         <tr>
-                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">USt-IdNr. Kunde:</td>
-                          <td style="text-align: right; padding: 2px 0; font-size: 8pt; overflow-wrap: anywhere;">${esc(client.vat_id)}</td>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">USt-IdNr. Kunde:</td>
+                          <td style="text-align: right; padding: 2px 0; vertical-align: top; font-size: 8pt; overflow-wrap: anywhere;">${esc(client.vat_id)}</td>
                         </tr>` : ''}
                         ${documentReferenceEntries(inv).map(ref => `
                         <tr>
-                          <td style="color: #64748b; padding: 2px 4px 2px 0; white-space: nowrap;">${ref.label}:</td>
-                          <td style="text-align: right; padding: 2px 0; font-size: 8pt; overflow-wrap: anywhere;">${esc(ref.value)}</td>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${ref.label}:</td>
+                          <td style="text-align: right; padding: 2px 0; vertical-align: top; font-size: 8pt; overflow-wrap: anywhere;">${esc(ref.value)}</td>
                         </tr>`).join('')}
                       </table>
                     </div>
@@ -2370,12 +2390,12 @@
           <table class="pinned-page-frame"><tbody><tr><td>
 
           <!-- Top Modern Header Banner -->
-          <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
-            <div style="display: flex; align-items: center; gap: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
+            <div style="display: flex; align-items: flex-start; gap: 16px;">
               ${comp.logo_base64 ? `<img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('modern', comp.logo_size)}">` : ''}
               <div>
-                <div style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px;">${esc(comp.name || 'Meine Firma')}</div>
-                <div style="font-size: 9pt; color: #64748b; margin-top: 2px;">${esc(comp.legal_form || 'Business')} • ${esc(comp.city || '')}${sellerIdText ? ` • ${esc(sellerIdText)}` : ''}</div>
+                <div class="template-company-name" style="font-size: 20pt; font-weight: 900; color: #0f172a; letter-spacing: -0.5px; line-height: 1.1;">${esc(comp.name || 'Meine Firma')}</div>
+                <div class="template-company-subline" style="font-size: 9pt; color: #64748b; margin-top: 2px;">${[esc(headerLegalForm(comp) || (String(comp.legal_form ?? '').trim() ? '' : 'Business')), esc(comp.city || ''), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' • ')}</div>
               </div>
             </div>
             <div style="text-align: right;">
@@ -2515,8 +2535,8 @@
           <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 45px;">
             <div>
               ${comp.logo_base64 ? `<div style="margin-bottom: 12px;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="Firmenlogo" style="${getTemplateLogoStyle('minimal', comp.logo_size)}"></div>` : ''}
-              <div style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${esc(comp.name || 'Meine Firma')}</div>
-              <div style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${esc(comp.legal_form || '')}${sellerIdText ? `${comp.legal_form ? ' · ' : ''}${esc(sellerIdText)}` : ''}</div>
+              <div class="template-company-name" style="font-size: 24pt; font-weight: 300; letter-spacing: -0.5px; color: #0f172a;">${esc(comp.name || 'Meine Firma')}</div>
+              <div class="template-company-subline" style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${[esc(headerLegalForm(comp)), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ')}</div>
             </div>
             <div style="text-align: right;">
               <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600;">${printLabels.titleCaps}</div>
