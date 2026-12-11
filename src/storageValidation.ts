@@ -306,7 +306,7 @@ export function validateStore(raw: unknown): StoreData {
           if (!object(item)) fail("Ungültige Position.");
           fields(
             item,
-            ["id", "description", "unit_of_measure", "delivery_date", "delivery_date_until"],
+            ["id", "description", "long_description", "unit_of_measure", "delivery_date", "delivery_date_until"],
             [
               "quantity",
               "price",
@@ -418,7 +418,7 @@ export function validateStore(raw: unknown): StoreData {
         if (!object(item)) fail("Ungültige Vorlage-Position.");
         fields(
           item,
-          ["id", "description", "unit_of_measure", "delivery_date", "delivery_date_until"],
+          ["id", "description", "long_description", "unit_of_measure", "delivery_date", "delivery_date_until"],
           ["quantity", "price", "tax_rate_percent", "discount_percent", "total"],
         );
         if (item.is_discount !== undefined && typeof item.is_discount !== "boolean")

@@ -40,7 +40,10 @@ export interface Company {
 
 export interface InvoiceItem {
     id?: string;
+    /** Item name (BT-153), printed in bold. */
     description: string;
+    /** Optional multi-line item description (BT-154), printed below the name. */
+    long_description?: string;
     quantity: number;
     unit_of_measure?: string;
     price: number;

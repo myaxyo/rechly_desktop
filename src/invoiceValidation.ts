@@ -48,6 +48,23 @@ function applyNormalizedReferences<T extends {
     }
 }
 
+export const MAX_ITEM_LONG_DESCRIPTION_LENGTH = 2000;
+
+/** Optional multi-line item description (BT-154): keeps line breaks, rejects other control characters. */
+export function normalizeItemLongDescription(value: unknown): string | undefined {
+    if (value === undefined || value === null) return undefined;
+    if (typeof value !== 'string') throw new Error('Die Positionsbeschreibung muss Text sein.');
+    const text = value.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim();
+    if (!text) return undefined;
+    if (/[\x00-\x08\x0B-\x1F\x7F]/.test(text)) {
+        throw new Error('Die Positionsbeschreibung darf keine Steuerzeichen enthalten.');
+    }
+    if (text.length > MAX_ITEM_LONG_DESCRIPTION_LENGTH) {
+        throw new Error(`Die Positionsbeschreibung darf maximal ${MAX_ITEM_LONG_DESCRIPTION_LENGTH} Zeichen lang sein.`);
+    }
+    return text;
+}
+
 export interface ValidatedItemsSummary {
     items: InvoiceItem[];
     subtotal: number;
@@ -129,6 +146,9 @@ export function validateDocumentItems(
         if (item.is_discount !== undefined) {
             cleanedItem.is_discount = Boolean(item.is_discount);
         }
+        const longDescription = normalizeItemLongDescription(item.long_description);
+        if (longDescription) cleanedItem.long_description = longDescription;
+        else delete cleanedItem.long_description;
         if (itemDeliveryDate) cleanedItem.delivery_date = itemDeliveryDate;
         else delete cleanedItem.delivery_date;
         if (itemDeliveryDateUntil) cleanedItem.delivery_date_until = itemDeliveryDateUntil;

@@ -593,6 +593,7 @@
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
         items: (source.items || []).map(it => ({
           description: it.description || '',
+          ...(it.long_description ? { long_description: it.long_description } : {}),
           quantity: it.quantity || 1,
           unit_of_measure: it.unit_of_measure || 'Stunde',
           price: it.price || 0,
@@ -642,6 +643,7 @@
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
         items: (source.items || []).map(it => ({
           description: it.description || '',
+          ...(it.long_description ? { long_description: it.long_description } : {}),
           quantity: it.quantity || 1,
           unit_of_measure: it.unit_of_measure || 'Stunde',
           price: it.price || 0,
@@ -743,6 +745,7 @@
         ...(tpl.buyer_reference ? { buyer_reference: tpl.buyer_reference } : {}),
         items: (tpl.items || []).map(it => ({
           description: it.description || '',
+          ...(it.long_description ? { long_description: it.long_description } : {}),
           quantity: it.quantity || 1,
           unit_of_measure: it.unit_of_measure || 'Stunde',
           price: it.price || 0,
@@ -792,7 +795,8 @@
             it.tax_rate_percent !== undefined ? it.tax_rate_percent : 19,
             it.delivery_date || '',
             it.delivery_date_until || '',
-            Boolean(it.is_discount)
+            Boolean(it.is_discount),
+            it.long_description || ''
           );
         }
         calculateTotals();
@@ -815,6 +819,7 @@
       const items = [];
       rows.forEach(tr => {
         const desc = tr.querySelector('.item-desc')?.value.trim();
+        const longDesc = (tr.querySelector('.item-long-desc')?.value || '').replace(/\r\n?/g, '\n').trim();
         const qty = parseDecimalInput(tr.querySelector('.item-qty')?.value) || 1;
         const unit = tr.querySelector('.item-unit')?.value.trim() || 'Stück';
         const price = parseDecimalInput(tr.querySelector('.item-price')?.value) || 0;
@@ -829,6 +834,7 @@
             price,
             tax_rate_percent: vat,
           };
+          if (longDesc) item.long_description = longDesc;
           if (tr.dataset.discount === '1') item.is_discount = true;
           if (dDate) item.delivery_date = dDate;
           if (dUntil) item.delivery_date_until = dUntil;
@@ -968,6 +974,7 @@
       if (itemsSource) {
         initialItemRows = itemsSource.map(it => buildInvoiceItemRowHtml({
           description: it.description || '',
+          long_description: it.long_description || '',
           quantity: it.quantity ?? 1,
           unit_of_measure: it.unit_of_measure || 'Stunde',
           price: it.price ?? 0,
@@ -1284,6 +1291,7 @@
           <td style="text-align:center;"><input type="checkbox" class="item-select-cb" aria-label="Position auswählen" onchange="updateInvoiceItemBulkBar()"></td>
           <td>
             <input type="text" class="item-desc" value="${esc(item.description || '')}" style="width:100%">
+            <textarea class="item-long-desc" rows="${Math.min(6, Math.max(1, String(item.long_description || '').split('\n').length))}" maxlength="2000" aria-label="Positionsbeschreibung (optional)" placeholder="Beschreibung (optional, z. B. Artikel- oder EAN-Nr.) – erscheint unter der Bezeichnung" style="width:100%; margin-top:4px; font-size:12px; resize:vertical; font-family:inherit;">${esc(item.long_description || '')}</textarea>
             <div class="item-period-row" style="margin-top:4px; display:flex; align-items:center; gap:6px; font-size:11px; color:#64748b;">
               <span>Leistungszeitraum (optional):</span>
               <input type="date" class="item-delivery-date" value="${esc(dDate)}" title="Leistungsdatum von" style="font-size:11px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px; max-width:130px;">
@@ -1314,6 +1322,7 @@
     function readInvoiceItemRow(tr) {
       return {
         description: tr.querySelector('.item-desc')?.value ?? '',
+        long_description: tr.querySelector('.item-long-desc')?.value ?? '',
         quantity: tr.querySelector('.item-qty')?.value ?? 1,
         unit_of_measure: tr.querySelector('.item-unit')?.value ?? 'Stunde',
         price: tr.querySelector('.item-price')?.value ?? 0,
@@ -1324,11 +1333,12 @@
       };
     }
 
-    function addInvoiceItemRow(desc = '', qty = 1, unit = 'Stunde', price = 0, vat = 19, dDate = '', dUntil = '', isDiscount = false) {
+    function addInvoiceItemRow(desc = '', qty = 1, unit = 'Stunde', price = 0, vat = 19, dDate = '', dUntil = '', isDiscount = false, longDesc = '') {
       const tbody = document.getElementById('inv-items-body');
       if (!tbody) return;
       const tr = createInvoiceItemRowElement({
         description: desc,
+        long_description: longDesc,
         quantity: qty,
         unit_of_measure: unit,
         price,
@@ -1437,6 +1447,14 @@
       showToast(`${selectedRows.length} ${selectedRows.length === 1 ? 'Position' : 'Positionen'} entfernt.`);
     }
 
+    /** A saved product becomes name (bold) + optional description on the line. */
+    function productLineTexts(product) {
+      const name = String(product?.name || '').trim();
+      const description = String(product?.description || '').replace(/\r\n?/g, '\n').trim();
+      if (!name) return { description, long_description: '' };
+      return { description: name, long_description: description && description !== name ? description : '' };
+    }
+
     function addProductItem(productId) {
       const product = (currentStore.products || []).find(pr => pr.id === productId);
       if (!product) return;
@@ -1447,7 +1465,8 @@
         placeholder.remove();
       }
       const vat = product.tax_rate_percent !== undefined ? product.tax_rate_percent : 19;
-      addInvoiceItemRow(product.name || product.description || '', 1, product.unit_of_measure || 'Stück', product.price || 0, vat);
+      const { description, long_description } = productLineTexts(product);
+      addInvoiceItemRow(description, 1, product.unit_of_measure || 'Stück', product.price || 0, vat, '', '', false, long_description);
       const lastQty = document.querySelector('#inv-items-body tr:last-child .item-qty');
       if (lastQty) { lastQty.focus(); lastQty.select(); }
     }
@@ -1690,6 +1709,7 @@
         const items = [];
         document.querySelectorAll('#inv-items-body tr').forEach(tr => {
           const desc = tr.querySelector('.item-desc').value.trim();
+          const longDesc = (tr.querySelector('.item-long-desc')?.value || '').replace(/\r\n?/g, '\n').trim();
           let qty = parseDecimalInput(tr.querySelector('.item-qty').value);
           let price = parseDecimalInput(tr.querySelector('.item-price').value);
           const vat = parseDecimalInput(tr.querySelector('.item-vat').value) || 0;
@@ -1710,6 +1730,7 @@
               price,
               tax_rate_percent: vat,
             };
+            if (longDesc) itObj.long_description = longDesc;
             if (tr.dataset.discount === '1') itObj.is_discount = true;
             if (itDDate) itObj.delivery_date = itDDate;
             if (itDUntil) itObj.delivery_date_until = itDUntil;
@@ -2566,8 +2587,11 @@
     function invoicePositionDescription(item, company, showVatNote = true) {
       const detail = [item.discount_percent ? `${formatPercentLabel(item.discount_percent)} Rabatt` : '', company.is_small_business || !showVatNote ? '' : `${formatPercentLabel(item.tax_rate_percent ?? 0)} USt.`].filter(Boolean).join(' · ');
       const period = formatServicePeriod(item.delivery_date, item.delivery_date_until);
-      const periodHtml = period ? `<br><small style="color: #64748b;">Leistungszeitraum: ${esc(period)}</small>` : '';
-      return `${esc(item.description || '')}${detail ? `<br><small>${detail}</small>` : ''}${periodHtml}`;
+      const longText = String(item.long_description || '').replace(/\r\n?/g, '\n').trim();
+      const longHtml = longText ? `<div class="item-long-description" style="font-weight: 400; color: #475569; font-size: 0.92em; margin-top: 2px;">${esc(longText).replace(/\n/g, '<br>')}</div>` : '';
+      const detailHtml = detail ? `<div style="font-weight: 400;"><small>${detail}</small></div>` : '';
+      const periodHtml = period ? `<div style="font-weight: 400;"><small style="color: #64748b;">Leistungszeitraum: ${esc(period)}</small></div>` : '';
+      return `<b class="item-name">${esc(item.description || '')}</b>${longHtml}${detailHtml}${periodHtml}`;
     }
     let paymentPreviewVersion = 0;
     async function previewDocument(kind, id) {
@@ -2598,7 +2622,7 @@
         const modernItems = (inv.items || []).map((it, idx) => `
           <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
             <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
-            <td style="padding: 10px 12px;"><b>${invoicePositionDescription(it, comp, showLineVat)}</b></td>
+            <td style="padding: 10px 12px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
             <td style="padding: 10px 12px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it))}</td>
@@ -2621,7 +2645,7 @@
         const classicItems = (inv.items || []).map((it, idx) => `
           <tr style="border-bottom: 1px solid #f1f5f9;">
             <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
-            <td style="padding: 10px 6px;"><b>${invoicePositionDescription(it, comp, showLineVat)}</b></td>
+            <td style="padding: 10px 6px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
             <td style="padding: 10px 6px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(it.unit_of_measure || '')}</td>
             <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
             <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it))}</td>

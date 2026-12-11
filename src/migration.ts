@@ -32,6 +32,7 @@ import type {
     StoreData,
 } from "./types";
 import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
+import { normalizeItemLongDescription } from "./invoiceValidation";
 
 export type MigrationEntityType =
     | "clients"
@@ -257,6 +258,7 @@ export interface NormalizedMigrationProduct {
 
 export interface NormalizedMigrationInvoiceItem {
     description: string;
+    long_description?: string;
     quantity: number;
     unit_of_measure: string;
     price: number;
@@ -2897,6 +2899,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 tax_amount: taxAmount,
                 total,
                 ...(it.is_discount ? { is_discount: true } : {}),
+                ...(it.long_description ? { long_description: it.long_description } : {}),
             };
         });
 
@@ -2954,6 +2957,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
                 tax_amount: taxAmount,
                 total,
                 ...(it.is_discount ? { is_discount: true } : {}),
+                ...(it.long_description ? { long_description: it.long_description } : {}),
             };
         });
 
@@ -3007,6 +3011,15 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
         offers,
         expenses,
     };
+}
+
+function importedLongDescription(raw: unknown): { long_description?: string } {
+    try {
+        const text = normalizeItemLongDescription(raw);
+        return text ? { long_description: text } : {};
+    } catch {
+        return {};
+    }
 }
 
 function toDesktopCountryIso(raw: string | undefined): string {
@@ -3341,6 +3354,7 @@ export function executeMigrationImport(
                 tax_rate_percent: tax,
                 discount_percent: discount,
                 ...(it.is_discount ? { is_discount: true } : {}),
+                ...importedLongDescription(it.long_description),
                 total,
             };
         });
@@ -3443,6 +3457,7 @@ export function executeMigrationImport(
                     tax_rate_percent: tax,
                     discount_percent: discount,
                     ...(it.is_discount ? { is_discount: true } : {}),
+                    ...importedLongDescription(it.long_description),
                     total,
                 };
             },
