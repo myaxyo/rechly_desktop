@@ -9,7 +9,7 @@ import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, do
 import { randomUUID } from "node:crypto";
 import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
-import { parseDeliveryLocations, parseIdentifier } from "./identifiers";
+import { parseCountryCode, parseDeliveryLocations, parseIdentifier } from "./identifiers";
 import { invoicePaymentQr } from "./invoicePayment";
 import {
     app,
@@ -618,6 +618,7 @@ ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
         created_at: Date.now(),
         ...data,
     };
+    newClient.country = parseCountryCode(newClient.country);
     const buyerId = parseIdentifier(newClient.buyer_identifier);
     if (buyerId) newClient.buyer_identifier = buyerId;
     else delete newClient.buyer_identifier;
@@ -633,6 +634,7 @@ ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
     const idx = clients.findIndex((c) => c.id === id);
     if (idx !== -1) {
         const merged: Client = { ...clients[idx], ...data };
+        if ("country" in data) merged.country = parseCountryCode(data.country);
         if ("buyer_identifier" in data) {
             const buyerId = parseIdentifier(data.buyer_identifier);
             if (buyerId) merged.buyer_identifier = buyerId;

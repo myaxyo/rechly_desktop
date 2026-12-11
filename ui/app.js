@@ -2107,13 +2107,41 @@
       return `${map[size]} object-fit: contain; display: block;`;
     }
 
+    // ISO 3166-1 alpha-2 codes accepted for clients (same list as ISO_COUNTRY_CODES in src/identifiers.ts).
+    const CLIENT_COUNTRY_CODES = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
+    const COUNTRY_DISPLAY_NAMES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['de'], { type: 'region' }) : null;
+    const COUNTRY_ALIASES = { deutschland: 'DE', germany: 'DE', deu: 'DE', 'österreich': 'AT', oesterreich: 'AT', austria: 'AT', schweiz: 'CH', switzerland: 'CH', uk: 'GB', 'vereinigtes königreich': 'GB', usa: 'US' };
+    function countryNameDe(code) {
+      try { return COUNTRY_DISPLAY_NAMES?.of(code) || code; } catch { return code; }
+    }
+    /** ISO code of a stored client country: missing = DE (legacy clients); '' if it cannot be resolved. */
+    function clientCountryCode(raw) {
+      const text = String(raw ?? '').trim();
+      if (!text) return 'DE';
+      const upper = text.toUpperCase();
+      if (CLIENT_COUNTRY_CODES.includes(upper)) return upper;
+      const lower = text.toLocaleLowerCase('de');
+      if (COUNTRY_ALIASES[lower]) return COUNTRY_ALIASES[lower];
+      return CLIENT_COUNTRY_CODES.find(code => countryNameDe(code).toLocaleLowerCase('de') === lower) || '';
+    }
+    /** Country <option>s with German names: Deutschland first, then alphabetical. */
+    function clientCountryOptionsHtml(selectedRaw) {
+      const selected = clientCountryCode(selectedRaw);
+      const raw = String(selectedRaw ?? '').trim();
+      const others = CLIENT_COUNTRY_CODES.filter(code => code !== 'DE')
+        .map(code => ({ code, name: countryNameDe(code) }))
+        .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+      const option = ({ code, name }) => `<option value="${code}"${code === selected ? ' selected' : ''}>${esc(name)} (${code})</option>`;
+      const unknown = !selected ? `<option value="${esc(raw)}" selected>${esc(raw)} – bitte Land auswählen</option>` : '';
+      return unknown + option({ code: 'DE', name: countryNameDe('DE') }) + others.map(option).join('');
+    }
+    /** Country line of a recipient address: only for non-DE, in capitals (DIN 5008). */
     function formatForeignCountry(country) {
       const raw = String(country ?? '').trim();
       if (!raw) return '';
-      const lower = raw.toLowerCase();
-      if (lower === 'de' || lower === 'deutschland' || lower === 'germany') return '';
-      const labels = { at: 'Österreich', ch: 'Schweiz', fr: 'Frankreich', nl: 'Niederlande', be: 'Belgien', lu: 'Luxemburg', it: 'Italien', es: 'Spanien', pl: 'Polen', dk: 'Dänemark', cz: 'Tschechien', gb: 'Vereinigtes Königreich', uk: 'Vereinigtes Königreich', us: 'USA' };
-      return labels[lower] || raw;
+      const code = clientCountryCode(raw);
+      if (code === 'DE') return '';
+      return (code ? countryNameDe(code) : raw).toLocaleUpperCase('de');
     }
 
     function legalFormTokens(value) {
@@ -2415,6 +2443,7 @@
                 ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
                 ${esc(client.address_line1 || '')}<br>
                 ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                ${formatForeignCountry(client.country) ? `<br>${esc(formatForeignCountry(client.country))}` : ''}
                 ${buyerIdText ? `<br><span style="font-size:8pt; color:#64748b;">${esc(buyerIdText)}</span>` : ''}
                 ${client.leitweg_id ? `<br><span style="font-size:8pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
                 ${deliveryText ? `<br><span style="font-size:8pt; color:#475569;"><b>Lieferort:</b> ${esc(deliveryText)}</span>` : ''}
@@ -2551,6 +2580,7 @@
               <div style="font-weight: 600; color: #0f172a;">${esc(client.name || 'Kunde')}</div>
               ${client.contact_person ? `<div style="color: #64748b; font-size: 8.5pt;">${esc(client.contact_person)}</div>` : ''}
               <div style="color: #64748b; font-size: 8.5pt;">${esc(client.city || '')}</div>
+              ${formatForeignCountry(client.country) ? `<div style="color: #64748b; font-size: 8.5pt;">${esc(formatForeignCountry(client.country))}</div>` : ''}
               ${buyerIdText ? `<div style="color: #94a3b8; font-size: 7.5pt;">${esc(buyerIdText)}</div>` : ''}
               ${client.leitweg_id ? `<div style="color: #94a3b8; font-size: 7.5pt;">Leitweg-ID: ${esc(client.leitweg_id)}</div>` : ''}
             </div>
@@ -2870,6 +2900,8 @@
       document.getElementById('modal-client-address').value = '';
       document.getElementById('modal-client-plz').value = '';
       document.getElementById('modal-client-city').value = '';
+      const countryEl = document.getElementById('modal-client-country');
+      if (countryEl) countryEl.innerHTML = clientCountryOptionsHtml('DE');
       document.getElementById('modal-client-vat').value = '';
       document.getElementById('modal-client-leitweg').value = '';
       const glnEl = document.getElementById('modal-client-gln-value');
@@ -2895,6 +2927,8 @@
       document.getElementById('modal-client-address').value = c.address_line1 || '';
       document.getElementById('modal-client-plz').value = c.postal_code || '';
       document.getElementById('modal-client-city').value = c.city || '';
+      const countryEl = document.getElementById('modal-client-country');
+      if (countryEl) countryEl.innerHTML = clientCountryOptionsHtml(c.country);
       document.getElementById('modal-client-vat').value = c.vat_id || '';
       document.getElementById('modal-client-leitweg').value = c.leitweg_id || '';
       const glnEl = document.getElementById('modal-client-gln-value');
@@ -2919,6 +2953,12 @@
       const address_line1 = document.getElementById('modal-client-address').value.trim();
       const postal_code = document.getElementById('modal-client-plz').value.trim();
       const city = document.getElementById('modal-client-city').value.trim();
+      const country = (document.getElementById('modal-client-country')?.value || 'DE').trim().toUpperCase();
+      if (!CLIENT_COUNTRY_CODES.includes(country)) {
+        showToast('Bitte wählen Sie ein Land aus.', 'error');
+        document.getElementById('modal-client-country')?.focus();
+        return;
+      }
       const vat_id = document.getElementById('modal-client-vat').value.trim();
       const leitweg_id = document.getElementById('modal-client-leitweg').value.trim();
 
@@ -2956,7 +2996,7 @@
       }
 
       const clientData = {
-        name, contact_person, email, address_line1, postal_code, city, vat_id, leitweg_id,
+        name, contact_person, email, address_line1, postal_code, city, country, vat_id, leitweg_id,
         buyer_identifier,
         delivery_locations,
       };

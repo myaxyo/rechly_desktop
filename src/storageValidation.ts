@@ -261,6 +261,8 @@ export function validateStore(raw: unknown): StoreData {
         }
       }
       if (name === "clients") {
+        // Historical clients may hold a country name or nothing (= DE); new ones store ISO codes.
+        fields(r, ["country"]);
         if (r.buyer_identifier !== undefined && r.buyer_identifier !== null) {
           try {
             const parsed = parseIdentifier(r.buyer_identifier);

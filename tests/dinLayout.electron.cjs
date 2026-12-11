@@ -123,7 +123,7 @@ const SVG_LOGO =
         assert.notEqual(geom.retTextOverflow, "ellipsis", "Return address must not truncate with ellipsis");
         assert.equal(geom.retWhiteSpace, "normal", "Return address must wrap");
         assert.ok(geom.retText.includes("Dresden-Klotzsche"), "Full long return address visible");
-        assert.ok(geom.addrText.includes("Österreich"), "Non-DE country displayed in recipient block");
+        assert.ok(geom.addrText.includes("ÖSTERREICH"), "Non-DE country displayed in recipient block (DIN 5008: capitals)");
 
         // Verify logo scales down for small and up for large
         const heights = {};
