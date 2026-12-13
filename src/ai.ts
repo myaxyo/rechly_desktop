@@ -1,3 +1,4 @@
+import { T } from "./i18n";
 /**
  * Rechly Desktop AI Engine
  * Supports:
@@ -137,7 +138,7 @@ function makeHttpRequest(
             req.on("error", (err) => reject(err));
             req.on("timeout", () => {
                 req.destroy();
-                reject(new Error("Timeout bei der Verbindung zur KI-Schnittstelle (15s)"));
+                reject(new Error(T("Timeout bei der Verbindung zur KI-Schnittstelle (15s)")));
             });
 
             if (payload) {
@@ -329,7 +330,7 @@ export function pullOllamaModel(
                 if (res.statusCode !== 200) {
                     let errBody = "";
                     res.on("data", (c) => (errBody += c));
-                    res.on("end", () => finish({ success: false, error: `Ollama HTTP ${res.statusCode}: ${errBody}` }));
+                    res.on("end", () => finish({ success: false, error: T('Ollama HTTP {0}: {1}', [res.statusCode, errBody]) }));
                     return;
                 }
                 let buffer = "";
@@ -362,14 +363,14 @@ export function pullOllamaModel(
                     }
                 });
                 res.on("end", () =>
-                    finish(lastStatus === "success" ? { success: true } : { success: false, error: "Download abgebrochen" })
+                    finish(lastStatus === "success" ? { success: true } : { success: false, error: T("Download abgebrochen") })
                 );
             }
         );
 
         req.on("timeout", () => {
             req.destroy();
-            finish({ success: false, error: "Keine Antwort von Ollama (Timeout)" });
+            finish({ success: false, error: T("Keine Antwort von Ollama (Timeout)") });
         });
         req.on("error", (err) => finish({ success: false, error: err.message }));
         req.write(body);
@@ -409,7 +410,7 @@ export async function deleteOllamaModel(
                 return { success: true };
             }
         }
-        return { success: false, error: `Ollama HTTP ${res.status}: ${res.body}` };
+        return { success: false, error: T('Ollama HTTP {0}: {1}', [res.status, res.body]) };
     } catch (err) {
         return { success: false, error: errorMessage(err) };
     }
@@ -422,7 +423,7 @@ export async function testOpenAi(
     model = "gpt-4o-mini"
 ): Promise<ConnectionTestResult> {
     if (!apiKey || !apiKey.trim()) {
-        return { success: false, error: "Kein API-Key angegeben" };
+        return { success: false, error: T("Kein API-Key angegeben") };
     }
     try {
         const res = await makeHttpRequest("https://api.openai.com/v1/models", {
@@ -432,11 +433,11 @@ export async function testOpenAi(
             },
         });
         if (res.status === 200) {
-            return { success: true, message: "Verbindung zu OpenAI erfolgreich!" };
+            return { success: true, message: T("Verbindung zu OpenAI erfolgreich!") };
         } else if (res.status === 401) {
-            return { success: false, error: "Ungültiger OpenAI API-Key (401)" };
+            return { success: false, error: T("Ungültiger OpenAI API-Key (401)") };
         }
-        return { success: false, error: `OpenAI Status: ${res.status}` };
+        return { success: false, error: T('OpenAI Status: {0}', [res.status]) };
     } catch (err) {
         return { success: false, error: errorMessage(err) };
     }
@@ -512,7 +513,7 @@ export async function testAnthropic(
     model = "claude-3-5-sonnet-20241022"
 ): Promise<ConnectionTestResult> {
     if (!apiKey || !apiKey.trim()) {
-        return { success: false, error: "Kein API-Key angegeben" };
+        return { success: false, error: T("Kein API-Key angegeben") };
     }
     try {
         const res = await makeHttpRequest(
@@ -532,11 +533,11 @@ export async function testAnthropic(
             }
         );
         if (res.status === 200) {
-            return { success: true, message: "Verbindung zu Anthropic Claude erfolgreich!" };
+            return { success: true, message: T("Verbindung zu Anthropic Claude erfolgreich!") };
         } else if (res.status === 401) {
-            return { success: false, error: "Ungültiger Anthropic API-Key (401)" };
+            return { success: false, error: T("Ungültiger Anthropic API-Key (401)") };
         }
-        return { success: false, error: `Anthropic Status: ${res.status}` };
+        return { success: false, error: T('Anthropic Status: {0}', [res.status]) };
     } catch (err) {
         return { success: false, error: errorMessage(err) };
     }

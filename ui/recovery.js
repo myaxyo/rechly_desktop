@@ -8,7 +8,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     const restored = await StorageUI.importBackup();
     if (restored) {
       document.getElementById("recovery-message").textContent =
-        "Daten wiederhergestellt. Starten Sie die App jetzt neu.";
+        T("Daten wiederhergestellt. Starten Sie die App jetzt neu.");
       document.getElementById("recover-backup").disabled = true;
     }
   };
@@ -22,17 +22,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       for (const profile of others) {
         const button = document.createElement("button");
         button.className = "btn btn-secondary";
-        button.textContent = `Firma „${profile.name}“ öffnen`;
+        button.textContent = T('Firma „{0}“ öffnen', [profile.name]);
         button.onclick = async () => {
           button.disabled = true;
           try {
             const result = await window.rechly.switchCompany(profile.id, true);
             if (result.success)
               document.getElementById("recovery-message").textContent =
-                "Firma wird geöffnet …";
+                T("Firma wird geöffnet …");
             else {
               document.getElementById("recovery-message").textContent =
-                result.reason || "Die Firma konnte nicht geöffnet werden.";
+                result.reason || T("Die Firma konnte nicht geöffnet werden.");
               button.disabled = false;
             }
           } catch (error) {

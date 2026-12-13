@@ -76,21 +76,21 @@ describe("Company Logo Integration & Parity", () => {
 
         // Classic template embeds escaped logo when present
         assert.ok(
-            uiHtml.includes('comp.logo_base64 ? `<div') && uiHtml.includes('src="${esc(comp.logo_base64)}" alt="Firmenlogo"'),
+            uiHtml.includes('comp.logo_base64 ? `<div') && uiHtml.includes('src="${esc(comp.logo_base64)}" alt="${DT(\'Firmenlogo\')}"'),
             "Classic DIN 5008 template must embed logo when comp.logo_base64 is present",
         );
 
         // Modern template embeds escaped logo when present
         assert.ok(
             uiHtml.includes('function getModernInvoiceHtml') &&
-                uiHtml.slice(uiHtml.indexOf('function getModernInvoiceHtml'), uiHtml.indexOf('function getMinimalInvoiceHtml')).includes('src="${esc(comp.logo_base64)}" alt="Firmenlogo"'),
+                uiHtml.slice(uiHtml.indexOf('function getModernInvoiceHtml'), uiHtml.indexOf('function getMinimalInvoiceHtml')).includes('src="${esc(comp.logo_base64)}" alt="${DT(\'Firmenlogo\')}"'),
             "Modern template must embed logo when comp.logo_base64 is present",
         );
 
         // Minimal template embeds escaped logo when present
         assert.ok(
             uiHtml.includes('function getMinimalInvoiceHtml') &&
-                uiHtml.slice(uiHtml.indexOf('function getMinimalInvoiceHtml'), uiHtml.indexOf('function previewInvoice')).includes('src="${esc(comp.logo_base64)}" alt="Firmenlogo"'),
+                uiHtml.slice(uiHtml.indexOf('function getMinimalInvoiceHtml'), uiHtml.indexOf('function previewInvoice')).includes('src="${esc(comp.logo_base64)}" alt="${DT(\'Firmenlogo\')}"'),
             "Minimal template must embed logo when comp.logo_base64 is present",
         );
 

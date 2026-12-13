@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { randomBytes } from "node:crypto";
 import { atomicWrite } from "./backupCrypto";
 import type { DatabaseStore } from "./databaseStore";
+import { T } from "./i18n";
 
 /**
  * Multi-company ("Firmen") registry. Each company owns a fully separate data
@@ -62,13 +63,13 @@ export const DEFAULT_COMPANY_NAME = "Meine Firma";
 
 export function validateCompanyName(raw: unknown): string {
   if (typeof raw !== "string")
-    throw new Error("Bitte geben Sie einen Firmennamen an.");
+    throw new Error(T("Bitte geben Sie einen Firmennamen an."));
   const name = raw.trim();
   if (name.length < 1 || name.length > 80)
-    throw new Error("Der Firmenname muss 1 bis 80 Zeichen lang sein.");
+    throw new Error(T("Der Firmenname muss 1 bis 80 Zeichen lang sein."));
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(name))
-    throw new Error("Der Firmenname enthält ungültige Zeichen.");
+    throw new Error(T("Der Firmenname enthält ungültige Zeichen."));
   return name;
 }
 
@@ -97,37 +98,37 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function parseTimestamp(value: unknown): string {
   if (typeof value !== "string" || Number.isNaN(Date.parse(value)))
-    throw new Error("Ungültiges Datum in profiles.json.");
+    throw new Error(T("Ungültiges Datum in profiles.json."));
   return value;
 }
 
 /** Strictly validate registry JSON; throws on anything unexpected. */
 export function validateRegistry(raw: unknown): CompanyRegistry {
-  if (!isRecord(raw)) throw new Error("profiles.json ist ungültig.");
-  if (raw.version !== 1) throw new Error("Unbekannte profiles.json-Version.");
+  if (!isRecord(raw)) throw new Error(T("profiles.json ist ungültig."));
+  if (raw.version !== 1) throw new Error(T("Unbekannte profiles.json-Version."));
   if (typeof raw.activeProfileId !== "string" || !ID_PATTERN.test(raw.activeProfileId))
-    throw new Error("Ungültige aktive Firma in profiles.json.");
+    throw new Error(T("Ungültige aktive Firma in profiles.json."));
   if (!Array.isArray(raw.profiles) || raw.profiles.length === 0 || raw.profiles.length > 500)
-    throw new Error("profiles.json enthält keine gültige Firmenliste.");
+    throw new Error(T("profiles.json enthält keine gültige Firmenliste."));
   const profiles: CompanyProfile[] = [];
   const ids = new Set<string>();
   const dirs = new Set<string>();
   for (const entry of raw.profiles) {
-    if (!isRecord(entry)) throw new Error("Ungültiger Firmeneintrag in profiles.json.");
+    if (!isRecord(entry)) throw new Error(T("Ungültiger Firmeneintrag in profiles.json."));
     const id = entry.id;
     if (typeof id !== "string" || !ID_PATTERN.test(id))
-      throw new Error("Ungültige Firmenkennung in profiles.json.");
+      throw new Error(T("Ungültige Firmenkennung in profiles.json."));
     const relativeDir = entry.relativeDir;
     if (typeof relativeDir !== "string" || !REL_DIR_PATTERN.test(relativeDir))
-      throw new Error("Ungültiger Firmenordner in profiles.json.");
+      throw new Error(T("Ungültiger Firmenordner in profiles.json."));
     // The default company is pinned to the root; every other company's folder
     // name must be exactly its id, so an entry cannot point anywhere else.
     if (id === DEFAULT_PROFILE_ID && relativeDir !== ".")
-      throw new Error("Die Standardfirma muss im Hauptordner liegen.");
+      throw new Error(T("Die Standardfirma muss im Hauptordner liegen."));
     if (id !== DEFAULT_PROFILE_ID && relativeDir !== `profiles/${id}`)
-      throw new Error("Firmenordner passt nicht zur Firmenkennung.");
+      throw new Error(T("Firmenordner passt nicht zur Firmenkennung."));
     if (ids.has(id) || dirs.has(relativeDir))
-      throw new Error("Doppelte Firma in profiles.json.");
+      throw new Error(T("Doppelte Firma in profiles.json."));
     ids.add(id);
     dirs.add(relativeDir);
     const profile: CompanyProfile = {
@@ -139,15 +140,15 @@ export function validateRegistry(raw: unknown): CompanyRegistry {
     };
     if (entry.color !== undefined) {
       if (typeof entry.color !== "string" || !COLOR_PATTERN.test(entry.color))
-        throw new Error("Ungültige Firmenfarbe in profiles.json.");
+        throw new Error(T("Ungültige Firmenfarbe in profiles.json."));
       profile.color = entry.color;
     }
     profiles.push(profile);
   }
   if (!ids.has(DEFAULT_PROFILE_ID))
-    throw new Error("Die Standardfirma fehlt in profiles.json.");
+    throw new Error(T("Die Standardfirma fehlt in profiles.json."));
   if (!ids.has(raw.activeProfileId))
-    throw new Error("Die aktive Firma fehlt in profiles.json.");
+    throw new Error(T("Die aktive Firma fehlt in profiles.json."));
   return { version: 1, activeProfileId: raw.activeProfileId, profiles };
 }
 
@@ -266,7 +267,7 @@ export class ProfileManager {
    */
   resolveDir(profile: CompanyProfile): string {
     if (!REL_DIR_PATTERN.test(profile.relativeDir))
-      throw new Error("Ungültiger Firmenordner.");
+      throw new Error(T("Ungültiger Firmenordner."));
     const root = path.resolve(this.rootDir);
     const resolved = path.resolve(root, profile.relativeDir);
     const inside = path.relative(root, resolved);
@@ -275,10 +276,10 @@ export class ProfileManager {
         ? resolved !== root
         : inside.startsWith("..") || path.isAbsolute(inside) || inside === ""
     )
-      throw new Error("Der Firmenordner liegt außerhalb des Datenordners.");
+      throw new Error(T("Der Firmenordner liegt außerhalb des Datenordners."));
     if (fs.existsSync(resolved)) {
       if (fs.lstatSync(resolved).isSymbolicLink())
-        throw new Error("Der Firmenordner darf keine Verknüpfung sein.");
+        throw new Error(T("Der Firmenordner darf keine Verknüpfung sein."));
       const realRoot = fs.realpathSync(root);
       const realResolved = fs.realpathSync(resolved);
       const realInside = path.relative(realRoot, realResolved);
@@ -286,7 +287,7 @@ export class ProfileManager {
         realResolved !== realRoot &&
         (realInside.startsWith("..") || path.isAbsolute(realInside))
       )
-        throw new Error("Der Firmenordner liegt außerhalb des Datenordners.");
+        throw new Error(T("Der Firmenordner liegt außerhalb des Datenordners."));
     }
     return resolved;
   }
@@ -325,7 +326,7 @@ export class ProfileManager {
   private assertEnabled(): void {
     if (this.disabled)
       throw new Error(
-        "Gestartet mit --user-data-dir – Firmenwechsel ist hier deaktiviert.",
+        T("Gestartet mit --user-data-dir – Firmenwechsel ist hier deaktiviert."),
       );
   }
 
@@ -339,10 +340,10 @@ export class ProfileManager {
       : randomBytes(8).toString("hex")
     ).toLowerCase();
     if (!/^[a-f0-9]{8,64}$/.test(suffix))
-      throw new Error("Firmenkennung konnte nicht erstellt werden.");
+      throw new Error(T("Firmenkennung konnte nicht erstellt werden."));
     const id = `prof-${suffix}`;
     if (registry.profiles.some((p) => p.id === id))
-      throw new Error("Firmenkennung konnte nicht erstellt werden.");
+      throw new Error(T("Firmenkennung konnte nicht erstellt werden."));
     const at = this.now();
     const profile: CompanyProfile = {
       id,
@@ -386,7 +387,7 @@ export class ProfileManager {
     const name = validateCompanyName(rawName);
     const registry = this.ensureRegistry();
     const profile = registry.profiles.find((p) => p.id === id);
-    if (!profile) throw new Error("Firma nicht gefunden.");
+    if (!profile) throw new Error(T("Firma nicht gefunden."));
     const updated = { ...profile, name };
     this.persist({
       ...registry,
@@ -404,7 +405,7 @@ export class ProfileManager {
     this.assertEnabled();
     const registry = this.ensureRegistry();
     const target = registry.profiles.find((p) => p.id === id);
-    if (!target) throw new Error("Firma nicht gefunden.");
+    if (!target) throw new Error(T("Firma nicht gefunden."));
     if (target.id === registry.activeProfileId) return this.activeProfile();
     const directory = this.resolveDir(target);
     const next = this.options.createStore(directory);

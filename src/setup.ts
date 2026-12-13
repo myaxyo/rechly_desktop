@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import type { OllamaInstallInfo, SystemProfile } from "./types";
+import { T } from "./i18n";
 
 export const OLLAMA_DOWNLOAD_URL = "https://ollama.com/download";
 
@@ -57,7 +58,7 @@ export function detectOllama(): OllamaInstallInfo {
 
 export async function launchOllama(): Promise<{ success: boolean; error?: string }> {
     const { launchPath } = detectOllama();
-    if (!launchPath) return { success: false, error: "Ollama wurde auf diesem Gerät nicht gefunden." };
+    if (!launchPath) return { success: false, error: T("Ollama wurde auf diesem Gerät nicht gefunden.") };
 
     try {
         if (launchPath.endsWith(".app") || launchPath.endsWith("ollama app.exe")) {
@@ -86,7 +87,7 @@ export function getSystemProfile(input?: SystemProfileInput): SystemProfile {
     const arch = input?.arch ?? process.arch;
     const platform = input?.platform ?? process.platform;
     const cpus = input?.cpus ? input.cpus() : os.cpus();
-    const cpuModel = cpus[0]?.model || "Unbekannter Prozessor";
+    const cpuModel = cpus[0]?.model || T("Unbekannter Prozessor");
     const isAppleSilicon = platform === "darwin" && arch === "arm64";
 
     let recommendedTier: "3b" | "1.5b" | "0.5b";
@@ -95,14 +96,14 @@ export function getSystemProfile(input?: SystemProfileInput): SystemProfile {
     if (isAppleSilicon || totalRamGb >= 8) {
         recommendedTier = "3b";
         recommendationReason = isAppleSilicon
-            ? "Apple Silicon mit Unified Memory erkannt – Flagship-Modell läuft mit voller GPU-Beschleunigung."
-            : `${totalRamGb} GB RAM verfügbar (≥ 8 GB) – Ausreichend Speicher für das Flagship-Modell.`;
+            ? T("Apple Silicon mit Unified Memory erkannt – Flagship-Modell läuft mit voller GPU-Beschleunigung.")
+            : T('{0} GB RAM verfügbar (≥ 8 GB) – Ausreichend Speicher für das Flagship-Modell.', [totalRamGb]);
     } else if (totalRamGb >= 4) {
         recommendedTier = "1.5b";
-        recommendationReason = `${totalRamGb} GB RAM erkannt (4–8 GB) – Rechly-DE-1.5B (Slim) bietet die ideale Balance aus Geschwindigkeit und Speicherbedarf.`;
+        recommendationReason = T('{0} GB RAM erkannt (4–8 GB) – Rechly-DE-1.5B (Slim) bietet die ideale Balance aus Geschwindigkeit und Speicherbedarf.', [totalRamGb]);
     } else {
         recommendedTier = "0.5b";
-        recommendationReason = `${totalRamGb} GB RAM erkannt (< 4 GB) – Rechly-DE-0.5B (Nano) ist ultra-ressourcensparend und läuft auch auf Geräten mit geringem Arbeitsspeicher.`;
+        recommendationReason = T('{0} GB RAM erkannt (< 4 GB) – Rechly-DE-0.5B (Nano) ist ultra-ressourcensparend und läuft auch auf Geräten mit geringem Arbeitsspeicher.', [totalRamGb]);
     }
 
     return {

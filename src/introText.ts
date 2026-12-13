@@ -1,3 +1,4 @@
+import { T } from "./i18n";
 export type IntroDocumentKind = "invoice" | "offer";
 
 export const MAX_INTRO_TEXT_LENGTH = 1000;
@@ -27,12 +28,12 @@ export const DEFAULT_INTRO_TEXTS: Record<
 export function normalizeIntroText(value: unknown): string | undefined {
     if (value === undefined || value === null) return undefined;
     if (typeof value !== "string") {
-        throw new Error("Der Einleitungstext muss Text sein.");
+        throw new Error(T("Der Einleitungstext muss Text sein."));
     }
     const normalized = value.replace(/\r\n?/g, "\n").trim();
     if (normalized.length > MAX_INTRO_TEXT_LENGTH) {
         throw new Error(
-            `Der Einleitungstext darf maximal ${MAX_INTRO_TEXT_LENGTH} Zeichen lang sein.`,
+            T('Der Einleitungstext darf maximal {0} Zeichen lang sein.', [MAX_INTRO_TEXT_LENGTH]),
         );
     }
     return normalized;

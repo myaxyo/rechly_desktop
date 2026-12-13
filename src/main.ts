@@ -31,6 +31,8 @@ import { BackupSelection } from "./backupService";
 import { checkPassword } from "./backupCrypto";
 import { generateXRechnungXML, generateZugferdXML, generateDatevExport, eInvoiceSellerIdentifierWarning } from "./eRechnung";
 import { createZugferdPdf } from "./zugferdPdf";
+import { T, DT, activeLanguages } from "./i18n";
+import { loadLanguageSettings, saveLanguageSettings } from "./languagePrefs";
 import {
     MIGRATION_SOURCES,
     CLIENT_FIELD_DEFINITIONS,
@@ -123,7 +125,7 @@ let reminderTimer: ReturnType<typeof setInterval> | null = null;
 
 function windowTitle(): string {
     try {
-        return `Rechly Desktop — ${profileManager.activeProfile().name}`;
+        return T('Rechly Desktop — {0}', [profileManager.activeProfile().name]);
     } catch {
         return "Rechly Desktop";
     }
@@ -186,13 +188,13 @@ const buildMenu = () => {
               {
                   label: "Rechly",
                   submenu: [
-                      { role: "about", label: "Über Rechly Desktop" },
+                      { role: "about", label: T("Über Rechly Desktop") },
                       { type: "separator" },
-                      { role: "hide", label: "Ausblenden" },
-                      { role: "hideOthers", label: "Andere ausblenden" },
-                      { role: "unhide", label: "Alle einblenden" },
+                      { role: "hide", label: T("Ausblenden") },
+                      { role: "hideOthers", label: T("Andere ausblenden") },
+                      { role: "unhide", label: T("Alle einblenden") },
                       { type: "separator" },
-                      { role: "quit", label: "Rechly beenden" },
+                      { role: "quit", label: T("Rechly beenden") },
                   ],
               },
           ]
@@ -200,80 +202,80 @@ const buildMenu = () => {
     const template: MenuItemConstructorOptions[] = [
         ...macAppMenu,
         {
-            label: "Datei",
+            label: T("Datei"),
             submenu: [
                 {
-                    label: "Neue Rechnung",
+                    label: T("Neue Rechnung"),
                     accelerator: "CmdOrCtrl+N",
                     click: () => mainWindow?.webContents.send("nav:new-invoice"),
                 },
                 {
-                    label: "Drucken",
+                    label: T("Drucken"),
                     accelerator: "CmdOrCtrl+P",
                     click: () => mainWindow?.webContents.print(),
                 },
                 { type: "separator" },
                 {
-                    label: "DATEV Export erstellen…",
+                    label: T("DATEV Export erstellen…"),
                     click: async () => exportDatevHandler(),
                 },
                 {
-                    label: "Datenbank sichern (Backup)…",
+                    label: T("Datenbank sichern (Backup)…"),
                     click: () => mainWindow?.webContents.send("backup:requestExport"),
                 },
                 { type: "separator" },
-                isMac ? { role: "close", label: "Fenster schließen" } : { role: "quit", label: "Beenden" },
+                isMac ? { role: "close", label: T("Fenster schließen") } : { role: "quit", label: T("Beenden") },
             ],
         },
         {
-            label: "Bearbeiten",
+            label: T("Bearbeiten"),
             submenu: [
-                { role: "undo", label: "Rückgängig" },
-                { role: "redo", label: "Wiederholen" },
+                { role: "undo", label: T("Rückgängig") },
+                { role: "redo", label: T("Wiederholen") },
                 { type: "separator" },
-                { role: "cut", label: "Ausschneiden" },
-                { role: "copy", label: "Kopieren" },
-                { role: "paste", label: "Einfügen" },
-                { role: "selectAll", label: "Alles auswählen" },
+                { role: "cut", label: T("Ausschneiden") },
+                { role: "copy", label: T("Kopieren") },
+                { role: "paste", label: T("Einfügen") },
+                { role: "selectAll", label: T("Alles auswählen") },
             ],
         },
         {
-            label: "Ansicht",
+            label: T("Ansicht"),
             submenu: [
-                { role: "reload", label: "Neu laden", accelerator: "CmdOrCtrl+R" },
-                { role: "forceReload", label: "Neu laden erzwingen", accelerator: "CmdOrCtrl+Shift+R" },
-                { role: "toggleDevTools", label: "Entwicklertools (DevTools)", accelerator: "CmdOrCtrl+Alt+I" },
+                { role: "reload", label: T("Neu laden"), accelerator: "CmdOrCtrl+R" },
+                { role: "forceReload", label: T("Neu laden erzwingen"), accelerator: "CmdOrCtrl+Shift+R" },
+                { role: "toggleDevTools", label: T("Entwicklertools (DevTools)"), accelerator: "CmdOrCtrl+Alt+I" },
                 { type: "separator" },
-                { role: "resetZoom", label: "Normalgröße" },
-                { role: "zoomIn", label: "Vergrößern" },
-                { role: "zoomOut", label: "Verkleinern" },
+                { role: "resetZoom", label: T("Normalgröße") },
+                { role: "zoomIn", label: T("Vergrößern") },
+                { role: "zoomOut", label: T("Verkleinern") },
                 { type: "separator" },
-                { role: "togglefullscreen", label: "Vollbild" },
+                { role: "togglefullscreen", label: T("Vollbild") },
             ],
         },
         {
-            label: "Hilfe",
+            label: T("Hilfe"),
             submenu: [
                 {
-                    label: "Über Rechly Desktop",
+                    label: T("Über Rechly Desktop"),
                     click: () => dialog.showMessageBox({
-                        type: "info", title: "Über Rechly",
+                        type: "info", title: T("Über Rechly"),
                         ...(getAppIconImage() ? { icon: getAppIconImage() } : {}),
                         message: `Rechly Desktop ${app.getVersion()}`,
-                        detail: "Ihr persönlicher Offline-Arbeitsplatz. Updates werden manuell installiert; Ihre Daten bleiben im lokalen Tresor.",
+                        detail: T("Ihr persönlicher Offline-Arbeitsplatz. Updates werden manuell installiert; Ihre Daten bleiben im lokalen Tresor."),
                     }),
                 },
                 {
-                    label: "jonprompter/Rechly-DE-3B auf Ollama",
+                    label: T("jonprompter/Rechly-DE-3B auf Ollama"),
                     click: () => shell.openExternal("https://ollama.com/jonprompter/Rechly-DE-3B"),
                 },
                 {
-                    label: "jonprompter/rechly-de-3b auf Hugging Face",
+                    label: T("jonprompter/rechly-de-3b auf Hugging Face"),
                     click: () => shell.openExternal("https://huggingface.co/jonprompter/rechly-de-3b"),
                 },
                 { type: "separator" },
                 {
-                    label: "Rechly Web Plattform",
+                    label: T("Rechly Web Plattform"),
                     click: () => shell.openExternal("https://rechly.de"),
                 },
             ],
@@ -291,8 +293,8 @@ async function exportDatevHandler(): Promise<ExportResult> {
     const company: Company = store.get("company") || {};
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: "DATEV Buchungsstapel exportieren",
-        defaultPath: `EXTF_DATEV_Buchungen_${new Date().toISOString().slice(0, 10)}.csv`,
+        title: T("DATEV Buchungsstapel exportieren"),
+        defaultPath: T('EXTF_DATEV_Buchungen_{0}.csv', [new Date().toISOString().slice(0, 10)]),
         filters: [{ name: "CSV / DATEV", extensions: ["csv", "txt"] }],
     });
 
@@ -312,14 +314,14 @@ async function exportBackupHandler(password: string): Promise<ExportResult> {
         // Capture the company up front: the export always belongs to it.
         const active = profileManager.activeProfile();
         const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-            title: `Sicherung der Firma „${active.name}“`,
-            defaultPath: `Rechly_Backup_${companySlug(active.name)}_${new Date().toISOString().slice(0, 10)}.rechly-backup`,
-            filters: [{ name: "Rechly Backup", extensions: ["rechly-backup"] }],
+            title: T('Sicherung der Firma „{0}“', [active.name]),
+            defaultPath: T('Rechly_Backup_{0}_{1}.rechly-backup', [companySlug(active.name), new Date().toISOString().slice(0, 10)]),
+            filters: [{ name: T("Rechly Backup"), extensions: ["rechly-backup"] }],
         });
 
         if (canceled || !filePath) return { success: false };
         if (profileManager.activeProfile().id !== active.id)
-            throw new Error("Die Firma wurde gewechselt. Bitte starten Sie die Sicherung erneut.");
+            throw new Error(T("Die Firma wurde gewechselt. Bitte starten Sie die Sicherung erneut."));
 
         await store.exportBackup(filePath, password);
         shell.showItemInFolder(filePath);
@@ -333,18 +335,18 @@ async function exportBackupHandler(password: string): Promise<ExportResult> {
 
 function assertSwitchAllowed(): void {
     if (companySwitchInFlight)
-        throw new Error("Der Firmenwechsel läuft bereits.");
+        throw new Error(T("Der Firmenwechsel läuft bereits."));
     if (backupInFlight > 0)
-        throw new Error("Es läuft gerade eine Sicherung oder Wiederherstellung. Bitte warten Sie, bis der Vorgang abgeschlossen ist, und wechseln Sie dann die Firma.");
+        throw new Error(T("Es läuft gerade eine Sicherung oder Wiederherstellung. Bitte warten Sie, bis der Vorgang abgeschlossen ist, und wechseln Sie dann die Firma."));
     if (ollamaPullInFlight)
-        throw new Error("Es wird gerade ein KI-Modell heruntergeladen. Bitte warten Sie, bis der Download abgeschlossen ist, und wechseln Sie dann die Firma.");
+        throw new Error(T("Es wird gerade ein KI-Modell heruntergeladen. Bitte warten Sie, bis der Download abgeschlossen ist, und wechseln Sie dann die Firma."));
 }
 
 /** Option A: swap the active store in-process, then reload the renderer so no
  * renderer global (currentStore, editors, modals, timers) can leak across. */
 function switchCompany(id: unknown, force: boolean) {
     assertSwitchAllowed();
-    if (typeof id !== "string") throw new Error("Ungültige Firma.");
+    if (typeof id !== "string") throw new Error(T("Ungültige Firma."));
     if (id === profileManager.activeProfile().id)
         return { success: true, active: profileManager.activeProfile() };
     if (!storageFailure && !force) {
@@ -353,7 +355,7 @@ function switchCompany(id: unknown, force: boolean) {
             return {
                 success: false,
                 needsConfirm: true,
-                reason: "In der aktuellen Firma läuft noch ein Zeittimer. Er bleibt gespeichert und zählt in dieser Firma weiter. Möchten Sie trotzdem wechseln?",
+                reason: T("In der aktuellen Firma läuft noch ein Zeittimer. Er bleibt gespeichert und zählt in dieser Firma weiter. Möchten Sie trotzdem wechseln?"),
             };
     }
     companySwitchInFlight = true;
@@ -386,7 +388,7 @@ ipcMain.handle("companies:create", (_e, name: unknown, force?: unknown) => {
     } catch (error) {
         // The empty company exists and can be opened later from the list.
         throw new Error(
-            `Die Firma „${profile.name}“ wurde angelegt, der Wechsel ist aber fehlgeschlagen: ${error instanceof Error ? error.message : String(error)}`,
+            T('Die Firma „{0}“ wurde angelegt, der Wechsel ist aber fehlgeschlagen: {1}', [profile.name, error instanceof Error ? error.message : String(error)]),
         );
     }
 });
@@ -412,7 +414,7 @@ ipcMain.handle("work:cancel", () => store.set("runningTimer", null));
 ipcMain.handle("work:invoice", (_e, raw: unknown) => store.transaction(draft => createTimeInvoice(draft, raw)));
 ipcMain.handle("work:export", async () => {
     const result = await dialog.showSaveDialog({
-        title: "Zeiten exportieren", defaultPath: "Rechly-Zeiten.csv",
+        title: T("Zeiten exportieren"), defaultPath: "Rechly-Zeiten.csv",
         filters: [{ name: "CSV", extensions: ["csv"] }],
     });
     if (result.canceled || !result.filePath) return { success: false };
@@ -427,7 +429,7 @@ ipcMain.handle("calendar:list", (_e, from: string, to: string) => {
 ipcMain.handle("calendar:save", (_e, raw: unknown) => {
     const events = store.get("calendar") || [];
     const event = validateEvent(raw, events);
-    if(events.length>=10000&&!events.some(e=>e.id===event.id))throw new Error("Maximal 10.000 Termine pro Kalender.");
+    if(events.length>=10000&&!events.some(e=>e.id===event.id))throw new Error(T("Maximal 10.000 Termine pro Kalender."));
     store.set("calendar", [event,...events.filter(e=>e.id!==event.id)]);
     checkCalendarReminders();
     return event;
@@ -435,7 +437,7 @@ ipcMain.handle("calendar:save", (_e, raw: unknown) => {
 ipcMain.handle("calendar:delete", (_e, id: string, occurrenceDate?: string) => {
     const events = store.get("calendar") || [];
     const event = events.find(e=>e.id===id);
-    if(!event)throw new Error("Termin nicht gefunden.");
+    if(!event)throw new Error(T("Termin nicht gefunden."));
     if(occurrenceDate && event.repeat!=="none") {
         const updated = validateEvent({...event,exceptions:[...event.exceptions,occurrenceDate]},events);
         store.set("calendar",events.map(e=>e.id===id?updated:e));
@@ -443,19 +445,19 @@ ipcMain.handle("calendar:delete", (_e, id: string, occurrenceDate?: string) => {
     return true;
 });
 ipcMain.handle("calendar:export", async () => {
-    const result = await dialog.showSaveDialog({title:"Kalender exportieren",defaultPath:"Rechly-Kalender.ics",filters:[{name:"iCalendar",extensions:["ics"]}]});
+    const result = await dialog.showSaveDialog({title:T("Kalender exportieren"),defaultPath:"Rechly-Kalender.ics",filters:[{name:"iCalendar",extensions:["ics"]}]});
     if(result.canceled||!result.filePath)return {success:false};
     fs.writeFileSync(result.filePath,exportCalendar(store.get("calendar")||[]),"utf8");return {success:true};
 });
 ipcMain.handle("calendar:import", async () => {
-    const result = await dialog.showOpenDialog({title:"Kalender importieren",properties:["openFile"],filters:[{name:"iCalendar",extensions:["ics"]}]});
+    const result = await dialog.showOpenDialog({title:T("Kalender importieren"),properties:["openFile"],filters:[{name:"iCalendar",extensions:["ics"]}]});
     if(result.canceled||!result.filePaths[0])return {success:false};
-    if(fs.statSync(result.filePaths[0]).size>5*1024*1024)throw new Error("Kalenderdatei ist größer als 5 MB.");
+    if(fs.statSync(result.filePaths[0]).size>5*1024*1024)throw new Error(T("Kalenderdatei ist größer als 5 MB."));
     const events = store.get("calendar") || [];
     const imported = importCalendar(fs.readFileSync(result.filePaths[0],"utf8"),events);
-    if(imported.length>10000)throw new Error("Maximal 10.000 Termine pro Kalender.");
+    if(imported.length>10000)throw new Error(T("Maximal 10.000 Termine pro Kalender."));
     const count=imported.length-events.length;
-    const confirmation=await dialog.showMessageBox({type:"question",title:"Kalender importieren",message:`${count} neue Termine importieren?`,detail:"Bereits bekannte Kennungen werden übersprungen. Vorhandene Termine werden nicht ersetzt.",buttons:["Abbrechen","Importieren"],defaultId:1,cancelId:0});
+    const confirmation=await dialog.showMessageBox({type:"question",title:T("Kalender importieren"),message:T('{0} neue Termine importieren?', [count]),detail:T("Bereits bekannte Kennungen werden übersprungen. Vorhandene Termine werden nicht ersetzt."),buttons:[T("Abbrechen"),T("Importieren")],defaultId:1,cancelId:0});
     if(confirmation.response!==1)return {success:false};
     store.set("calendar",imported);return {success:true,count};
 });
@@ -480,7 +482,7 @@ function checkCalendarReminders(): void {
             // Do not flood the user with missed reminders after a long shutdown.
             if(due>now.getTime()||due<now.getTime()-5*60000||seen.includes(key))continue;
             const notificationIcon = getAppIconPath();
-            const notification=new Notification({title:event.title,body:`${event.allDay?"Ganztägig":new Date(event.occurrenceStart).toLocaleString("de-DE")}${event.location?" · "+event.location:""}`,...(notificationIcon?{icon:notificationIcon}:{})});
+            const notification=new Notification({title:event.title,body:`${event.allDay?T("Ganztägig"):new Date(event.occurrenceStart).toLocaleString(activeLanguages().ui === "en" ? "en-GB" : "de-DE")}${event.location?" · "+event.location:""}`,...(notificationIcon?{icon:notificationIcon}:{})});
             notification.on("click",()=>{mainWindow?.show();mainWindow?.focus();});
             notification.show();seen.push(key);changed=true;
         }
@@ -501,10 +503,10 @@ ipcMain.handle("business:delete", (_e, key: unknown, id: unknown) => {
     return next;
 });
 ipcMain.handle("business:export", async (_e, id: string, format: unknown): Promise<ExportResult> => {
-    if (format !== "pdf" && format !== "txt") throw new Error("Unbekanntes Exportformat.");
+    if (format !== "pdf" && format !== "txt") throw new Error(T("Unbekanntes Exportformat."));
     const doc = (store.get("business") || emptyBusiness()).documents.find(d=>d.id===id);
-    if (!doc) throw new Error("Dokument nicht gefunden.");
-    const result = await dialog.showSaveDialog({ title: "Dokument exportieren", defaultPath: `${doc.title.replace(/[^a-zA-Z0-9äöüÄÖÜß _-]/g, "_")}.${format}`, filters: [{name:format.toUpperCase(),extensions:[format]}] });
+    if (!doc) throw new Error(T("Dokument nicht gefunden."));
+    const result = await dialog.showSaveDialog({ title: T("Dokument exportieren"), defaultPath: `${doc.title.replace(/[^a-zA-Z0-9äöüÄÖÜß _-]/g, "_")}.${format}`, filters: [{name:format.toUpperCase(),extensions:[format]}] });
     if (result.canceled || !result.filePath) return {success:false};
     if (format === "txt") fs.writeFileSync(result.filePath, `${doc.title}\n\n${doc.recipient}\n\n${doc.body}`, "utf8");
     else {
@@ -654,7 +656,7 @@ ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
 });
 ipcMain.handle("clients:delete", (_e, id: string) => {
     if ([...(store.get("invoices") || []), ...(store.get("offers") || []), ...(store.get("business")?.projects || [])].some(doc => doc.client_id === id)) {
-        throw new Error("Dieser Kunde wird in Rechnungen, Angeboten oder Projekten verwendet und kann nicht gelöscht werden.");
+        throw new Error(T("Dieser Kunde wird in Rechnungen, Angeboten oder Projekten verwendet und kann nicht gelöscht werden."));
     }
     let clients = store.get("clients") || [];
     clients = clients.filter((c) => c.id !== id);
@@ -805,7 +807,7 @@ ipcMain.handle("ai:getInstalledTiers", async () => {
 });
 ipcMain.handle("ai:setActiveTier", (_e, tierId: ModelTierId) => {
     if (!RECHLY_MODEL_FAMILY[tierId]) {
-        throw new Error(`Ungültige Modellstufe: ${tierId}`);
+        throw new Error(T('Ungültige Modellstufe: {0}', [tierId]));
     }
     const tier = RECHLY_MODEL_FAMILY[tierId];
     store.saveAiSettings({
@@ -875,15 +877,30 @@ ipcMain.handle("onboarding:complete", (_e, req: CompleteOnboardingRequest): Onbo
     return state;
 });
 
+// ─── Languages (interface + printed documents) ───────────────────────────────
+// Read synchronously by the preload script so the first paint is already in the right language.
+ipcMain.on("i18n:get", (event) => {
+    event.returnValue = activeLanguages();
+});
+ipcMain.handle("i18n:set", (_e, patch: unknown) => {
+    const before = activeLanguages();
+    const next = saveLanguageSettings(patch);
+    if (next.ui !== before.ui) {
+        buildMenu();
+        updateWindowTitle();
+    }
+    return next;
+});
+
 // Native Exports
 ipcMain.handle("invoice:paymentQr", async (_e, invoiceId: unknown) => {
-    if (typeof invoiceId !== "string") throw new Error("Ungültige Rechnung.");
+    if (typeof invoiceId !== "string") throw new Error(T("Ungültige Rechnung."));
     const invoice = (store.get("invoices") || []).find(row => row.id === invoiceId);
-    if (!invoice) throw new Error("Rechnung nicht gefunden.");
+    if (!invoice) throw new Error(T("Rechnung nicht gefunden."));
     return invoicePaymentQr(invoice, store.get("company") || {});
 });
 async function renderMainWindowPdfBuffer(): Promise<Buffer> {
-    if (!mainWindow) throw new Error("Hauptfenster nicht verfügbar.");
+    if (!mainWindow) throw new Error(T("Hauptfenster nicht verfügbar."));
     // Temporarily switch the window backdrop to white so @page margins do not inherit #f8fafc.
     mainWindow.setBackgroundColor("#ffffff");
     try {
@@ -904,11 +921,11 @@ ipcMain.handle("export:pdf", async (_e, invoiceId: string): Promise<ExportResult
     const inv = (store.get("invoices") || []).find((i) => i.id === invoiceId);
     const offer = inv ? undefined : (store.get("offers") || []).find((o) => o.id === invoiceId);
     const filename = offer
-        ? `Angebot_${offer.offer_number || offer.id}.pdf`
-        : `${inv?.invoice_number || "Rechnung"}.pdf`;
+        ? DT('Angebot_{0}.pdf', [offer.offer_number || offer.id])
+        : `${inv?.invoice_number || DT("Rechnung")}.pdf`;
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: offer ? "Angebot als PDF speichern" : "Rechnung als PDF speichern",
+        title: offer ? T("Angebot als PDF speichern") : T("Rechnung als PDF speichern"),
         defaultPath: filename,
         filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
@@ -927,14 +944,14 @@ ipcMain.handle("export:zugferd", async (_e, invoiceId: string): Promise<ExportRe
     const company: Company = store.get("company") || {};
 
     const inv = invoices.find((i) => i.id === invoiceId);
-    if (!inv) return { success: false, error: "Rechnung nicht gefunden" };
+    if (!inv) return { success: false, error: T("Rechnung nicht gefunden") };
     const sellerWarning = eInvoiceSellerIdentifierWarning(company);
     if (sellerWarning) return { success: false, error: sellerWarning };
     const client: Partial<Client> = clients.find((c) => c.id === inv.client_id) || { name: "Kunde" };
 
-    const filename = `ZUGFeRD_${inv.invoice_number || inv.id}.pdf`;
+    const filename = T('ZUGFeRD_{0}.pdf', [inv.invoice_number || inv.id]);
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: "ZUGFeRD 2.3 PDF speichern",
+        title: T("ZUGFeRD 2.3 PDF speichern"),
         defaultPath: filename,
         filters: [{ name: "ZUGFeRD PDF", extensions: ["pdf"] }],
     });
@@ -959,16 +976,16 @@ ipcMain.handle("export:xrechnung", async (_e, invoiceId: string): Promise<Export
     const company: Company = store.get("company") || {};
 
     const inv = invoices.find((i) => i.id === invoiceId);
-    if (!inv) return { success: false, error: "Rechnung nicht gefunden" };
+    if (!inv) return { success: false, error: T("Rechnung nicht gefunden") };
     const sellerWarning = eInvoiceSellerIdentifierWarning(company);
     if (sellerWarning) return { success: false, error: sellerWarning };
     const client: Partial<Client> = clients.find((c) => c.id === inv.client_id) || { name: "Kunde" };
 
     const xml = generateXRechnungXML(inv, company, client);
-    const filename = `XRechnung_${inv.invoice_number}.xml`;
+    const filename = T('XRechnung_{0}.xml', [inv.invoice_number]);
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: "XRechnung 3.0 XML speichern",
+        title: T("XRechnung 3.0 XML speichern"),
         defaultPath: filename,
         filters: [{ name: "XML", extensions: ["xml"] }],
     });
@@ -1074,7 +1091,7 @@ ipcMain.handle(
                     issue_date: einv.issueDate,
                     due_date: einv.dueDate,
                     status: "paid",
-                    client_name: einv.buyer?.name || "Importierter Kunde",
+                    client_name: einv.buyer?.name || T("Importierter Kunde"),
                     client_email: einv.buyer?.email,
                     client_address: einv.buyer?.address_line1,
                     client_postal_code: einv.buyer?.postal_code,
@@ -1090,10 +1107,10 @@ ipcMain.handle(
             } else {
                 const desc =
                     einv.items.map((i) => i.description).join(", ") ||
-                    `Rechnung ${einv.invoiceNumber}`;
+                    T('Rechnung {0}', [einv.invoiceNumber]);
                 expenses.push({
                     date: einv.issueDate,
-                    vendor_name: einv.seller?.name || "Lieferant",
+                    vendor_name: einv.seller?.name || T("Lieferant"),
                     description: desc.slice(0, 240),
                     category: normalizeExpenseCategory("", desc),
                     amount_net: einv.subtotal,
@@ -1143,7 +1160,7 @@ ipcMain.handle(
         const failedFiles: Array<{ fileName: string; reason: string }> = [];
 
         for (const file of files || []) {
-            const name = file.fileName || "Unbekannt";
+            const name = file.fileName || T("Unbekannt");
             const lower = name.toLowerCase();
             try {
                 const buf = Buffer.from(
@@ -1158,7 +1175,7 @@ ipcMain.handle(
                     if (!xmlContent) {
                         failedFiles.push({
                             fileName: name,
-                            reason: "Keine eingebettete ZUGFeRD / Factur-X XML-Struktur in dieser PDF gefunden.",
+                            reason: T("Keine eingebettete ZUGFeRD / Factur-X XML-Struktur in dieser PDF gefunden."),
                         });
                         continue;
                     }
@@ -1170,7 +1187,7 @@ ipcMain.handle(
                 if (!parsed) {
                     failedFiles.push({
                         fileName: name,
-                        reason: "XML ist keine gültige XRechnung (UBL / CII).",
+                        reason: T("XML ist keine gültige XRechnung (UBL / CII)."),
                     });
                     continue;
                 }
@@ -1179,7 +1196,7 @@ ipcMain.handle(
             } catch {
                 failedFiles.push({
                     fileName: name,
-                    reason: "Datei konnte nicht gelesen werden.",
+                    reason: T("Datei konnte nicht gelesen werden."),
                 });
             }
         }
@@ -1194,9 +1211,9 @@ ipcMain.handle("migration:exportBackupJson", async (): Promise<ExportResult> => 
     const dateStamp = new Date().toISOString().slice(0, 10);
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: "Rechly Komplett-Backup (.json) speichern",
-        defaultPath: `rechly-backup-${dateStamp}.json`,
-        filters: [{ name: "Rechly Backup JSON", extensions: ["json"] }],
+        title: T("Rechly Komplett-Backup (.json) speichern"),
+        defaultPath: T('rechly-backup-{0}.json', [dateStamp]),
+        filters: [{ name: T("Rechly Backup JSON"), extensions: ["json"] }],
     });
 
     if (canceled || !filePath) return { success: false };
@@ -1213,9 +1230,9 @@ ipcMain.handle(
         const csvContent = "\uFEFF" + generateSampleCsvTemplate(entityType);
 
         const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-            title: `Muster-CSV (${entityType}) speichern`,
-            defaultPath: `rechly-muster-${entityType}.csv`,
-            filters: [{ name: "CSV-Datei", extensions: ["csv"] }],
+            title: T('Muster-CSV ({0}) speichern', [entityType]),
+            defaultPath: T('rechly-muster-{0}.csv', [entityType]),
+            filters: [{ name: T("CSV-Datei"), extensions: ["csv"] }],
         });
 
         if (canceled || !filePath) return { success: false };
@@ -1262,8 +1279,8 @@ ipcMain.handle("storage:info", () => storageFailure
 ipcMain.handle("backup:select", async () => {
     if (!mainWindow) return null;
     const {canceled, filePaths} = await dialog.showOpenDialog(mainWindow, {
-        title: "Rechly-Sicherung auswählen",
-        filters: [{name: "Rechly-Sicherung", extensions: ["rechly-backup", "json", "sqlite"]}],
+        title: T("Rechly-Sicherung auswählen"),
+        filters: [{name: T("Rechly-Sicherung"), extensions: ["rechly-backup", "json", "sqlite"]}],
         properties: ["openFile"],
     });
     if (canceled || !filePaths[0]) return null;
@@ -1322,6 +1339,7 @@ app.whenReady().then(() => {
             // Headless or restricted display environments may not support Dock icon updates.
         }
     }
+    loadLanguageSettings();
     try { store.initialize(); }
     catch (error) { storageFailure = error instanceof Error ? error.message : String(error); }
     buildMenu();

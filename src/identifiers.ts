@@ -1,3 +1,4 @@
+import { T } from "./i18n";
 export interface PartyIdentifier {
     value: string;
     scheme?: "0088";
@@ -34,11 +35,11 @@ const ISO_COUNTRIES = new Set(ISO_COUNTRY_CODES);
  */
 export function parseCountryCode(value: unknown): string {
     if (value === undefined || value === null) return "DE";
-    if (typeof value !== "string") throw new IdentifierValidationError("Land: ISO-Ländercode (z. B. DE, AT, CH) erforderlich.");
+    if (typeof value !== "string") throw new IdentifierValidationError(T("Land: ISO-Ländercode (z. B. DE, AT, CH) erforderlich."));
     const code = value.trim().toUpperCase();
     if (!code) return "DE";
     if (!ISO_COUNTRIES.has(code)) {
-        throw new IdentifierValidationError("Land: Bitte ein gültiges Land auswählen (ISO-Ländercode, z. B. DE, AT, CH).");
+        throw new IdentifierValidationError(T("Land: Bitte ein gültiges Land auswählen (ISO-Ländercode, z. B. DE, AT, CH)."));
     }
     return code;
 }
@@ -56,7 +57,7 @@ export function parseGTIN(value: unknown): string | undefined {
     if (value === undefined || value === null || value === "") return undefined;
     if (typeof value !== "string" || !validGTIN(value.trim())) {
         throw new IdentifierValidationError(
-            "GTIN: 8, 12, 13 oder 14 Ziffern mit gültiger Prüfziffer erforderlich.",
+            T("GTIN: 8, 12, 13 oder 14 Ziffern mit gültiger Prüfziffer erforderlich."),
         );
     }
     return value.trim();
@@ -64,7 +65,7 @@ export function parseGTIN(value: unknown): string | undefined {
 
 function asObject(value: unknown): Record<string, unknown> {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-        throw new IdentifierValidationError("Ungültige E-Rechnungsdaten.");
+        throw new IdentifierValidationError(T("Ungültige E-Rechnungsdaten."));
     }
     return value as Record<string, unknown>;
 }
@@ -76,7 +77,7 @@ function cleanString(value: unknown, max = 200): string {
         value.length > max ||
         /[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(value)
     ) {
-        throw new IdentifierValidationError("Ungültiger oder zu langer Text.");
+        throw new IdentifierValidationError(T("Ungültiger oder zu langer Text."));
     }
     return value.trim();
 }
@@ -89,12 +90,12 @@ export function parseIdentifier(value: unknown): PartyIdentifier | undefined {
     const scheme = cleanString(data.scheme);
     if (scheme && scheme !== "0088") {
         throw new IdentifierValidationError(
-            "Unterstütztes Schema: GLN (0088) oder ohne Schema.",
+            T("Unterstütztes Schema: GLN (0088) oder ohne Schema."),
         );
     }
     if (scheme === "0088" && (id.length !== 13 || !validGTIN(id))) {
         throw new IdentifierValidationError(
-            "GLN: 13 Ziffern mit gültiger Prüfziffer erforderlich.",
+            T("GLN: 13 Ziffern mit gültiger Prüfziffer erforderlich."),
         );
     }
     return { value: id, ...(scheme ? { scheme: "0088" as const } : {}) };
@@ -119,7 +120,7 @@ export function parseDeliveryLocation(value: unknown): DeliveryLocation {
         !ISO_COUNTRIES.has(location.country)
     ) {
         throw new IdentifierValidationError(
-            "Lieferort: Name, Straße, PLZ, Ort und zweistelliges Länderkürzel erforderlich.",
+            T("Lieferort: Name, Straße, PLZ, Ort und zweistelliges Länderkürzel erforderlich."),
         );
     }
     return location;
@@ -128,12 +129,12 @@ export function parseDeliveryLocation(value: unknown): DeliveryLocation {
 export function parseDeliveryLocations(value: unknown): DeliveryLocation[] | undefined {
     if (value === undefined || value === null) return undefined;
     if (!Array.isArray(value)) {
-        throw new IdentifierValidationError("Lieferorte müssen eine Liste sein.");
+        throw new IdentifierValidationError(T("Lieferorte müssen eine Liste sein."));
     }
     const parsed = value.map(parseDeliveryLocation);
     if (JSON.stringify(parsed).length > 16000) {
         throw new IdentifierValidationError(
-            "E-Rechnungsdaten überschreiten 16000 Zeichen.",
+            T("E-Rechnungsdaten überschreiten 16000 Zeichen."),
         );
     }
     return parsed.length ? parsed : undefined;
@@ -150,13 +151,13 @@ export function parseEInvoiceData(value: unknown): EInvoiceData {
     if (data.delivery != null) result.delivery = parseDeliveryLocation(data.delivery);
     if (data.delivery_locations != null) {
         if (!Array.isArray(data.delivery_locations)) {
-            throw new IdentifierValidationError("Lieferorte müssen eine Liste sein.");
+            throw new IdentifierValidationError(T("Lieferorte müssen eine Liste sein."));
         }
         result.delivery_locations = data.delivery_locations.map(parseDeliveryLocation);
     }
     if (JSON.stringify(result).length > 16000) {
         throw new IdentifierValidationError(
-            "E-Rechnungsdaten überschreiten 16000 Zeichen.",
+            T("E-Rechnungsdaten überschreiten 16000 Zeichen."),
         );
     }
     return result;
@@ -165,7 +166,7 @@ export function parseEInvoiceData(value: unknown): EInvoiceData {
 /** Plain human-readable party identifier for PDFs (never prints "0088" or "BT-xx"). */
 export function formatPartyIdentifierText(id?: PartyIdentifier | null): string {
     if (!id?.value) return "";
-    return id.scheme === "0088" ? `GLN: ${id.value}` : `Kennung: ${id.value}`;
+    return id.scheme === "0088" ? `GLN: ${id.value}` : T('Kennung: {0}', [id.value]);
 }
 
 /** Plain human-readable delivery location line for PDFs (never prints "0088" or "BT-xx"). */

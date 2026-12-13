@@ -31,7 +31,7 @@ window.CompaniesUI = (() => {
     }
     modal.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
       <div class="modal-header"><div class="modal-title">${esc(title)}</div>
-      <button class="btn btn-secondary btn-sm" data-close aria-label="Schließen">✕</button></div>
+      <button class="btn btn-secondary btn-sm" data-close aria-label="${T('Schließen')}">✕</button></div>
       <div class="modal-body">${body}</div>
       <div class="modal-footer">${footer}</div></div>`;
     modal.querySelector("[data-close]").onclick = () => hide(id);
@@ -54,7 +54,7 @@ window.CompaniesUI = (() => {
         "modal-company-confirm",
         title,
         `<p>${esc(text)}</p>`,
-        `<button class="btn btn-secondary" id="company-confirm-no">Abbrechen</button>
+        `<button class="btn btn-secondary" id="company-confirm-no">${T('Abbrechen')}</button>
          <button class="btn btn-primary" id="company-confirm-yes">${esc(confirmLabel)}</button>`,
       );
       const done = (value) => {
@@ -90,9 +90,9 @@ window.CompaniesUI = (() => {
   async function confirmUnsaved() {
     if (!hasUnsavedEdits()) return true;
     return confirmDialog(
-      "Firma wechseln?",
-      "Sie bearbeiten gerade etwas oder ein Dialog ist geöffnet. Nicht gespeicherte Eingaben gehen beim Firmenwechsel verloren. Möchten Sie trotzdem wechseln?",
-      "Trotzdem wechseln",
+      T("Firma wechseln?"),
+      T("Sie bearbeiten gerade etwas oder ein Dialog ist geöffnet. Nicht gespeicherte Eingaben gehen beim Firmenwechsel verloren. Möchten Sie trotzdem wechseln?"),
+      T("Trotzdem wechseln"),
     );
   }
 
@@ -102,7 +102,7 @@ window.CompaniesUI = (() => {
       overlay = document.createElement("div");
       overlay.id = "company-switching";
       overlay.className = "no-print";
-      overlay.innerHTML = "<div>Firma wird gewechselt …</div>";
+      overlay.innerHTML = ("<div>" + T('Firma wird gewechselt …') + "</div>");
       document.body.append(overlay);
     }
     overlay.style.display = on ? "flex" : "none";
@@ -118,9 +118,9 @@ window.CompaniesUI = (() => {
         setSwitching(false);
         busy = false;
         const ok = await confirmDialog(
-          "Firma wechseln?",
-          result.reason || "Möchten Sie trotzdem wechseln?",
-          "Trotzdem wechseln",
+          T("Firma wechseln?"),
+          result.reason || T("Möchten Sie trotzdem wechseln?"),
+          T("Trotzdem wechseln"),
         );
         if (ok) return doSwitch(id, true);
         return;
@@ -144,13 +144,13 @@ window.CompaniesUI = (() => {
     hide("modal-companies");
     const modal = ensureModal(
       "modal-company-rename",
-      "Firma umbenennen",
-      `<div class="form-group"><label for="company-rename-name">Firmenname</label>
+      T("Firma umbenennen"),
+      `<div class="form-group"><label for="company-rename-name">${T('Firmenname')}</label>
        <input type="text" id="company-rename-name" maxlength="80" value="${esc(profile.name)}"></div>
-       <p class="companies-note">Nur die Bezeichnung in der Firmenliste und im Fenstertitel ändert sich. Die Daten der Firma bleiben unverändert.</p>
+       <p class="companies-note">${T('Nur die Bezeichnung in der Firmenliste und im Fenstertitel ändert sich. Die Daten der Firma bleiben unverändert.')}</p>
        <p class="companies-error" id="company-rename-error" role="alert"></p>`,
-      `<button class="btn btn-secondary" id="company-rename-cancel">Abbrechen</button>
-       <button class="btn btn-primary" id="company-rename-save">Umbenennen</button>`,
+      `<button class="btn btn-secondary" id="company-rename-cancel">${T('Abbrechen')}</button>
+       <button class="btn btn-primary" id="company-rename-save">${T('Umbenennen')}</button>`,
     );
     modal.querySelector("#company-rename-cancel").onclick = () =>
       hide("modal-company-rename");
@@ -160,7 +160,7 @@ window.CompaniesUI = (() => {
         await window.rechly.renameCompany(profile.id, name);
         hide("modal-company-rename");
         await refresh();
-        toast("Firma umbenannt.");
+        toast(T("Firma umbenannt."));
       } catch (error) {
         modal.querySelector("#company-rename-error").textContent =
           error.message;
@@ -175,14 +175,14 @@ window.CompaniesUI = (() => {
     hide("modal-companies");
     const modal = ensureModal(
       "modal-company-new",
-      "Neue Firma anlegen",
-      `<p>Die neue Firma erhält einen vollständig getrennten Datenbestand: eigene Firmendaten und Steuernummern, eigene Kunden und Artikel, eigene Rechnungsnummernkreise sowie getrennte Rechnungen und Angebote.</p>
-       <div class="form-group"><label for="company-new-name">Name der Firma *</label>
-       <input type="text" id="company-new-name" maxlength="80" placeholder="z. B. Beispiel Fotografie"></div>
-       <p class="companies-note">Sie starten leer und richten die Firma danach wie bei einer Neuinstallation ein. Eine vorhandene Sicherung können Sie anschließend in der neuen Firma wiederherstellen.</p>
+      T("Neue Firma anlegen"),
+      `<p>${T('Die neue Firma erhält einen vollständig getrennten Datenbestand: eigene Firmendaten und Steuernummern, eigene Kunden und Artikel, eigene Rechnungsnummernkreise sowie getrennte Rechnungen und Angebote.')}</p>
+       <div class="form-group"><label for="company-new-name">${T('Name der Firma *')}</label>
+       <input type="text" id="company-new-name" maxlength="80" placeholder="${T('z. B. Beispiel Fotografie')}"></div>
+       <p class="companies-note">${T('Sie starten leer und richten die Firma danach wie bei einer Neuinstallation ein. Eine vorhandene Sicherung können Sie anschließend in der neuen Firma wiederherstellen.')}</p>
        <p class="companies-error" id="company-new-error" role="alert"></p>`,
-      `<button class="btn btn-secondary" id="company-new-cancel">Abbrechen</button>
-       <button class="btn btn-primary" id="company-new-create">Firma anlegen und wechseln</button>`,
+      `<button class="btn btn-secondary" id="company-new-cancel">${T('Abbrechen')}</button>
+       <button class="btn btn-primary" id="company-new-create">${T('Firma anlegen und wechseln')}</button>`,
     );
     modal.querySelector("#company-new-cancel").onclick = () =>
       hide("modal-company-new");
@@ -197,9 +197,9 @@ window.CompaniesUI = (() => {
         if (result.needsConfirm) {
           setSwitching(false);
           const ok = await confirmDialog(
-            "Firma wechseln?",
-            result.reason || "Möchten Sie trotzdem wechseln?",
-            "Trotzdem wechseln",
+            T("Firma wechseln?"),
+            result.reason || T("Möchten Sie trotzdem wechseln?"),
+            T("Trotzdem wechseln"),
           );
           if (ok && result.profile) await doSwitch(result.profile.id, true);
           else hide("modal-company-new");
@@ -220,24 +220,24 @@ window.CompaniesUI = (() => {
       .map((profile) => {
         const active = profile.id === state.activeProfileId;
         const last = profile.lastOpenedAt
-          ? new Date(profile.lastOpenedAt).toLocaleDateString("de-DE")
+          ? new Date(profile.lastOpenedAt).toLocaleDateString(uiLocale())
           : "";
         return `<div class="company-row${active ? " active" : ""}" data-company-id="${esc(profile.id)}">
           <span class="company-dot" style="background:${esc(profile.color || "#2855d9")}"></span>
           <span class="company-row-main"><strong>${esc(profile.name)}</strong>
-          <small>${active ? "● Aktiv" : `Zuletzt geöffnet: ${esc(last)}`}</small></span>
-          ${active ? "" : `<button class="btn btn-primary btn-sm" data-switch="${esc(profile.id)}">Wechseln</button>`}
-          <button class="btn btn-secondary btn-sm" data-rename="${esc(profile.id)}">Umbenennen</button>
+          <small>${active ? T("● Aktiv") : T('Zuletzt geöffnet: {0}', [esc(last)])}</small></span>
+          ${active ? "" : `<button class="btn btn-primary btn-sm" data-switch="${esc(profile.id)}">${T('Wechseln')}</button>`}
+          <button class="btn btn-secondary btn-sm" data-rename="${esc(profile.id)}">${T('Umbenennen')}</button>
         </div>`;
       })
       .join("");
     const modal = ensureModal(
       "modal-companies",
-      "Firma wechseln",
-      `<p class="companies-note">Aktive Firma: <strong>${esc(state.active.name)}</strong>. Jede Firma besitzt einen vollständig getrennten Datenbestand.</p>
+      T("Firma wechseln"),
+      `<p class="companies-note">${T('Aktive Firma:')} <strong>${esc(state.active.name)}</strong>${T('. Jede Firma besitzt einen vollständig getrennten Datenbestand.')}</p>
        <div class="company-list">${rows}</div>`,
-      `<button class="btn btn-secondary" id="company-list-close">Schließen</button>
-       <button class="btn btn-primary" id="company-list-new">+ Neue Firma anlegen</button>`,
+      `<button class="btn btn-secondary" id="company-list-close">${T('Schließen')}</button>
+       <button class="btn btn-primary" id="company-list-new">${T('+ Neue Firma anlegen')}</button>`,
     );
     modal.querySelector("#company-list-close").onclick = () =>
       hide("modal-companies");
@@ -257,15 +257,15 @@ window.CompaniesUI = (() => {
     if (!box || !state) return;
     const active = state.active;
     window.__activeCompanyName = active.name;
-    document.title = `Rechly Desktop — ${active.name}`;
+    document.title = T('Rechly Desktop — {0}', [active.name]);
     if (state.disabled) {
-      box.innerHTML = `<div class="company-active-label">Aktive Firma</div>
+      box.innerHTML = `<div class="company-active-label">${T('Aktive Firma')}</div>
         <div class="company-active-name"><span class="company-dot" style="background:${esc(active.color || "#2855d9")}"></span>${esc(active.name)}</div>
-        <p class="company-disabled-note">Gestartet mit --user-data-dir – Firmenwechsel ist hier deaktiviert.</p>`;
+        <p class="company-disabled-note">${T('Gestartet mit --user-data-dir – Firmenwechsel ist hier deaktiviert.')}</p>`;
       return;
     }
-    box.innerHTML = `<div class="company-active-label">Aktive Firma</div>
-      <button type="button" class="company-switcher-button" id="company-switcher-button" title="Firma wechseln">
+    box.innerHTML = `<div class="company-active-label">${T('Aktive Firma')}</div>
+      <button type="button" class="company-switcher-button" id="company-switcher-button" title="${T('Firma wechseln')}">
         <span class="company-dot" style="background:${esc(active.color || "#2855d9")}"></span>
         <span class="company-switcher-name">${esc(active.name)}</span>
         <span aria-hidden="true">▾</span>
