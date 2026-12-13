@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { T } from "./i18n";
 
 export interface BusinessDocument {
     id: string; title: string; kind: 'letter' | 'minutes' | 'note'; recipient: string;
@@ -16,36 +17,36 @@ export interface BusinessData { documents: BusinessDocument[]; projects: Busines
 export type BusinessCollection = keyof BusinessData;
 export const emptyBusiness = (): BusinessData => ({ documents: [], projects: [], tasks: [] });
 export function collection(value: unknown): BusinessCollection {
-    if (value !== 'documents' && value !== 'projects' && value !== 'tasks') throw new Error('Unbekannter Arbeitsbereich.');
+    if (value !== 'documents' && value !== 'projects' && value !== 'tasks') throw new Error(T('Unbekannter Arbeitsbereich.'));
     return value;
 }
 const text = (value: unknown, max: number, required = false): string => {
-    if (typeof value !== 'string' || value.length > max || (required && !value.trim())) throw new Error('Bitte prüfen Sie Pflichtfelder und Textlänge.');
+    if (typeof value !== 'string' || value.length > max || (required && !value.trim())) throw new Error(T('Bitte prüfen Sie Pflichtfelder und Textlänge.'));
     return value.trim();
 };
 const date = (value: unknown): string => {
     if (value === '') return '';
-    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0,10) !== value) throw new Error('Ungültiges Datum.');
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0,10) !== value) throw new Error(T('Ungültiges Datum.'));
     return value;
 };
 function choice<T extends string>(value: unknown, options: readonly T[]): T {
-    if (!options.includes(value as T)) throw new Error('Ungültiger Status oder Dokumenttyp.');
+    if (!options.includes(value as T)) throw new Error(T('Ungültiger Status oder Dokumenttyp.'));
     return value as T;
 }
 /** Validate all incoming fields in the main process; never trust renderer record IDs or totals. */
 export function saveBusinessRecord(data: BusinessData, key: BusinessCollection, raw: unknown, clients: string[]): BusinessData {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Ungültiger Datensatz.');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error(T('Ungültiger Datensatz.'));
     const input = raw as Record<string, unknown>;
     const id = input.id ? text(input.id, 100, true) : randomUUID();
-    if (input.id && !data[key].some(row => row.id === id)) throw new Error('Der Datensatz wurde nicht gefunden.');
-    const reference = (value: unknown, ids: string[]) => { const ref = text(value,100); if (ref && !ids.includes(ref)) throw new Error('Die Verknüpfung existiert nicht mehr.'); return ref; };
+    if (input.id && !data[key].some(row => row.id === id)) throw new Error(T('Der Datensatz wurde nicht gefunden.'));
+    const reference = (value: unknown, ids: string[]) => { const ref = text(value,100); if (ref && !ids.includes(ref)) throw new Error(T('Die Verknüpfung existiert nicht mehr.')); return ref; };
     const base = { id, updated_at: Date.now() };
     const next = structuredClone(data);
     if (key === 'documents') {
         const record: BusinessDocument = { ...base, title:text(input.title,200,true), kind:choice(input.kind,['letter','minutes','note']), recipient:text(input.recipient,1000), body:text(input.body,100000), project_id:reference(input.project_id, data.projects.map(p=>p.id)) };
         next.documents = [record, ...next.documents.filter(r=>r.id!==id)];
     } else if (key === 'projects') {
-        if (typeof input.budget !== 'number' || !Number.isFinite(input.budget) || input.budget < 0 || input.budget > 1e12) throw new Error('Ungültiges Projektbudget.');
+        if (typeof input.budget !== 'number' || !Number.isFinite(input.budget) || input.budget < 0 || input.budget > 1e12) throw new Error(T('Ungültiges Projektbudget.'));
         const record: BusinessProject = { ...base, name:text(input.name,200,true), description:text(input.description,10000), client_id:reference(input.client_id,clients), status:choice(input.status,['active','paused','done']), due_date:date(input.due_date), budget:Math.round(input.budget*100)/100 };
         next.projects = [record, ...next.projects.filter(r=>r.id!==id)];
     } else {
@@ -55,8 +56,8 @@ export function saveBusinessRecord(data: BusinessData, key: BusinessCollection, 
     return next;
 }
 export function deleteBusinessRecord(data: BusinessData, key: BusinessCollection, id: unknown): BusinessData {
-    if (typeof id !== 'string' || !data[key].some(r=>r.id===id)) throw new Error('Datensatz nicht gefunden.');
-    if (key === 'projects' && (data.tasks.some(t=>t.project_id===id) || data.documents.some(d=>d.project_id===id))) throw new Error('Entfernen Sie zuerst die Projektverknüpfungen in Aufgaben und Dokumenten.');
+    if (typeof id !== 'string' || !data[key].some(r=>r.id===id)) throw new Error(T('Datensatz nicht gefunden.'));
+    if (key === 'projects' && (data.tasks.some(t=>t.project_id===id) || data.documents.some(d=>d.project_id===id))) throw new Error(T('Entfernen Sie zuerst die Projektverknüpfungen in Aufgaben und Dokumenten.'));
     const next=structuredClone(data);
     if(key==='projects') next.projects=next.projects.filter(r=>r.id!==id);
     if(key==='tasks') next.tasks=next.tasks.filter(r=>r.id!==id);

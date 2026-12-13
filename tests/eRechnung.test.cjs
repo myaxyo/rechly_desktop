@@ -602,3 +602,12 @@ test('prepayments emit TotalPrepaidAmount (BT-113) between GrandTotalAmount and 
     assertCiiXsd(xml);
     assertCiiXsd(generateZugferdXML(finalInv, mockCompany, mockClient));
 });
+
+test('English unit names map to the same UN/ECE unit codes as German ones', () => {
+    const cases = [['hour', 'HUR'], ['hours', 'HUR'], ['piece', 'H87'], ['pcs', 'H87'], ['day', 'DAY'], ['days', 'DAY'], ['month', 'MON'], ['flat rate', 'LS']];
+    for (const [unit, code] of cases) {
+        const inv = { ...mockInvoice, items: [{ ...mockInvoice.items[0], unit_of_measure: unit }] };
+        const xml = generateXRechnungXML(inv, mockCompany, mockClient);
+        assert.match(xml, new RegExp(`<ram:BilledQuantity unitCode="${code}">`), unit);
+    }
+});

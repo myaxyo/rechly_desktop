@@ -17,11 +17,11 @@ function escapeXml(unsafe: string | number | null | undefined): string {
 }
 
 const UNIT_CODES: Record<string, string> = {
-    stück: "H87", stueck: "H87", stk: "H87", piece: "H87", h87: "H87",
-    stunde: "HUR", stunden: "HUR", std: "HUR", h: "HUR", hur: "HUR",
-    tag: "DAY", tage: "DAY", day: "DAY",
-    monat: "MON", monate: "MON", month: "MON",
-    pauschal: "LS", pauschale: "LS", flat: "LS", ls: "LS",
+    stück: "H87", stueck: "H87", stk: "H87", piece: "H87", pieces: "H87", pc: "H87", pcs: "H87", h87: "H87",
+    stunde: "HUR", stunden: "HUR", std: "HUR", h: "HUR", hur: "HUR", hour: "HUR", hours: "HUR", hr: "HUR", hrs: "HUR",
+    tag: "DAY", tage: "DAY", day: "DAY", days: "DAY",
+    monat: "MON", monate: "MON", month: "MON", months: "MON",
+    pauschal: "LS", pauschale: "LS", flat: "LS", ls: "LS", "flat rate": "LS", "lump sum": "LS",
     kg: "KGM", liter: "LTR", l: "LTR", "m²": "MTK", m2: "MTK", m: "MTR",
 };
 

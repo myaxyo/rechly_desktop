@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { StoreData, Invoice, Expense } from "./types";
 import { validateInvoice } from "./invoiceValidation";
 import { getNextInvoiceNumber } from "./invoiceNumbering";
+import { T, DT } from "./i18n";
 
 export interface TimeEntry {
   id: string;
@@ -35,7 +36,7 @@ const validDate = (v: unknown): v is string =>
   new Date(v).toISOString().slice(0, 10) === v;
 function record(raw: unknown): Record<string, unknown> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
-    throw new Error("Ungültiger Datensatz.");
+    throw new Error(T("Ungültiger Datensatz."));
   return raw as Record<string, unknown>;
 }
 function workFields(raw: unknown, data: StoreData) {
@@ -44,14 +45,14 @@ function workFields(raw: unknown, data: StoreData) {
     typeof r.project_id !== "string" ||
     !data.business?.projects.some((p) => p.id === r.project_id)
   )
-    throw new Error("Bitte wählen Sie ein vorhandenes Projekt aus.");
+    throw new Error(T("Bitte wählen Sie ein vorhandenes Projekt aus."));
   if (
     typeof r.description !== "string" ||
     !r.description.trim() ||
     r.description.length > 1000
   )
     throw new Error(
-      "Bitte beschreiben Sie Ihre Tätigkeit (maximal 1.000 Zeichen).",
+      T("Bitte beschreiben Sie Ihre Tätigkeit (maximal 1.000 Zeichen)."),
     );
   for (const key of ["rate", "cost_rate"])
     if (
@@ -60,9 +61,9 @@ function workFields(raw: unknown, data: StoreData) {
       Number(r[key]) < 0 ||
       Number(r[key]) > 100000
     )
-      throw new Error("Stundensätze müssen zwischen 0 und 100.000 € liegen.");
+      throw new Error(T("Stundensätze müssen zwischen 0 und 100.000 € liegen."));
   if (typeof r.billable !== "boolean")
-    throw new Error("Bitte die Abrechenbarkeit festlegen.");
+    throw new Error(T("Bitte die Abrechenbarkeit festlegen."));
   return {
     project_id: r.project_id,
     description: r.description.trim(),
@@ -76,19 +77,19 @@ export function saveTimeEntry(data: StoreData, raw: unknown): TimeEntry {
     fields = workFields(r, data),
     entries = data.timeEntries || [];
   const previous = r.id ? entries.find((e) => e.id === r.id) : undefined;
-  if (r.id && !previous) throw new Error("Zeiteintrag nicht gefunden.");
+  if (r.id && !previous) throw new Error(T("Zeiteintrag nicht gefunden."));
   if (previous?.invoice_id)
     throw new Error(
-      "Abgerechnete Zeiten sind gesperrt. Löschen Sie gegebenenfalls zuerst den zugehörigen Rechnungsentwurf.",
+      T("Abgerechnete Zeiten sind gesperrt. Löschen Sie gegebenenfalls zuerst den zugehörigen Rechnungsentwurf."),
     );
   if (!validDate(r.date))
-    throw new Error("Bitte ein gültiges Leistungsdatum angeben.");
+    throw new Error(T("Bitte ein gültiges Leistungsdatum angeben."));
   if (
     !Number.isInteger(r.minutes) ||
     Number(r.minutes) < 1 ||
     Number(r.minutes) > 1440
   )
-    throw new Error("Die Dauer muss zwischen 1 und 1.440 Minuten liegen.");
+    throw new Error(T("Die Dauer muss zwischen 1 und 1.440 Minuten liegen."));
   const entry: TimeEntry = {
     ...fields,
     id: previous?.id || randomUUID(),
@@ -102,9 +103,9 @@ export function saveTimeEntry(data: StoreData, raw: unknown): TimeEntry {
 }
 export function deleteTimeEntry(data: StoreData, id: unknown): void {
   const item = data.timeEntries?.find((e) => e.id === id);
-  if (!item) throw new Error("Zeiteintrag nicht gefunden.");
+  if (!item) throw new Error(T("Zeiteintrag nicht gefunden."));
   if (item.invoice_id)
-    throw new Error("Abgerechnete Zeiten können nicht gelöscht werden.");
+    throw new Error(T("Abgerechnete Zeiten können nicht gelöscht werden."));
   data.timeEntries = data.timeEntries!.filter((e) => e.id !== id);
 }
 export function startTimer(
@@ -113,7 +114,7 @@ export function startTimer(
   now = Date.now(),
 ): RunningTimer {
   if (data.runningTimer)
-    throw new Error("Es läuft bereits ein Timer. Bitte zuerst stoppen.");
+    throw new Error(T("Es läuft bereits ein Timer. Bitte zuerst stoppen."));
   const timer = { ...workFields(raw, data), started_at: now };
   data.runningTimer = timer;
   return timer;
@@ -124,7 +125,7 @@ export function stopTimer(
   now = Date.now(),
 ): TimeEntry {
   const timer = data.runningTimer;
-  if (!timer) throw new Error("Es läuft kein Timer.");
+  if (!timer) throw new Error(T("Es läuft kein Timer."));
   const duration =
     minutes === undefined
       ? Math.max(1, Math.ceil((now - timer.started_at) / 60000))
@@ -148,7 +149,7 @@ export function createTimeInvoice(data: StoreData, raw: unknown): Invoice {
   const project = data.business?.projects.find((p) => p.id === r.project_id);
   if (!project || !data.clients.some((c) => c.id === project.client_id))
     throw new Error(
-      "Das Projekt benötigt einen vorhandenen Kunden. Bitte zuerst im Projekt zuordnen.",
+      T("Das Projekt benötigt einen vorhandenen Kunden. Bitte zuerst im Projekt zuordnen."),
     );
   if (
     !Array.isArray(r.entry_ids) ||
@@ -156,7 +157,7 @@ export function createTimeInvoice(data: StoreData, raw: unknown): Invoice {
     r.entry_ids.length > 500 ||
     new Set(r.entry_ids).size !== r.entry_ids.length
   )
-    throw new Error("Bitte 1 bis 500 unterschiedliche Zeiten auswählen.");
+    throw new Error(T("Bitte 1 bis 500 unterschiedliche Zeiten auswählen."));
   const selected = r.entry_ids.map((id) =>
     data.timeEntries?.find((e) => e.id === id),
   );
@@ -166,14 +167,14 @@ export function createTimeInvoice(data: StoreData, raw: unknown): Invoice {
     )
   )
     throw new Error(
-      "Die Auswahl enthält bereits abgerechnete oder nicht abrechenbare Zeiten. Bitte neu laden.",
+      T("Die Auswahl enthält bereits abgerechnete oder nicht abrechenbare Zeiten. Bitte neu laden."),
     );
   if (
     !validDate(r.issue_date) ||
     !validDate(r.due_date) ||
     r.due_date < r.issue_date
   )
-    throw new Error("Bitte gültiges Rechnungsdatum und Zahlungsziel wählen.");
+    throw new Error(T("Bitte gültiges Rechnungsdatum und Zahlungsziel wählen."));
   const invoice = validateInvoice(
     {
       id: randomUUID(),
@@ -188,9 +189,9 @@ export function createTimeInvoice(data: StoreData, raw: unknown): Invoice {
       status: "draft",
       created_at: Date.now(),
       payment_terms: data.company.payment_terms_default || "",
-      notes: `Projekt: ${project.name}`,
+      notes: DT('Projekt: {0}', [project.name]),
       items: selected.map((e) => ({
-        description: `${e!.description} · ${e!.date.split("-").reverse().join(".")} · ${e!.minutes} Min. à ${e!.rate.toFixed(2)} €/Std.`,
+        description: DT('{0} · {1} · {2} Min. à {3} €/Std.', [e!.description, e!.date.split("-").reverse().join("."), e!.minutes, e!.rate.toFixed(2)]),
         quantity: 1,
         unit_of_measure: "Pauschal",
         price: roundMoney((e!.minutes * e!.rate) / 60),
@@ -209,11 +210,11 @@ export function createTimeInvoice(data: StoreData, raw: unknown): Invoice {
 }
 export function deleteInvoiceAndUnlink(data: StoreData, id: unknown): void {
   const invoice = data.invoices.find((i) => i.id === id);
-  if (!invoice) throw new Error("Rechnung nicht gefunden.");
+  if (!invoice) throw new Error(T("Rechnung nicht gefunden."));
   const linked = (data.timeEntries || []).some((e) => e.invoice_id === id);
   if (linked && invoice.status !== "draft")
     throw new Error(
-      "Abgerechnete Zeiten können nur durch Löschen eines Rechnungsentwurfs freigegeben werden.",
+      T("Abgerechnete Zeiten können nur durch Löschen eines Rechnungsentwurfs freigegeben werden."),
     );
   data.invoices = data.invoices.filter((i) => i.id !== id);
   data.timeEntries = (data.timeEntries || []).map((e) =>
@@ -226,7 +227,7 @@ export function validateProjectExpense(
 ): void {
   if (!expense.project_id) return;
   if (!data.business?.projects.some((p) => p.id === expense.project_id))
-    throw new Error("Projekt nicht gefunden.");
+    throw new Error(T("Projekt nicht gefunden."));
   if (
     !expense.vendor_name?.trim() ||
     !validDate(expense.date) ||
@@ -237,7 +238,7 @@ export function validateProjectExpense(
     expense.vat_rate! > 100
   )
     throw new Error(
-      "Bitte Lieferant, Datum, Betrag und Umsatzsteuersatz prüfen.",
+      T("Bitte Lieferant, Datum, Betrag und Umsatzsteuersatz prüfen."),
     );
 }
 export function assertProjectUnused(data: StoreData, id: unknown): void {
@@ -248,7 +249,7 @@ export function assertProjectUnused(data: StoreData, id: unknown): void {
     data.invoices.some((e) => e.project_id === id)
   )
     throw new Error(
-      "Das Projekt enthält Zeiten, Kosten oder Rechnungen und kann nicht gelöscht werden.",
+      T("Das Projekt enthält Zeiten, Kosten oder Rechnungen und kann nicht gelöscht werden."),
     );
 }
 export function projectReports(data: StoreData) {
@@ -321,13 +322,13 @@ export function timeCsv(data: StoreData): string {
   };
   const rows = [
     [
-      "Datum",
-      "Projekt",
-      "Tätigkeit",
-      "Minuten",
-      "Stundensatz EUR",
-      "Abrechenbar",
-      "Rechnungsnummer",
+      T("Datum"),
+      T("Projekt"),
+      T("Tätigkeit"),
+      T("Minuten"),
+      T("Stundensatz EUR"),
+      T("Abrechenbar"),
+      T("Rechnungsnummer"),
     ],
     ...(data.timeEntries || []).map((e) => [
       e.date,
@@ -335,7 +336,7 @@ export function timeCsv(data: StoreData): string {
       e.description,
       e.minutes,
       e.rate.toFixed(2).replace(".", ","),
-      e.billable ? "Ja" : "Nein",
+      e.billable ? T("Ja") : T("Nein"),
       data.invoices.find((i) => i.id === e.invoice_id)?.invoice_number || "",
     ]),
   ];

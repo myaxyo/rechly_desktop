@@ -6,6 +6,7 @@ import {
 } from "./backupCrypto";
 import { validateStore, collectionNames, rowsOf } from "./storageValidation";
 import type { StoreData } from "./types";
+import { T } from "./i18n";
 
 /** One selected immutable file at a time; previews expire and reveal no credentials. */
 export class BackupSelection {
@@ -22,7 +23,7 @@ export class BackupSelection {
       bytes.subarray(0, 16).toString("binary") === "SQLite format 3\x00";
     if (sqlite && !readSnapshot)
       throw new Error(
-        "Diese lokale Datenbanksicherung wird nicht unterstützt.",
+        T("Diese lokale Datenbanksicherung wird nicht unterstützt."),
       );
     this.selected = {
       token,
@@ -39,7 +40,7 @@ export class BackupSelection {
       Date.now() > this.selected.expires
     )
       throw new Error(
-        "Die Dateiauswahl ist abgelaufen. Bitte wählen Sie die Sicherung erneut.",
+        T("Die Dateiauswahl ist abgelaufen. Bitte wählen Sie die Sicherung erneut."),
       );
     return this.selected;
   }
@@ -53,10 +54,10 @@ export class BackupSelection {
     const data =
       selected.data || validateStore(JSON.parse(plain!.toString("utf8")));
     if (this.require(token) !== selected)
-      throw new Error("Die Auswahl hat sich geändert.");
+      throw new Error(T("Die Auswahl hat sich geändert."));
     selected.data = data;
     return {
-      company: data.company.name || "Ohne Firmenname",
+      company: data.company.name || T("Ohne Firmenname"),
       counts: Object.fromEntries(
         collectionNames.map((name) => [name, rowsOf(data, name).length]),
       ),
@@ -67,7 +68,7 @@ export class BackupSelection {
   }
   take(token: unknown): StoreData {
     const selected = this.require(token);
-    if (!selected.data) throw new Error("Bitte die Sicherung zuerst prüfen.");
+    if (!selected.data) throw new Error(T("Bitte die Sicherung zuerst prüfen."));
     return structuredClone(selected.data);
   }
   clear() {

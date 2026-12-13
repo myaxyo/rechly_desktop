@@ -5,6 +5,7 @@ import { DatabaseStore, type SecretCodec } from "./databaseStore";
 import { ProfileManager } from "./profileManager";
 import { hasUserDataDirOverride } from "./singleInstance";
 import type { AiSettings, StoreData } from "./types";
+import { T } from "./i18n";
 
 function requireSecretStorage(): void {
   if (
@@ -13,7 +14,7 @@ function requireSecretStorage(): void {
       safeStorage.getSelectedStorageBackend() === "basic_text")
   )
     throw new Error(
-      "Der sichere Schlüsselspeicher des Betriebssystems ist nicht verfügbar. Bitte entsperren Sie den Schlüsselbund oder verwenden Sie lokale KI ohne API-Schlüssel.",
+      T("Der sichere Schlüsselspeicher des Betriebssystems ist nicht verfügbar. Bitte entsperren Sie den Schlüsselbund oder verwenden Sie lokale KI ohne API-Schlüssel."),
     );
 }
 

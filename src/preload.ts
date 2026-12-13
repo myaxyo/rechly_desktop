@@ -41,6 +41,11 @@ const api = {
     isDesktop: true,
     platform: process.platform,
 
+    // Languages: read once at startup (synchronously, so the first paint is translated).
+    languages: ipcRenderer.sendSync("i18n:get") as { ui: "de" | "en"; document: "de" | "en" },
+    setLanguages: (patch: { ui?: "de" | "en"; document?: "de" | "en" }): Promise<{ ui: "de" | "en"; document: "de" | "en" }> =>
+        ipcRenderer.invoke("i18n:set", patch),
+
     // Firmen (multi-company)
     listCompanies: (): Promise<CompaniesState> => ipcRenderer.invoke("companies:list"),
     getActiveCompany: (): Promise<CompanyProfile> => ipcRenderer.invoke("companies:active"),

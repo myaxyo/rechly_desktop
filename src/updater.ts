@@ -6,6 +6,7 @@ import { spawn } from "node:child_process";
 import { URL } from "node:url";
 import { app, shell } from "electron";
 import type { AppUpdateInfo, AppUpdateProgress } from "./types";
+import { T } from "./i18n";
 
 export interface GitHubAsset {
     name: string;
@@ -90,7 +91,7 @@ function fetchWithRedirects(
 ): Promise<http.IncomingMessage> {
     return new Promise((resolve, reject) => {
         if (maxRedirects <= 0) {
-            return reject(new Error("Zu viele Weiterleitungen"));
+            return reject(new Error(T("Zu viele Weiterleitungen")));
         }
 
         const urlObj = new URL(targetUrl);
@@ -109,7 +110,7 @@ function fetchWithRedirects(
 
         req.on("error", reject);
         req.setTimeout(30000, () => {
-            req.destroy(new Error("Zeitüberschreitung beim Netzwerkzugriff (30s)"));
+            req.destroy(new Error(T("Zeitüberschreitung beim Netzwerkzugriff (30s)")));
         });
     });
 }
@@ -136,7 +137,7 @@ export async function checkGitHubReleaseUpdate(
             return {
                 available: false,
                 currentVersion,
-                error: `GitHub API Status ${res.statusCode}`,
+                error: T('GitHub API Status {0}', [res.statusCode]),
             };
         }
 
@@ -165,7 +166,7 @@ export async function checkGitHubReleaseUpdate(
         return {
             available: false,
             currentVersion,
-            error: err?.message || "Netzwerkfehler bei der Updatesuche",
+            error: err?.message || T("Netzwerkfehler bei der Updatesuche"),
         };
     }
 }
@@ -181,7 +182,7 @@ export async function downloadUpdateAsset(
 ): Promise<{ success: boolean; filePath?: string; error?: string }> {
     try {
         const urlObj = new URL(downloadUrl);
-        const filename = path.basename(urlObj.pathname) || "Rechly-Update";
+        const filename = path.basename(urlObj.pathname) || T("Rechly-Update");
         const tempDir = app.getPath("temp");
         const destPath = path.join(tempDir, filename);
 
@@ -196,7 +197,7 @@ export async function downloadUpdateAsset(
             res.resume();
             return {
                 success: false,
-                error: `Download fehlgeschlagen (HTTP ${res.statusCode})`,
+                error: T('Download fehlgeschlagen (HTTP {0})', [res.statusCode]),
             };
         }
 
@@ -247,7 +248,7 @@ export async function downloadUpdateAsset(
         activeDownloadPath = destPath;
         return { success: true, filePath: destPath };
     } catch (err: any) {
-        return { success: false, error: err?.message || "Fehler beim Herunterladen des Updates" };
+        return { success: false, error: err?.message || T("Fehler beim Herunterladen des Updates") };
     }
 }
 
@@ -257,7 +258,7 @@ export async function downloadUpdateAsset(
 export async function installDownloadedUpdate(targetPath?: string): Promise<{ success: boolean; error?: string }> {
     const file = targetPath || activeDownloadPath;
     if (!file || !fs.existsSync(file)) {
-        return { success: false, error: "Die Installationsdatei wurde nicht gefunden." };
+        return { success: false, error: T("Die Installationsdatei wurde nicht gefunden.") };
     }
 
     try {
@@ -275,6 +276,6 @@ export async function installDownloadedUpdate(targetPath?: string): Promise<{ su
             return { success: true };
         }
     } catch (err: any) {
-        return { success: false, error: err?.message || "Fehler beim Ausführen der Installationsdatei" };
+        return { success: false, error: err?.message || T("Fehler beim Ausführen der Installationsdatei") };
     }
 }

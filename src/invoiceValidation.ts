@@ -1,6 +1,7 @@
 import type { Invoice, InvoiceItem, InvoicePrepayment, Offer } from './types';
 import { normalizeIntroText } from './introText';
 import { parseEInvoiceData } from './identifiers';
+import { T } from "./i18n";
 
 const cents = (n: number): number => {
     const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
@@ -17,14 +18,14 @@ export const MAX_REFERENCE_LENGTH = 200;
 
 export function normalizeReferenceField(value: unknown, label: string): string | undefined {
     if (value === undefined || value === null) return undefined;
-    if (typeof value !== 'string') throw new Error(`${label} muss Text sein.`);
+    if (typeof value !== 'string') throw new Error(T('{0} muss Text sein.', [label]));
     const trimmed = value.trim();
     if (!trimmed) return undefined;
     if (/[\x00-\x1F\x7F]/.test(trimmed)) {
-        throw new Error(`${label} darf keine Steuerzeichen enthalten.`);
+        throw new Error(T('{0} darf keine Steuerzeichen enthalten.', [label]));
     }
     if (trimmed.length > MAX_REFERENCE_LENGTH) {
-        throw new Error(`${label} darf maximal ${MAX_REFERENCE_LENGTH} Zeichen lang sein.`);
+        throw new Error(T('{0} darf maximal {1} Zeichen lang sein.', [label, MAX_REFERENCE_LENGTH]));
     }
     return trimmed;
 }
@@ -36,10 +37,10 @@ function applyNormalizedReferences<T extends {
     buyer_reference?: string;
 }>(target: T, source: T): void {
     const entries: Array<[keyof T, string]> = [
-        ['purchase_order_ref', 'Die Bestellnummer'],
-        ['project_ref', 'Die Projekt-/Bauvorhaben-Referenz'],
-        ['contract_ref', 'Die Vertragsnummer'],
-        ['buyer_reference', 'Das Aktenzeichen / die Käuferreferenz'],
+        ['purchase_order_ref', T('Die Bestellnummer')],
+        ['project_ref', T('Die Projekt-/Bauvorhaben-Referenz')],
+        ['contract_ref', T('Die Vertragsnummer')],
+        ['buyer_reference', T('Das Aktenzeichen / die Käuferreferenz')],
     ];
     for (const [key, label] of entries) {
         const val = normalizeReferenceField(source[key], label);
@@ -53,14 +54,14 @@ export const MAX_ITEM_LONG_DESCRIPTION_LENGTH = 2000;
 /** Optional multi-line item description (BT-154): keeps line breaks, rejects other control characters. */
 export function normalizeItemLongDescription(value: unknown): string | undefined {
     if (value === undefined || value === null) return undefined;
-    if (typeof value !== 'string') throw new Error('Die Positionsbeschreibung muss Text sein.');
+    if (typeof value !== 'string') throw new Error(T('Die Positionsbeschreibung muss Text sein.'));
     const text = value.replace(/\r\n?/g, '\n').replace(/[ \t]+$/gm, '').trim();
     if (!text) return undefined;
     if (/[\x00-\x08\x0B-\x1F\x7F]/.test(text)) {
-        throw new Error('Die Positionsbeschreibung darf keine Steuerzeichen enthalten.');
+        throw new Error(T('Die Positionsbeschreibung darf keine Steuerzeichen enthalten.'));
     }
     if (text.length > MAX_ITEM_LONG_DESCRIPTION_LENGTH) {
-        throw new Error(`Die Positionsbeschreibung darf maximal ${MAX_ITEM_LONG_DESCRIPTION_LENGTH} Zeichen lang sein.`);
+        throw new Error(T('Die Positionsbeschreibung darf maximal {0} Zeichen lang sein.', [MAX_ITEM_LONG_DESCRIPTION_LENGTH]));
     }
     return text;
 }
@@ -82,7 +83,7 @@ export function validateDocumentItems(
     options: { allowNegativeTotal?: boolean; documentLabel?: string } = {},
 ): ValidatedItemsSummary {
     if (!Array.isArray(rawItems) || !rawItems.length) {
-        throw new Error('Mindestens eine Position ist erforderlich.');
+        throw new Error(T('Mindestens eine Position ist erforderlich.'));
     }
 
     const groups = new Map<number, number>();
@@ -93,13 +94,13 @@ export function validateDocumentItems(
         const itemDeliveryDateUntil = item.delivery_date_until?.trim() || undefined;
 
         if (itemDeliveryDate && !validDate(itemDeliveryDate)) {
-            throw new Error('Das Leistungsdatum der Position ist ungültig.');
+            throw new Error(T('Das Leistungsdatum der Position ist ungültig.'));
         }
         if (itemDeliveryDateUntil && !validDate(itemDeliveryDateUntil)) {
-            throw new Error('Das Enddatum des Leistungszeitraums der Position ist ungültig.');
+            throw new Error(T('Das Enddatum des Leistungszeitraums der Position ist ungültig.'));
         }
         if (itemDeliveryDate && itemDeliveryDateUntil && itemDeliveryDateUntil < itemDeliveryDate) {
-            throw new Error('Das Enddatum des Leistungszeitraums der Position darf nicht vor dem Beginn liegen.');
+            throw new Error(T('Das Enddatum des Leistungszeitraums der Position darf nicht vor dem Beginn liegen.'));
         }
 
         if (
@@ -114,11 +115,11 @@ export function validateDocumentItems(
             discount < 0 ||
             discount > 100
         ) {
-            throw new Error('Bitte prüfen Sie Beschreibung, Menge, Preis und Steuersatz jeder Position.');
+            throw new Error(T('Bitte prüfen Sie Beschreibung, Menge, Preis und Steuersatz jeder Position.'));
         }
 
         if (item.quantity < 0 && item.price < 0) {
-            throw new Error('Menge und Preis dürfen nicht beide negativ sein.');
+            throw new Error(T('Menge und Preis dürfen nicht beide negativ sein.'));
         }
 
         let quantity = item.quantity;
@@ -131,7 +132,7 @@ export function validateDocumentItems(
 
         const total = cents(quantity * price * (1 - discount / 100));
         if (!Number.isSafeInteger(Math.round(Math.abs(total) * 100))) {
-            throw new Error('Der Positionsbetrag ist zu groß.');
+            throw new Error(T('Der Positionsbetrag ist zu groß.'));
         }
 
         groups.set(tax, cents((groups.get(tax) ?? 0) + total));
@@ -165,12 +166,12 @@ export function validateDocumentItems(
     const gross = cents(subtotal + vat);
 
     if (!Number.isSafeInteger(Math.round(Math.abs(gross) * 100))) {
-        throw new Error('Der Rechnungsbetrag ist zu groß.');
+        throw new Error(T('Der Rechnungsbetrag ist zu groß.'));
     }
 
     if (!options.allowNegativeTotal && gross < 0) {
-        const label = options.documentLabel || 'einer Rechnung';
-        throw new Error(`Der Gesamtbetrag ${label} darf nicht negativ sein.`);
+        const label = options.documentLabel || T('einer Rechnung');
+        throw new Error(T('Der Gesamtbetrag {0} darf nicht negativ sein.', [label]));
     }
 
     return {
@@ -205,17 +206,17 @@ export function signedInvoiceAmount(invoice: Pick<Invoice, 'document_type' | 'to
 
 function validatePrepayments(raw: InvoicePrepayment[] | undefined, totalGross: number): InvoicePrepayment[] | undefined {
     if (raw === undefined || raw === null) return undefined;
-    if (!Array.isArray(raw)) throw new Error('Anzahlungen müssen eine Liste sein.');
+    if (!Array.isArray(raw)) throw new Error(T('Anzahlungen müssen eine Liste sein.'));
     if (!raw.length) return undefined;
     const cleaned = raw.map((entry) => {
-        if (!entry || typeof entry !== 'object') throw new Error('Ungültige Anzahlung.');
-        if (!validDate(entry.date)) throw new Error('Das Datum der Anzahlung ist ungültig.');
+        if (!entry || typeof entry !== 'object') throw new Error(T('Ungültige Anzahlung.'));
+        if (!validDate(entry.date)) throw new Error(T('Das Datum der Anzahlung ist ungültig.'));
         if (typeof entry.amount !== 'number' || !Number.isFinite(entry.amount) || entry.amount <= 0) {
-            throw new Error('Der Betrag einer Anzahlung muss größer als null sein.');
+            throw new Error(T('Der Betrag einer Anzahlung muss größer als null sein.'));
         }
         const amount = cents(entry.amount);
-        const reference = normalizeReferenceField(entry.reference, 'Die Referenz der Anzahlung');
-        const invoiceNumber = normalizeReferenceField(entry.invoice_number, 'Die Rechnungsnummer der Anzahlung');
+        const reference = normalizeReferenceField(entry.reference, T('Die Referenz der Anzahlung'));
+        const invoiceNumber = normalizeReferenceField(entry.invoice_number, T('Die Rechnungsnummer der Anzahlung'));
         return {
             date: entry.date,
             amount,
@@ -225,7 +226,7 @@ function validatePrepayments(raw: InvoicePrepayment[] | undefined, totalGross: n
     });
     const totalPrepaid = computeTotalPrepaid(cleaned);
     if (totalPrepaid > totalGross) {
-        throw new Error('Die Summe der Anzahlungen darf den Bruttobetrag nicht übersteigen.');
+        throw new Error(T('Die Summe der Anzahlungen darf den Bruttobetrag nicht übersteigen.'));
     }
     return cleaned;
 }
@@ -234,32 +235,32 @@ function validatePrepayments(raw: InvoicePrepayment[] | undefined, totalGross: n
 export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds: string[]): Invoice {
     const documentType = invoice.document_type ?? 'invoice';
     if (documentType !== 'invoice' && documentType !== 'credit_note') {
-        throw new Error('Ungültiger Dokumenttyp.');
+        throw new Error(T('Ungültiger Dokumenttyp.'));
     }
     const number = invoice.invoice_number?.trim();
-    if (!number) throw new Error(documentType === 'credit_note' ? 'Eine Gutschriftsnummer ist erforderlich.' : 'Eine Rechnungsnummer ist erforderlich.');
-    if (existing.some(i => i.id !== invoice.id && i.invoice_number?.trim() === number)) throw new Error('Diese Rechnungsnummer ist bereits vergeben.');
-    if (!invoice.client_id || !clientIds.includes(invoice.client_id)) throw new Error('Bitte wählen Sie einen vorhandenen Kunden aus.');
-    if (!validDate(invoice.issue_date) || !validDate(invoice.due_date) || invoice.due_date < invoice.issue_date) throw new Error('Rechnungsdatum und Fälligkeit sind ungültig.');
+    if (!number) throw new Error(documentType === 'credit_note' ? T('Eine Gutschriftsnummer ist erforderlich.') : T('Eine Rechnungsnummer ist erforderlich.'));
+    if (existing.some(i => i.id !== invoice.id && i.invoice_number?.trim() === number)) throw new Error(T('Diese Rechnungsnummer ist bereits vergeben.'));
+    if (!invoice.client_id || !clientIds.includes(invoice.client_id)) throw new Error(T('Bitte wählen Sie einen vorhandenen Kunden aus.'));
+    if (!validDate(invoice.issue_date) || !validDate(invoice.due_date) || invoice.due_date < invoice.issue_date) throw new Error(T('Rechnungsdatum und Fälligkeit sind ungültig.'));
     const deliveryDate = invoice.delivery_date?.trim() || undefined;
     const deliveryDateUntil = invoice.delivery_date_until?.trim() || undefined;
-    if (deliveryDate && !validDate(deliveryDate)) throw new Error('Das Leistungsdatum ist ungültig.');
-    if (deliveryDateUntil && !validDate(deliveryDateUntil)) throw new Error('Das Enddatum des Leistungszeitraums ist ungültig.');
-    if (deliveryDate && deliveryDateUntil && deliveryDateUntil < deliveryDate) throw new Error('Das Enddatum des Leistungszeitraums darf nicht vor dem Beginn liegen.');
-    if (!['draft', 'sent', 'paid'].includes(invoice.status || '')) throw new Error('Ungültiger Rechnungsstatus.');
+    if (deliveryDate && !validDate(deliveryDate)) throw new Error(T('Das Leistungsdatum ist ungültig.'));
+    if (deliveryDateUntil && !validDate(deliveryDateUntil)) throw new Error(T('Das Enddatum des Leistungszeitraums ist ungültig.'));
+    if (deliveryDate && deliveryDateUntil && deliveryDateUntil < deliveryDate) throw new Error(T('Das Enddatum des Leistungszeitraums darf nicht vor dem Beginn liegen.'));
+    if (!['draft', 'sent', 'paid'].includes(invoice.status || '')) throw new Error(T('Ungültiger Rechnungsstatus.'));
     const paidAt = typeof invoice.paid_at === 'string' ? invoice.paid_at.trim() || undefined : undefined;
-    if (invoice.paid_at !== undefined && invoice.paid_at !== null && typeof invoice.paid_at !== 'string') throw new Error('Das Zahlungsdatum ist ungültig.');
-    if (paidAt && !validDate(paidAt)) throw new Error('Das Zahlungsdatum ist ungültig.');
+    if (invoice.paid_at !== undefined && invoice.paid_at !== null && typeof invoice.paid_at !== 'string') throw new Error(T('Das Zahlungsdatum ist ungültig.'));
+    if (paidAt && !validDate(paidAt)) throw new Error(T('Das Zahlungsdatum ist ungültig.'));
 
-    const precedingNumber = normalizeReferenceField(invoice.preceding_invoice_number, 'Die Bezugsrechnungsnummer');
+    const precedingNumber = normalizeReferenceField(invoice.preceding_invoice_number, T('Die Bezugsrechnungsnummer'));
     const precedingDate = invoice.preceding_invoice_date?.trim() || undefined;
     if (precedingDate && !validDate(precedingDate)) {
-        throw new Error('Das Datum der Bezugsrechnung ist ungültig.');
+        throw new Error(T('Das Datum der Bezugsrechnung ist ungültig.'));
     }
 
     const { items, subtotal, total_vat, total_gross } = validateDocumentItems(invoice.items, {
         allowNegativeTotal: false,
-        documentLabel: documentType === 'credit_note' ? 'einer Gutschrift' : 'einer Rechnung',
+        documentLabel: documentType === 'credit_note' ? T('einer Gutschrift') : T('einer Rechnung'),
     });
 
     const prepayments = validatePrepayments(invoice.prepayments, total_gross);
@@ -316,29 +317,29 @@ export function stampPaymentDate(previous: Pick<Invoice, 'status'> | undefined, 
 /** Validate persisted offers using the shared item validation and total calculation. */
 export function validateOffer(offer: Offer, existing: Offer[], clientIds: string[]): Offer {
     const number = offer.offer_number?.trim();
-    if (!number) throw new Error('Eine Angebotsnummer ist erforderlich.');
+    if (!number) throw new Error(T('Eine Angebotsnummer ist erforderlich.'));
     if (existing.some(o => o.id !== offer.id && o.offer_number?.trim() === number)) {
-        throw new Error('Diese Angebotsnummer ist bereits vergeben.');
+        throw new Error(T('Diese Angebotsnummer ist bereits vergeben.'));
     }
     if (!offer.client_id || !clientIds.includes(offer.client_id)) {
-        throw new Error('Bitte wählen Sie einen vorhandenen Kunden aus.');
+        throw new Error(T('Bitte wählen Sie einen vorhandenen Kunden aus.'));
     }
     if (offer.issue_date !== undefined && offer.issue_date !== '' && !validDate(offer.issue_date)) {
-        throw new Error('Das Angebotsdatum ist ungültig.');
+        throw new Error(T('Das Angebotsdatum ist ungültig.'));
     }
     if (offer.valid_until !== undefined && offer.valid_until !== '' && !validDate(offer.valid_until)) {
-        throw new Error('Das Gültigkeitsdatum ist ungültig.');
+        throw new Error(T('Das Gültigkeitsdatum ist ungültig.'));
     }
     if (offer.issue_date && offer.valid_until && offer.valid_until < offer.issue_date) {
-        throw new Error('Das Gültigkeitsdatum darf nicht vor dem Angebotsdatum liegen.');
+        throw new Error(T('Das Gültigkeitsdatum darf nicht vor dem Angebotsdatum liegen.'));
     }
     if (offer.status !== undefined && !['draft', 'sent', 'accepted', 'declined', 'converted'].includes(offer.status)) {
-        throw new Error('Ungültiger Angebotsstatus.');
+        throw new Error(T('Ungültiger Angebotsstatus.'));
     }
 
     const { items, subtotal, total_vat, total_gross } = validateDocumentItems(offer.items, {
         allowNegativeTotal: false,
-        documentLabel: 'eines Angebots',
+        documentLabel: T('eines Angebots'),
     });
 
     const introText = normalizeIntroText(offer.intro_text);

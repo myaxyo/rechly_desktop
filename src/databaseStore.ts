@@ -11,6 +11,7 @@ import {
   readBackupFile,
   syncDirectory,
 } from "./backupCrypto";
+import { T } from "./i18n";
 
 export interface SecretCodec {
   encrypt(value: string): string;
@@ -49,11 +50,11 @@ export class DatabaseStore {
         typeof location.file !== "string" ||
         !/^rechly(?:-recovered-[a-f0-9-]{36})?\.sqlite$/.test(location.file)
       )
-        throw new Error("Ungültiger Datenbankpfad.");
+        throw new Error(T("Ungültiger Datenbankpfad."));
       this.file = path.join(this.directory, location.file);
       if (!fs.existsSync(this.file))
         throw new Error(
-          "Die ausgewählte Datenbank fehlt. Bitte aus einer Sicherung wiederherstellen.",
+          T("Die ausgewählte Datenbank fehlt. Bitte aus einer Sicherung wiederherstellen."),
         );
     }
     const existing = fs.existsSync(this.file);
@@ -65,7 +66,7 @@ export class DatabaseStore {
           .some((name) => name.endsWith(".sqlite"))
       )
         throw new Error(
-          "Die Datenbank fehlt, lokale Rücksicherungen sind jedoch vorhanden. Bitte wählen Sie eine Sicherung zur Wiederherstellung.",
+          T("Die Datenbank fehlt, lokale Rücksicherungen sind jedoch vorhanden. Bitte wählen Sie eine Sicherung zur Wiederherstellung."),
         );
       const legacy = path.join(this.directory, "rechly_vault.json");
       // Never replace an unreadable old vault with demo data.
@@ -77,7 +78,7 @@ export class DatabaseStore {
         fs.existsSync(path.join(this.directory, "rechly_vault.backup.json"))
       )
         throw new Error(
-          "Die bisherige Datendatei fehlt; eine alte Sicherung ist vorhanden. Bitte stellen Sie diese wieder her.",
+          T("Die bisherige Datendatei fehlt; eine alte Sicherung ist vorhanden. Bitte stellen Sie diese wieder her."),
         );
       this.createDatabase(initial, this.file);
       this.migrated = fs.existsSync(legacy);
@@ -110,7 +111,7 @@ export class DatabaseStore {
           this.snapshot("daily", daily);
         } catch {
           this.warning =
-            "Die automatische lokale Sicherung ist fehlgeschlagen. Bitte Speicherplatz prüfen und eine externe Sicherung erstellen.";
+            T("Die automatische lokale Sicherung ist fehlgeschlagen. Bitte Speicherplatz prüfen und eine externe Sicherung erstellen.");
         }
     }
   }
@@ -141,14 +142,14 @@ export class DatabaseStore {
         JSON.stringify(metadata(roundTrip)) !==
         JSON.stringify(metadata(validateStore(initial)))
       )
-        throw new Error("Migration konnte nicht verifiziert werden.");
+        throw new Error(T("Migration konnte nicht verifiziert werden."));
       for (const name of collectionNames)
         if (
           JSON.stringify(rowsOf(roundTrip, name)) !==
           JSON.stringify(rowsOf(initial, name))
         )
           throw new Error(
-            "Migration der Datensätze konnte nicht verifiziert werden.",
+            T("Migration der Datensätze konnte nicht verifiziert werden."),
           );
       temporary.close();
       temporary = undefined;
@@ -162,10 +163,10 @@ export class DatabaseStore {
   private checkDatabase(db: Database.Database): void {
     if (db.pragma("user_version", { simple: true }) !== SCHEMA_VERSION)
       throw new Error(
-        "Nicht unterstützte Datenbankversion. Bitte die passende Rechly-Version verwenden.",
+        T("Nicht unterstützte Datenbankversion. Bitte die passende Rechly-Version verwenden."),
       );
     if (db.pragma("quick_check", { simple: true }) !== "ok")
-      throw new Error("Die Datenbank-Integritätsprüfung ist fehlgeschlagen.");
+      throw new Error(T("Die Datenbank-Integritätsprüfung ist fehlgeschlagen."));
   }
   private encode(key: string, value: unknown): string {
     if (key !== "aiSettings") return JSON.stringify(value);
@@ -189,7 +190,7 @@ export class DatabaseStore {
         )
           value[field] = this.secrets.decrypt(secret.osProtected);
         else if (secret)
-          throw new Error("Ungeschützter API-Schlüssel in der Datenbank.");
+          throw new Error(T("Ungeschützter API-Schlüssel in der Datenbank."));
       }
     return value;
   }
@@ -200,7 +201,7 @@ export class DatabaseStore {
       payload: string;
     }[]) {
       if (["__proto__", "constructor", "prototype"].includes(row.key))
-        throw new Error("Ungültige Datenbankschlüssel.");
+        throw new Error(T("Ungültige Datenbankschlüssel."));
       raw[row.key] = this.decode(row.key, row.payload);
     }
     raw.business = {};
@@ -301,7 +302,7 @@ export class DatabaseStore {
       ).immediate();
     } catch (error) {
       throw new Error(
-        "Änderungen konnten nicht gespeichert werden; die bisherigen Daten bleiben erhalten. " +
+        T("Änderungen konnten nicht gespeichert werden; die bisherigen Daten bleiben erhalten. ") +
           (error instanceof Error ? error.message : String(error)),
       );
     }
@@ -340,7 +341,7 @@ export class DatabaseStore {
       )
     )
       throw new Error(
-        "Bitte eine andere Sicherungsdatei wählen; interne Datendateien dürfen nicht überschrieben werden.",
+        T("Bitte eine andere Sicherungsdatei wählen; interne Datendateien dürfen nicht überschrieben werden."),
       );
   }
   readSnapshot(file: string): StoreData {
