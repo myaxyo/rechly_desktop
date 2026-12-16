@@ -152,3 +152,7 @@ Copyright © 2026 Rechly
 Rechly Desktop is free software: you can redistribute it and/or modify it under the terms of the [GNU Affero General Public License v3.0](LICENSE) as published by the Free Software Foundation (version 3 only).
 
 This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the [LICENSE](LICENSE) for details.
+
+## Name and logo
+
+The code is licensed under AGPL-3.0. The name "Rechly" and the Rechly logo are not part of that licence. If you publish a modified version or run it as a public service, please use a different name and logo.
