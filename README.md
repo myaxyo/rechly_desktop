@@ -5,7 +5,7 @@
 
 **Rechly Desktop** is the standalone, fully offline, privacy-first desktop edition of [Rechly](https://rechly.de) for macOS and Windows. It is free and open source under the AGPL-3.0.
 
-Website: [rechly.de](https://rechly.de) · [Desktop download page](https://rechly.de/desktop) · [Help centre (German)](https://rechly.de/hilfe) · [Free online tools](https://rechly.de/tools) · [Web app source](https://github.com/myaxyo/rechly_web)
+Website: [rechly.de](https://rechly.de) · [Desktop download page](https://rechly.de/desktop) · [Help centre (German)](https://rechly.de/hilfe) · [Free online tools](https://rechly.de/tools) · [Videos on YouTube (German)](https://www.youtube.com/@rechly_de) · [Web app source](https://github.com/myaxyo/rechly_web)
 
 **Product boundary:** Desktop owns the offline vault; Web owns accounts/automation/public surfaces. UI stays vanilla HTML/CSS/JS (brand tokens in `ui/tokens.css`, aligned with Web shadcn). See [docs/PRODUCT_RULE.md](docs/PRODUCT_RULE.md). The web repo’s `desktop/` folder is only a Next.js dev wrapper — not this app.
 
