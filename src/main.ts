@@ -266,12 +266,12 @@ const buildMenu = () => {
                     }),
                 },
                 {
-                    label: T("jonprompter/Rechly-DE-3B auf Ollama"),
-                    click: () => shell.openExternal("https://ollama.com/jonprompter/Rechly-DE-3B"),
+                    label: T("jonprompter/rechly-de-1.5b auf Ollama"),
+                    click: () => shell.openExternal("https://ollama.com/jonprompter/rechly-de-1.5b"),
                 },
                 {
-                    label: T("jonprompter/rechly-de-3b auf Hugging Face"),
-                    click: () => shell.openExternal("https://huggingface.co/jonprompter/rechly-de-3b"),
+                    label: T("jonprompter/rechly-de-1.5b auf Hugging Face"),
+                    click: () => shell.openExternal("https://huggingface.co/jonprompter/rechly-de-1.5b"),
                 },
                 { type: "separator" },
                 {

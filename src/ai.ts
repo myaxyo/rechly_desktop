@@ -2,7 +2,7 @@ import { T } from "./i18n";
 /**
  * Rechly Desktop AI Engine
  * Supports:
- * 1. Local On-Device Ollama (featuring jonprompter/Rechly-DE-3B)
+ * 1. Local On-Device Ollama (default: jonprompter/rechly-de-1.5b; 3B and 0.5B selectable)
  * 2. OpenAI Cloud API (GPT-4o-mini, GPT-4o, etc.)
  * 3. Anthropic Claude Cloud API (Claude 3.5 Sonnet, Claude 3.5 Haiku)
  * 4. Deterministic German Regex / Rule-Based Heuristic Fallback
@@ -75,9 +75,15 @@ const errorMessage = (err: unknown): string =>
     err instanceof Error ? err.message : String(err);
 
 export const DEFAULT_OLLAMA_HOST = "http://localhost:11434";
-export const FEATURED_MODEL = RECHLY_MODEL_FAMILY["3b"].modelIdentifier;
+/**
+ * Default local model. 1.5B is the default because its base model
+ * (Qwen2.5-1.5B-Instruct) is Apache 2.0; the 3B base is under the
+ * non-commercial Qwen Research License, so users opt into it themselves.
+ */
+export const DEFAULT_TIER: ModelTierId = "1.5b";
+export const FEATURED_MODEL = RECHLY_MODEL_FAMILY[DEFAULT_TIER].modelIdentifier;
 export const OLLAMA_URL = `https://ollama.com/${FEATURED_MODEL}`;
-export const HF_URL = RECHLY_MODEL_FAMILY["3b"].hfUrl;
+export const HF_URL = RECHLY_MODEL_FAMILY[DEFAULT_TIER].hfUrl;
 
 export function matchModelToTier(name: string): ModelTierId | undefined {
     if (!name) return undefined;
@@ -191,7 +197,7 @@ export async function checkOllama(
 
             const determinedActiveTier =
                 (activeTierOrModel ? matchModelToTier(activeTierOrModel) : undefined) ||
-                (installedTiers["3b"] ? "3b" : installedTiers["1.5b"] ? "1.5b" : installedTiers["0.5b"] ? "0.5b" : undefined);
+                (installedTiers["1.5b"] ? "1.5b" : installedTiers["3b"] ? "3b" : installedTiers["0.5b"] ? "0.5b" : undefined);
 
             const hasFeatured =
                 installedTiers["3b"] ||

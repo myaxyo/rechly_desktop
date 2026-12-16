@@ -49,7 +49,7 @@ test("RECHLY_MODEL_FAMILY defines the 3-tier production model registry", () => {
 });
 
 test("Hardware auto-detection recommends optimal model tier based on system specs", () => {
-  // 1. Apple Silicon (macOS arm64) -> Recommend 3B even if RAM is 8 GB
+  // 1. Apple Silicon (macOS arm64) -> Recommend the 1.5B default (3B is opt-in only)
   const appleSiliconProfile = getSystemProfile({
     platform: "darwin",
     arch: "arm64",
@@ -57,12 +57,12 @@ test("Hardware auto-detection recommends optimal model tier based on system spec
     cpus: () => [{ model: "Apple M2 Pro" }],
   });
   assert.equal(appleSiliconProfile.isAppleSilicon, true);
-  assert.equal(appleSiliconProfile.recommendedTier, "3b");
+  assert.equal(appleSiliconProfile.recommendedTier, "1.5b");
   assert.equal(appleSiliconProfile.totalRamGb, 16);
   assert.equal(appleSiliconProfile.cpuModel, "Apple M2 Pro");
   assert.ok(appleSiliconProfile.recommendationReason.includes("Apple Silicon"));
 
-  // 2. High-RAM x64 PC (Windows/Linux >= 8 GB RAM) -> Recommend 3B
+  // 2. High-RAM x64 PC (Windows/Linux >= 8 GB RAM) -> Still recommend the 1.5B default
   const highRamPcProfile = getSystemProfile({
     platform: "win32",
     arch: "x64",
@@ -70,9 +70,10 @@ test("Hardware auto-detection recommends optimal model tier based on system spec
     cpus: () => [{ model: "AMD Ryzen 9 5950X" }],
   });
   assert.equal(highRamPcProfile.isAppleSilicon, false);
-  assert.equal(highRamPcProfile.recommendedTier, "3b");
+  assert.equal(highRamPcProfile.recommendedTier, "1.5b");
   assert.equal(highRamPcProfile.totalRamGb, 32);
   assert.ok(highRamPcProfile.recommendationReason.includes("≥ 8 GB"));
+  assert.ok(highRamPcProfile.recommendationReason.includes("1.5B (Slim)"));
 
   // 3. Mid-range PC / Laptop (4 - 7 GB RAM, e.g. 6 GB) -> Recommend 1.5B
   const midRamProfile = getSystemProfile({
@@ -98,7 +99,7 @@ test("Hardware auto-detection recommends optimal model tier based on system spec
 
   // 5. Native host inspection runs without errors and returns valid SystemProfile
   const nativeProfile = getSystemProfile();
-  assert.ok(["3b", "1.5b", "0.5b"].includes(nativeProfile.recommendedTier));
+  assert.ok(["1.5b", "0.5b"].includes(nativeProfile.recommendedTier), "3B is never auto-recommended");
   assert.ok(nativeProfile.totalRamGb > 0);
   assert.equal(typeof nativeProfile.cpuModel, "string");
   assert.equal(typeof nativeProfile.isAppleSilicon, "boolean");
@@ -125,22 +126,27 @@ test("Model identifier tier matcher correctly maps strings to tiers", () => {
 test("Database store defaults and validation support multi-tier model configuration", () => {
   const defaults = getDefaultStore();
   assert.equal(defaults.aiSettings.active_provider, "ollama");
-  assert.equal(defaults.aiSettings.selected_tier, "3b");
-  assert.equal(defaults.aiSettings.ollama_model, "jonprompter/rechly-de-3b");
+  assert.equal(defaults.aiSettings.selected_tier, "1.5b");
+  assert.equal(defaults.aiSettings.ollama_model, "jonprompter/rechly-de-1.5b");
+  assert.equal(defaults.aiSettings.featured_model, "jonprompter/rechly-de-1.5b");
+  assert.equal(defaults.aiSettings.ollama_url, "https://ollama.com/jonprompter/rechly-de-1.5b");
+  assert.equal(defaults.aiSettings.hf_url, "https://huggingface.co/jonprompter/rechly-de-1.5b");
+  assert.equal(FEATURED_MODEL, "jonprompter/rechly-de-1.5b");
 
   // validateStore accepts valid selected_tier
   const validated = validateStore(defaults);
-  assert.equal(validated.aiSettings.selected_tier, "3b");
+  assert.equal(validated.aiSettings.selected_tier, "1.5b");
 
-  const validated15 = validateStore({
+  // 3B stays a valid choice for users who pick it
+  const validated3 = validateStore({
     ...defaults,
     aiSettings: {
       ...defaults.aiSettings,
-      selected_tier: "1.5b",
-      ollama_model: "jonprompter/rechly-de-1.5b",
+      selected_tier: "3b",
+      ollama_model: "jonprompter/rechly-de-3b",
     },
   });
-  assert.equal(validated15.aiSettings.selected_tier, "1.5b");
+  assert.equal(validated3.aiSettings.selected_tier, "3b");
 
   // validateStore rejects invalid tier
   assert.throws(
@@ -166,15 +172,24 @@ test("Database store allows hot-switching and persisting model tiers", () => {
   store.initialize();
 
   const initialAi = store.getAiSettings();
-  assert.equal(initialAi.selected_tier, "3b");
+  assert.equal(initialAi.selected_tier, "1.5b");
+  assert.equal(initialAi.ollama_model, "jonprompter/rechly-de-1.5b");
 
-  // Switch to 1.5b tier
-  const updated15 = store.saveAiSettings({
-    selected_tier: "1.5b",
-    ollama_model: RECHLY_MODEL_FAMILY["1.5b"].modelIdentifier,
+  // Switch to 3b tier (opt-in)
+  const updated3 = store.saveAiSettings({
+    selected_tier: "3b",
+    ollama_model: RECHLY_MODEL_FAMILY["3b"].modelIdentifier,
   });
-  assert.equal(updated15.selected_tier, "1.5b");
-  assert.equal(updated15.ollama_model, "jonprompter/rechly-de-1.5b");
+  assert.equal(updated3.selected_tier, "3b");
+  assert.equal(updated3.ollama_model, "jonprompter/rechly-de-3b");
+  assert.equal(store.getAiSettings().selected_tier, "3b", "a saved 3B choice is kept");
+
+  // An existing vault that saved 3B keeps it after reopening with the new 1.5B default
+  const reopened = new DatabaseStore(tmpDir, dummySecrets);
+  reopened.initialize();
+  assert.equal(reopened.getAiSettings().selected_tier, "3b");
+  assert.equal(reopened.getAiSettings().ollama_model, "jonprompter/rechly-de-3b");
+  reopened.close?.();
 
   // Switch to 0.5b tier
   const updated05 = store.saveAiSettings({

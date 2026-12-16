@@ -93,11 +93,14 @@ export function getSystemProfile(input?: SystemProfileInput): SystemProfile {
     let recommendedTier: "3b" | "1.5b" | "0.5b";
     let recommendationReason: string;
 
+    // 1.5B is the default for every machine that can run it. The 3B tier is
+    // never recommended automatically: its base model is under a
+    // non-commercial licence, so users pick it themselves in the settings.
     if (isAppleSilicon || totalRamGb >= 8) {
-        recommendedTier = "3b";
+        recommendedTier = "1.5b";
         recommendationReason = isAppleSilicon
-            ? T("Apple Silicon mit Unified Memory erkannt – Flagship-Modell läuft mit voller GPU-Beschleunigung.")
-            : T('{0} GB RAM verfügbar (≥ 8 GB) – Ausreichend Speicher für das Flagship-Modell.', [totalRamGb]);
+            ? T("Apple Silicon erkannt – Rechly-DE-1.5B (Slim) ist das Standardmodell und läuft schnell. Das größere 3B-Modell können Sie selbst auswählen.")
+            : T('{0} GB RAM verfügbar (≥ 8 GB) – Rechly-DE-1.5B (Slim) ist das Standardmodell und läuft schnell. Das größere 3B-Modell können Sie selbst auswählen.', [totalRamGb]);
     } else if (totalRamGb >= 4) {
         recommendedTier = "1.5b";
         recommendationReason = T('{0} GB RAM erkannt (4–8 GB) – Rechly-DE-1.5B (Slim) bietet die ideale Balance aus Geschwindigkeit und Speicherbedarf.', [totalRamGb]);
