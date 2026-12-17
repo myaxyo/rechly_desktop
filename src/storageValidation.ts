@@ -137,9 +137,13 @@ export function validateStore(raw: unknown): StoreData {
     "invoiceNumberPrefix",
     "intro_text_invoice",
     "intro_text_offer",
+    "closing_text_invoice",
+    "closing_text_offer",
+    "accent_color",
   ], [
     "next_invoice_number",
     "nextInvoiceNumber",
+    "payment_days",
   ]);
   for (const key of ["intro_text_invoice", "intro_text_offer"] as const) {
     const val = data.company[key];

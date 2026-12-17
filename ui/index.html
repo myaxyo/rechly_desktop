@@ -14,9 +14,11 @@
   <link rel="stylesheet" href="calendar.css">
   <link rel="stylesheet" href="compliance.css">
   <link rel="stylesheet" href="companies.css">
+  <link rel="stylesheet" href="settings.css">
   <script src="i18n-en.js"></script>
   <script src="i18n.js"></script>
   <script src="decimal.js"></script>
+  <script src="documentStyle.js"></script>
   <script src="business.js"></script>
   <script src="calendar.js"></script>
   <script src="shell.js"></script>
@@ -49,7 +51,7 @@
   <div class="app-body">
     <!-- Sidebar -->
     <div class="sidebar">
-      <div class="sidebar-header" onclick="showView('settings')">
+      <div class="sidebar-header" onclick="openSettingsTab('company')">
         <div style="display:flex; align-items:center; gap:10px;">
           <img id="sidebar-company-logo" src="" alt="Logo" style="display:none; width:34px; height:34px; border-radius:6px; object-fit:contain; background:#ffffff; border:1px solid rgba(255,255,255,0.15); flex-shrink:0;">
           <div style="overflow:hidden;">

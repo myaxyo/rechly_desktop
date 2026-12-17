@@ -9,6 +9,7 @@ import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, do
 import { randomUUID } from "node:crypto";
 import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
+import { normalizeDocumentOptions, dueDateFor, localIsoDate as localDocumentDate } from "./documentStyle";
 import { parseCountryCode, parseDeliveryLocations, parseIdentifier } from "./identifiers";
 import { invoicePaymentQr } from "./invoicePayment";
 import {
@@ -524,7 +525,7 @@ ipcMain.handle("business:export", async (_e, id: string, format: unknown): Promi
 ipcMain.handle("store:get", () => store.getAll());
 ipcMain.handle("company:get", () => store.get("company"));
 ipcMain.handle("company:save", (_e, data: Company) => {
-    const cleaned: Company = { ...data };
+    const cleaned: Company = normalizeDocumentOptions({ ...data });
     const invIntro = normalizeIntroText(cleaned.intro_text_invoice);
     if (invIntro !== undefined) cleaned.intro_text_invoice = invIntro;
     else delete cleaned.intro_text_invoice;
@@ -735,13 +736,14 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
     const nextNumber = getNextInvoiceNumber({ company, invoices });
     advanceInvoiceNumberCounter(company, nextNumber);
     store.set("company", company);
+    const issueDate = localDocumentDate();
 
     const newInvoice: Invoice = {
         id: `inv-${Date.now()}`,
         invoice_number: nextNumber,
         client_id: offer.client_id,
-        issue_date: new Date().toISOString().slice(0, 10),
-        due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+        issue_date: issueDate,
+        due_date: dueDateFor(issueDate, offer.payment_terms, company),
         status: "draft",
         items: offer.items || [],
         subtotal: offer.subtotal || 0,

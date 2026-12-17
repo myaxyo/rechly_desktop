@@ -178,11 +178,13 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-intro-"));
         // 5. Offer with intro_text: "" and Settings Ich-Variante preset
         await page.evaluate(async () => {
             closePrintModal();
+            settingsTab = "design";
             showView("settings");
         });
         await page.click("#set-intro-invoice-ich");
         const ichVal = await page.locator("#set-intro-invoice").inputValue();
         assert.match(ichVal, /ich bedanke mich für Ihren Auftrag/);
+        await page.evaluate(() => setSettingsTextKind("offer"));
         await page.click("#set-intro-offer-none");
         assert.equal(await page.locator("#set-intro-offer").inputValue(), "");
 

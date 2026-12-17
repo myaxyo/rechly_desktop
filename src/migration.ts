@@ -33,6 +33,7 @@ import type {
 } from "./types";
 import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 import { normalizeItemLongDescription } from "./invoiceValidation";
+import { isReadableAccent, normalizeHexColor, normalizePaymentDays } from "./documentStyle";
 
 export type MigrationEntityType =
     | "clients"
@@ -2996,6 +2997,10 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               ...(typeof storeData.company.next_invoice_number === "number" ? { next_invoice_number: storeData.company.next_invoice_number } : {}),
               ...(typeof storeData.company.intro_text_invoice === "string" ? { intro_text_invoice: storeData.company.intro_text_invoice } : {}),
               ...(typeof storeData.company.intro_text_offer === "string" ? { intro_text_offer: storeData.company.intro_text_offer } : {}),
+              ...(storeData.company.closing_text_invoice ? { closing_text_invoice: storeData.company.closing_text_invoice } : {}),
+              ...(storeData.company.closing_text_offer ? { closing_text_offer: storeData.company.closing_text_offer } : {}),
+              ...(storeData.company.accent_color ? { accent_color: storeData.company.accent_color } : {}),
+              ...(typeof storeData.company.payment_days === "number" ? { payment_days: storeData.company.payment_days } : {}),
               ...(storeData.company.seller_identifier ? { seller_identifier: storeData.company.seller_identifier, e_invoice: { seller_identifier: storeData.company.seller_identifier } } : {}),
           }
         : null;
@@ -3275,6 +3280,14 @@ export function executeMigrationImport(
                 ...(typeof comp.intro_text_invoice === "string" ? { intro_text_invoice: comp.intro_text_invoice.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : (typeof nextStore.company?.intro_text_invoice === "string" ? { intro_text_invoice: nextStore.company.intro_text_invoice } : {})),
                 ...(typeof comp.intro_text_offer === "string" ? { intro_text_offer: comp.intro_text_offer.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : (typeof nextStore.company?.intro_text_offer === "string" ? { intro_text_offer: nextStore.company.intro_text_offer } : {})),
             };
+            for (const key of ["closing_text_invoice", "closing_text_offer"] as const) {
+                const text = typeof comp[key] === "string" ? comp[key].replace(/\r\n?/g, "\n").trim().slice(0, 1000) : nextStore.company?.[key];
+                if (text) updatedComp[key] = text;
+            }
+            const accent = isReadableAccent(comp.accent_color) ? normalizeHexColor(comp.accent_color) : nextStore.company?.accent_color;
+            if (accent) updatedComp.accent_color = accent;
+            const paymentDays = normalizePaymentDays(comp.payment_days) ?? nextStore.company?.payment_days;
+            if (typeof paymentDays === "number") updatedComp.payment_days = paymentDays;
             if (typeof comp.logo_base64 === "string" && comp.logo_base64.startsWith("data:image/")) {
                 updatedComp.logo_base64 = comp.logo_base64;
             } else if (nextStore.company?.logo_base64 && comp.logo_base64 !== null) {

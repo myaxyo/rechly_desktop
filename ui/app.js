@@ -366,6 +366,7 @@
     }
 
     function showView(viewId) {
+      if (!confirmDiscardSettings()) return;
       if (viewId !== 'create-invoice') {
         editingInvoiceId = null;
         invoiceDraftPrefill = null;
@@ -435,6 +436,17 @@
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
     }
+    /** Due date of a new invoice: its own payment terms text first, then the company's payment term in days. */
+    function defaultInvoiceDueDate(issueDate, terms) {
+      const start = /^\d{4}-\d{2}-\d{2}$/.test(issueDate || '') ? issueDate : localToday();
+      return RechlyDocStyle.addIsoDays(start, RechlyDocStyle.documentPaymentDays(terms, currentStore.company));
+    }
+    /** Keeps an untouched due date in step with the invoice date and payment terms of the editor. */
+    function refreshAutoDueDate() {
+      const due = document.getElementById('inv-due');
+      if (!due || due.dataset.auto !== '1' || editorDocType !== 'invoice') return;
+      due.value = defaultInvoiceDueDate(document.getElementById('inv-date')?.value, document.getElementById('inv-terms')?.value);
+    }
     function invoiceTotalPrepaid(inv) {
       if (!Array.isArray(inv?.prepayments) || !inv.prepayments.length) return 0;
       const sum = inv.prepayments.reduce((acc, p) => acc + (Number.isFinite(Number(p?.amount)) && Number(p.amount) > 0 ? Math.round((Number(p.amount) + Number.EPSILON) * 100) / 100 : 0), 0);
@@ -484,7 +496,7 @@
           <button class="workflow-action" onclick="createNewOffer()"><span>01</span><div><b>${T('Angebot erstellen')}</b><small>${T('Leistungen planen und kalkulieren')}</small></div><span>→</span></button>
           <button class="workflow-action" onclick="showNewClientModal()"><span>02</span><div><b>${T('Kunde anlegen')}</b><small>${T('Kontaktdaten zentral verwalten')}</small></div><span>→</span></button>
           <button class="workflow-action" onclick="showNewExpenseModal()"><span>03</span><div><b>${T('Ausgabe erfassen')}</b><small>${T('Geschäftsausgaben im Blick behalten')}</small></div><span>→</span></button>
-          <div class="backup-note"><b>${T('Ihre Daten bleiben bei Ihnen.')}</b><p>${T('Erstellen Sie regelmäßig eine Sicherung auf einem separaten Laufwerk.')}</p><button class="btn btn-secondary btn-sm" onclick="showView('settings')">${T('Sicherung & Einstellungen →')}</button></div></aside></div>`;
+          <div class="backup-note"><b>${T('Ihre Daten bleiben bei Ihnen.')}</b><p>${T('Erstellen Sie regelmäßig eine Sicherung auf einem separaten Laufwerk.')}</p><button class="btn btn-secondary btn-sm" onclick="openSettingsTab('data')">${T('Sicherung & Einstellungen →')}</button></div></aside></div>`;
     }
 
     // ─── Sequential Numbering & Template Helpers ───
@@ -629,8 +641,8 @@
       invoiceDraftPrefill = {
         client_id: source.client_id || '',
         invoice_number: nextNum,
-        issue_date: new Date().toISOString().slice(0, 10),
-        due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+        issue_date: localToday(),
+        due_date: defaultInvoiceDueDate(localToday(), source.payment_terms),
         delivery_date: source.delivery_date || '',
         delivery_date_until: source.delivery_date_until || '',
         status: 'draft',
@@ -731,8 +743,8 @@
       invoiceDraftPrefill = {
         client_id: tpl.client_id || '',
         invoice_number: nextNum,
-        issue_date: new Date().toISOString().slice(0, 10),
-        due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+        issue_date: localToday(),
+        due_date: defaultInvoiceDueDate(localToday(), tpl.payment_terms),
         delivery_date: '',
         delivery_date_until: '',
         status: 'draft',
@@ -917,11 +929,14 @@
       const defaultNumber = isOffer ? defaultOfferNumber : (prefill?.invoice_number || calculatedInvoiceNumber);
       const docNumber = inv ? (isOffer ? inv.offer_number : inv.invoice_number) : (prefill?.invoice_number || defaultNumber);
       const selectedClientId = inv ? inv.client_id : (prefill?.client_id || '');
-      const dueValue = inv ? (isOffer ? inv.valid_until : inv.due_date) : (prefill?.due_date || new Date(Date.now() + (isOffer ? 30 : 14) * 86400000).toISOString().slice(0, 10));
-      const issueDateValue = inv ? (inv.issue_date || '') : (prefill?.issue_date || new Date().toISOString().slice(0, 10));
+      const issueDateValue = inv ? (inv.issue_date || '') : (prefill?.issue_date || localToday());
       const deliveryDateValue = inv ? (inv.delivery_date || '') : (prefill?.delivery_date || '');
       const deliveryUntilValue = inv ? (inv.delivery_date_until || '') : (prefill?.delivery_date_until || '');
       const termsValue = inv ? (inv.payment_terms || '') : (prefill?.payment_terms || (currentStore.company.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'));
+      // New invoices: due date from the payment term (Einstellungen → Rechnungsdesign), and it follows the
+      // invoice date until the user picks one. Offers stay valid for 30 days.
+      const dueIsAuto = !inv && !isOffer && !prefill?.due_date_manual;
+      const dueValue = inv ? (isOffer ? inv.valid_until : inv.due_date) : (prefill?.due_date || (isOffer ? RechlyDocStyle.addIsoDays(issueDateValue, 30) : defaultInvoiceDueDate(issueDateValue, termsValue)));
       const introValue = inv
         ? resolveDocumentIntroText(docType, inv.intro_text, currentStore.company)
         : (prefill && typeof prefill.intro_text === 'string'
@@ -1021,7 +1036,7 @@
             <span style="font-weight:700; font-size:13px; color:#1e40af">
               ${T('⚡ KI-Schnellerfassung mit')} <code>${aiLabel}</code>:
             </span>
-            <span style="font-size:11px; color:#64748b;"><a href="#" onclick="showView('settings')">${T('KI-Modell wechseln ↗')}</a></span>
+            <span style="font-size:11px; color:#64748b;"><a href="#" onclick="openSettingsTab('ai')">${T('KI-Modell wechseln ↗')}</a></span>
           </div>
           <div style="display:flex; gap:8px; margin-top:8px;">
             <input type="text" id="ai-quick-text" style="flex:1; padding:9px 14px; border:1px solid #93c5fd; border-radius:6px; font-size:13px; outline:none;" placeholder="${T('z. B. Rechnung an Müller GmbH: 10 Std. Beratung à 120€ und Hosting 250€, zahlbar in 14 Tagen mit 2% Skonto')}">
@@ -1041,11 +1056,11 @@
             </div>
             <div class="form-group">
               <label>${isOffer ? T('Angebotsdatum') : T('Rechnungsdatum')}</label>
-              <input type="date" id="inv-date" value="${issueDateValue}">
+              <input type="date" id="inv-date" value="${issueDateValue}" onchange="refreshAutoDueDate()">
             </div>
             <div class="form-group">
               <label>${isOffer ? T('Gültig bis') : T('Fälligkeitsdatum')}</label>
-              <input type="date" id="inv-due" value="${dueValue || ''}">
+              <input type="date" id="inv-due" value="${dueValue || ''}" data-auto="${dueIsAuto ? '1' : ''}" oninput="this.dataset.auto = ''">
             </div>
             ${!isOffer ? `
             <div class="form-group">
@@ -1215,7 +1230,7 @@
 
           <div class="form-group" style="margin-top:16px;">
             <label>${T('Zahlungsbedingungen')}</label>
-            <textarea id="inv-terms" rows="2">${esc(termsValue)}</textarea>
+            <textarea id="inv-terms" rows="2" oninput="refreshAutoDueDate()">${esc(termsValue)}</textarea>
           </div>
 
           ${!isOffer ? `
@@ -1587,8 +1602,9 @@
           document.getElementById('inv-client').value = parsed.client_id;
         }
         if (parsed.due_days && editorDocType === 'invoice') {
-          const d = new Date(Date.now() + parsed.due_days * 86400000);
-          document.getElementById('inv-due').value = d.toISOString().slice(0, 10);
+          const dueInput = document.getElementById('inv-due');
+          dueInput.value = RechlyDocStyle.addIsoDays(document.getElementById('inv-date').value || localToday(), parsed.due_days);
+          dueInput.dataset.auto = '';
         }
         if (parsed.payment_terms) {
           document.getElementById('inv-terms').value = parsed.payment_terms;
@@ -1922,6 +1938,12 @@
       },
     };
 
+    /** Closing texts offered as a suggestion in the settings (stored German, printed in the document language). */
+    const CLOSING_PRESETS = {
+      invoice: 'Vielen Dank für Ihren Auftrag.\nMit freundlichen Grüßen',
+      offer: 'Wir freuen uns auf Ihren Auftrag.\nMit freundlichen Grüßen',
+    };
+
     /**
      * Built-in German texts that Rechly writes into documents by default (intro
      * presets, standard payment terms). They are stored in German; a document in
@@ -1931,10 +1953,14 @@
       ...Object.values(INTRO_PRESETS.invoice), ...Object.values(INTRO_PRESETS.offer),
       'Sehr geehrte Damen und Herren, wir schreiben Ihnen folgende Positionen gut:',
       'Zahlbar innerhalb von 14 Tagen ohne Abzug.', 'Zahlbar innerhalb von 14 Tagen.',
+      'Sofort zahlbar ohne Abzug.', CLOSING_PRESETS.invoice, CLOSING_PRESETS.offer,
     ].filter(Boolean));
     function docBuiltinText(text) {
       const value = String(text ?? '');
-      return BUILTIN_DOCUMENT_TEXTS.has(value.trim()) ? DT(value.trim()) : value;
+      if (BUILTIN_DOCUMENT_TEXTS.has(value.trim())) return DT(value.trim());
+      // Standard sentence written by the "Zahlungsziel in Tagen" setting.
+      const days = /^Zahlbar innerhalb von (\d{1,3}) Tagen ohne Abzug\.$/.exec(value.trim());
+      return days ? DT('Zahlbar innerhalb von {0} Tagen ohne Abzug.', [days[1]]) : value;
     }
 
     function resolveDocumentIntroText(kind, docIntroText, comp) {
@@ -2256,6 +2282,21 @@
       return Math.max(24, Math.ceil(5 + lineCount * 3.7));
     }
 
+    /** Accent colour of the printed document: the company's own, else the default blue. */
+    function docAccent(comp) {
+      return RechlyDocStyle.resolveAccentColor(comp);
+    }
+    /** Title colour: the accent when the company picked one, else the template's own dark text. */
+    function docTitleColor(comp, fallback) {
+      return RechlyDocStyle.hasCustomAccent(comp) ? docAccent(comp) : fallback;
+    }
+    /** Closing text after the payment notes ("Mit freundlichen Grüßen"), in the document language. None on credit notes. */
+    function closingTextHtml(inv, comp, style) {
+      const kind = activePreviewKind === 'offer' ? 'offer' : (inv?.document_type === 'credit_note' ? 'credit_note' : 'invoice');
+      const text = docBuiltinText(RechlyDocStyle.resolveClosingText(kind, comp));
+      return text ? `<p class="document-closing-text" style="${style}">${formatIntroHtml(text)}</p>` : '';
+    }
+
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
       const returnAddressParts = [
         comp.name || DT('Meine Firma'),
@@ -2353,7 +2394,7 @@
 
                   <!-- Document Title -->
                   <div style="margin-bottom: 18px;">
-                    <h1 style="font-size: 15pt; font-weight: 800; color: #0f172a; margin: ${introText || deliveryText ? '0 0 6px 0' : '0'};">
+                    <h1 style="font-size: 15pt; font-weight: 800; color: ${docTitleColor(comp, '#0f172a')}; margin: ${introText || deliveryText ? '0 0 6px 0' : '0'};">
                       ${printLabels.title} ${invNum}
                     </h1>
                     ${deliveryText ? `<div style="font-size: 8.5pt; color: #475569; margin: 0 0 ${introText ? '6px' : '0'} 0;"><b>${DT('Lieferort:')}</b> ${esc(deliveryText)}</div>` : ''}
@@ -2400,7 +2441,7 @@
                   </div>
 
                   <!-- Payment Terms -->
-                  <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 10px 12px; font-size: 9pt; color: #334155;">
+                  <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid ${docAccent(comp)}; padding: 10px 12px; font-size: 9pt; color: #334155;">
                     ${printLabels.isCreditNote ? `
                     <b>${DT('Gutschriftshinweis:')}</b> ${paymentTermsText}<br>
                     ${DT('Der Gutschriftbetrag wird Ihrem Kundenkonto gutgeschrieben bzw. erstattet.')}` : isPaid ? `
@@ -2411,7 +2452,7 @@
                     <b>${DT('Zahlungsbedingungen:')}</b> ${paymentTermsText}`}
                   </div>
 
-                  <div class="print-qr-anchor"></div>
+                  <div class="print-qr-anchor"></div>${closingTextHtml(inv, comp, 'font-size: 9.5pt; color: #334155; line-height: 1.45; margin: 0 0 18px 0; break-inside: avoid;')}
                 </td>
               </tr>
             </tbody>
@@ -2466,7 +2507,7 @@
           <table class="pinned-page-frame"><tbody><tr><td>
 
           <!-- Top Modern Header Banner -->
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid ${docAccent(comp)}; padding-bottom: 16px; margin-bottom: 24px;">
             <div style="display: flex; align-items: flex-start; gap: 16px;">
               ${comp.logo_base64 ? `<img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="${DT('Firmenlogo')}" style="${getTemplateLogoStyle('modern', comp.logo_size)}">` : ''}
               <div>
@@ -2475,7 +2516,7 @@
               </div>
             </div>
             <div style="text-align: right;">
-              <div style="display: inline-block; background: #2563eb; color: #ffffff; font-weight: 800; font-size: 11pt; padding: 4px 12px; border-radius: 6px; letter-spacing: 0.5px; margin-bottom: 4px;">
+              <div style="display: inline-block; background: ${docAccent(comp)}; color: #ffffff; font-weight: 800; font-size: 11pt; padding: 4px 12px; border-radius: 6px; letter-spacing: 0.5px; margin-bottom: 4px;">
                 ${printLabels.titleCaps}
               </div>
               <div style="font-size: 12pt; font-weight: 700; color: #0f172a;">${invNum}</div>
@@ -2485,7 +2526,7 @@
           <!-- Modern Cards Grid: Recipient Card + Meta Card -->
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px;">
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
-              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: #2563eb; margin-bottom: 6px; letter-spacing: 0.5px;">👤 ${printLabels.recipientCaps}</div>
+              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: ${docAccent(comp)}; margin-bottom: 6px; letter-spacing: 0.5px;">👤 ${printLabels.recipientCaps}</div>
               <div style="font-size: 11pt; font-weight: 700; color: #0f172a; margin-bottom: 3px;">${esc(client.name || DT('Kunde'))}</div>
               <div style="font-size: 9.5pt; color: #475569; line-height: 1.4;">
                 ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
@@ -2499,7 +2540,7 @@
             </div>
 
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
-              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: #2563eb; margin-bottom: 6px; letter-spacing: 0.5px;">📄 ${printLabels.detailsCaps}</div>
+              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: ${docAccent(comp)}; margin-bottom: 6px; letter-spacing: 0.5px;">📄 ${printLabels.detailsCaps}</div>
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 9pt;">
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.date}</span>
@@ -2560,7 +2601,7 @@
                 <span>${row.label}:</span>
                 <span style="font-weight: 600;">${formatPdfAmount(row.amount)}</span>
               </div>`).join('')}`}
-              <div style="display: flex; justify-content: space-between; align-items: center; background: #2563eb; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; background: ${docAccent(comp)}; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
                 <span style="font-size: 10pt; font-weight: 700;">${printLabels.isCreditNote ? DT('Gutschriftbetrag (Brutto):') : DT('Gesamtbetrag (Brutto):')}</span>
                 <span style="font-size: 13pt; font-weight: 800;">${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
@@ -2569,7 +2610,7 @@
           </div>
 
           <!-- Payment & Banking Box -->
-          <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: #1e3a8a;">
+          <div style="background: ${RechlyDocStyle.accentShade(comp, 8, '#eff6ff')}; border: 1px solid ${RechlyDocStyle.accentShade(comp, 30, '#bfdbfe')}; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: ${RechlyDocStyle.accentShade(comp, 70, '#1e3a8a', '#000000')};">
             <div style="font-weight: 700; margin-bottom: 4px;">${isPaid ? DT('💳 Zahlung & Bankverbindung') : printLabels.paymentBox}</div>
             <div style="margin-bottom: 6px;">${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}</div>
             <div style="display: flex; gap: 20px; font-size: 8.5pt; font-family: monospace;">
@@ -2579,7 +2620,7 @@
             </div>
           </div>
 
-          <div class="print-qr-anchor"></div>
+          <div class="print-qr-anchor"></div>${closingTextHtml(inv, comp, 'font-size: 9.5pt; color: #334155; line-height: 1.5; margin: 0 0 24px 0; break-inside: avoid;')}
           </td></tr></tbody>
           <tfoot><tr><td><div class="pinned-footer-spacer"></div></td></tr></tfoot>
           </table>
@@ -2617,7 +2658,7 @@
               <div class="template-company-subline" style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${[esc(headerLegalForm(comp)), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ')}</div>
             </div>
             <div style="text-align: right;">
-              <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600;">${printLabels.titleCaps}</div>
+              <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: ${docTitleColor(comp, '#94a3b8')}; font-weight: 600;">${printLabels.titleCaps}</div>
               <div style="font-size: 14pt; font-weight: 600; color: #0f172a;">#${invNum}</div>
             </div>
           </div>
@@ -2694,7 +2735,7 @@
             ${DT('Bank:')} <b>${esc(comp.bank_name || '-')}</b> • IBAN: <b>${esc(comp.bank_iban || '-')}</b> • BIC: <b>${esc(comp.bank_bic || '-')}</b>
           </div>
 
-          <div class="print-qr-anchor"></div>
+          <div class="print-qr-anchor"></div>${closingTextHtml(inv, comp, 'font-size: 9pt; color: #475569; line-height: 1.6; margin: 0 0 40px 0; break-inside: avoid;')}
           </td></tr></tbody>
           <tfoot><tr><td><div class="pinned-footer-spacer"></div></td></tr></tfoot>
           </table>
@@ -2764,26 +2805,11 @@
       return `<b class="item-name">${esc(item.description || '')}</b>${longHtml}${detailHtml}${periodHtml}`;
     }
     let paymentPreviewVersion = 0;
-    async function previewDocument(kind, id) {
-      const version = ++paymentPreviewVersion;
-      activePreviewInvoiceId = id;
-      activePreviewKind = kind;
-      const PRINT_LABELS = buildPrintLabels();
-      printLabels = PRINT_LABELS[kind];
-      let inv;
-      if (kind === 'offer') {
-        const offer = (currentStore.offers || []).find(o => o.id === id);
-        // Templates read invoice field names; map the offer onto them.
-        inv = offer && { ...offer, invoice_number: offer.offer_number || offer.id, due_date: offer.valid_until, delivery_date: undefined };
-      } else {
-        inv = (currentStore.invoices || []).find(i => i.id === id);
-      }
-      if (!inv) return;
-      printLabels = kind === 'offer'
-        ? PRINT_LABELS.offer
-        : (inv.document_type === 'credit_note' ? PRINT_LABELS.credit_note : PRINT_LABELS.invoice);
-      const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || { name: DT('Kunde') };
-      const comp = currentStore.company || {};
+    /**
+     * Document HTML in the company's template, exactly as preview, print and PDF show it.
+     * Reads the global printLabels and activePreviewKind (set by the caller).
+     */
+    function buildDocumentTemplateHtml(inv, comp, client) {
       const currentTpl = comp.invoice_template || 'classic';
       // One VAT rate: say it once in the totals. Mixed rates: keep the per-line note.
       const showLineVat = documentVatGroups(inv, comp).length > 1;
@@ -2824,6 +2850,32 @@
         `).join('');
         templateHtml = getClassicInvoiceHtml(inv, comp, client, classicItems);
       }
+
+      return templateHtml;
+    }
+
+    async function previewDocument(kind, id) {
+      const version = ++paymentPreviewVersion;
+      activePreviewInvoiceId = id;
+      activePreviewKind = kind;
+      const PRINT_LABELS = buildPrintLabels();
+      printLabels = PRINT_LABELS[kind];
+      let inv;
+      if (kind === 'offer') {
+        const offer = (currentStore.offers || []).find(o => o.id === id);
+        // Templates read invoice field names; map the offer onto them.
+        inv = offer && { ...offer, invoice_number: offer.offer_number || offer.id, due_date: offer.valid_until, delivery_date: undefined };
+      } else {
+        inv = (currentStore.invoices || []).find(i => i.id === id);
+      }
+      if (!inv) return;
+      printLabels = kind === 'offer'
+        ? PRINT_LABELS.offer
+        : (inv.document_type === 'credit_note' ? PRINT_LABELS.credit_note : PRINT_LABELS.invoice);
+      const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || { name: DT('Kunde') };
+      const comp = currentStore.company || {};
+      const currentTpl = comp.invoice_template || 'classic';
+      let templateHtml = buildDocumentTemplateHtml(inv, comp, client);
 
       let paymentNotice = '';
       if (kind === 'invoice' && comp.show_payment_qr && inv.status !== 'paid' && inv.document_type !== 'credit_note' && invoiceDuePayable(inv) >= 0.01) {
@@ -2915,6 +2967,11 @@
     async function changeUiLanguage(lang) {
       const next = lang === 'en' ? 'en' : 'de';
       if (next === RechlyI18n.uiLanguage) return;
+      if (!confirmDiscardSettings()) {
+        const select = document.getElementById('set-ui-language');
+        if (select) select.value = RechlyI18n.uiLanguage;
+        return;
+      }
       try {
         await window.rechly.setLanguages({ ui: next });
       } catch (err) {
@@ -4367,6 +4424,8 @@
         }
         const removeBtn = document.getElementById('settings-logo-remove-btn');
         if (removeBtn) removeBtn.style.display = 'inline-block';
+        setSettingsDirty(true);
+        renderSettingsPreview();
         showToast(T('Firmenlogo geladen. Klicken Sie auf "Speichern", um die Änderung zu sichern.'));
       } catch (err) {
         showToast(err.message, 'error');
@@ -4383,45 +4442,286 @@
       }
       const removeBtn = document.getElementById('settings-logo-remove-btn');
       if (removeBtn) removeBtn.style.display = 'none';
+      setSettingsDirty(true);
+      renderSettingsPreview();
       showToast(T('Firmenlogo entfernt. Klicken Sie auf "Speichern", um die Änderung zu sichern.'));
     }
 
     // ─── View 9: Settings & AI Configuration ───
+    let settingsTab = 'company';
+    let settingsTextKind = 'invoice';
+    let settingsDirty = false;
+    let settingsPreviewTimer = null;
+    const SETTINGS_TABS = [
+      ['company', 'Unternehmen'],
+      ['design', 'Rechnungsdesign'],
+      ['ai', 'KI-Assistent'],
+      ['data', 'Sprache & Daten'],
+    ];
+
     function renderSettingsView(container) {
       const comp = currentStore.company || {};
       currentSettingsLogo = comp.logo_base64 || null;
       const ai = currentStore.aiSettings || {};
       const activeProvider = ai.active_provider || 'ollama';
+      selectedAiProvider = activeProvider;
+      settingsDirty = false;
+      const accentHex = RechlyDocStyle.resolveAccentColor(comp);
+      const accentChoice = RechlyDocStyle.ACCENT_PRESETS.some(preset => preset.hex === accentHex) ? accentHex : 'custom';
 
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Einstellungen & KI-Schnittstellen')}</div>
-            <div class="page-subtitle">${T('Firmendaten pflegen und KI-Anbieter (Lokal vs. Cloud) konfigurieren.')}</div>
+            <div class="page-title">${T('Einstellungen')}</div>
+            <div class="page-subtitle">${T('Firmendaten, Rechnungsdesign, KI-Assistent und Datensicherung.')}</div>
           </div>
           <div style="display:flex; gap:10px;">
             <button class="btn btn-secondary" onclick="manualCheckForUpdates()">${T('🔄 Nach Updates suchen')}</button>
             <button class="btn btn-secondary" onclick="showOnboarding()">${T('🚀 Einrichtungsassistent')}</button>
-            <button class="btn btn-primary" onclick="saveSettings()">${T('Speichern')}</button>
           </div>
         </div>
 
-        <!-- Language Card -->
-        <div class="card" id="settings-language-card">
-          <div class="card-title">🌐 ${T('Sprache')} / Language</div>
-          <p style="font-size:13px; color:#475569; margin-bottom:12px;">${T('Die App-Sprache gilt für Menüs, Ansichten und Meldungen. Die Dokumentsprache gilt für gedruckte Rechnungen, Angebote und Gutschriften sowie deren PDF. XRechnung- und ZUGFeRD-XML-Daten bleiben unverändert.')}</p>
+        <div class="filter-tabs settings-tabs" role="tablist" aria-label="${T('Bereiche der Einstellungen')}">
+          ${SETTINGS_TABS.map(([id, label]) => `<button type="button" role="tab" class="filter-tab ${settingsTab === id ? 'selected' : ''}" id="settings-tab-${id}" aria-controls="settings-panel-${id}" aria-selected="${settingsTab === id}" tabindex="${settingsTab === id ? '0' : '-1'}" onclick="selectSettingsTab('${id}')" onkeydown="onSettingsTabKey(event)">${T(label)}</button>`).join('')}
+        </div>
+
+        <div id="settings-body">
+        <section class="settings-panel" id="settings-panel-company" role="tabpanel" aria-labelledby="settings-tab-company" data-settings-tab="company" ${settingsTab === 'company' ? '' : 'hidden'}>
+        <!-- Company Profile -->
+        <div class="card">
+          <div class="card-title">${T('🏢 Unternehmensdaten & Bankverbindung')}</div>
+          <div class="form-grid">
+            <div class="form-group"><label>${T('Firmenname')}</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
+            <div class="form-group"><label>${T('Rechtsform')}</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
+            <div class="form-group"><label>${T('Straße & Hausnummer')}</label><input type="text" id="set-addr" value="${esc(comp.address_line1 || '')}"></div>
+            <div class="form-group"><label>${T('PLZ')}</label><input type="text" id="set-plz" value="${esc(comp.postal_code || '')}"></div>
+            <div class="form-group"><label>${T('Stadt')}</label><input type="text" id="set-city" value="${esc(comp.city || '')}"></div>
+            <div class="form-group"><label>${T('Land (ISO-Code)')}</label><input type="text" id="set-country" value="${esc(comp.country || 'DE')}" placeholder="DE"></div>
+            <div class="form-group"><label>${T('E-Mail-Adresse (BT-34)')}</label><input type="email" id="set-email" value="${esc(comp.email || '')}" placeholder="rechnung@meine-firma.de"></div>
+            <div class="form-group"><label>${T('Telefon')}</label><input type="tel" id="set-phone" value="${esc(comp.phone || '')}"></div>
+            <div class="form-group"><label for="set-fax">${T('Fax (optional)')}</label><input type="tel" id="set-fax" value="${esc(comp.fax || '')}"></div>
+            <div class="form-group"><label for="set-website">${T('Webseite (optional)')}</label><input type="text" id="set-website" value="${esc(comp.website || '')}" placeholder="www.meine-firma.de"></div>
+            <div class="form-group"><label>${T('USt-IdNr.')}</label><input type="text" id="set-vat" value="${esc(comp.vat_id || '')}"></div>
+            <div class="form-group"><label>${T('Steuernummer')}</label><input type="text" id="set-tax" value="${esc(comp.tax_number || '')}" placeholder="${T('z. B. 21/123/45678 oder 35123/45678 (BW)')}"></div>
+            <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${esc(comp.bank_iban || '')}"></div>
+            <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${esc(comp.bank_bic || '')}"></div>
+            <div class="form-group"><label>${T('Bankname')}</label><input type="text" id="set-bank" value="${esc(comp.bank_name || '')}"></div>
+            <div class="form-group" style="grid-column: 1 / -1; font-size:12px; color:#64748b; margin-bottom:-6px;"><b style="color:#334155;">${T('Zweite Bankverbindung (optional)')}</b> ${T('– erscheint nur in der Fußzeile. GiroCode, XRechnung und ZUGFeRD nutzen immer die erste Bankverbindung.')}</div>
+            <div class="form-group"><label for="set-iban2">${T('IBAN (2. Konto)')}</label><input type="text" id="set-iban2" value="${esc(comp.bank2_iban || '')}"></div>
+            <div class="form-group"><label for="set-bic2">${T('BIC (2. Konto)')}</label><input type="text" id="set-bic2" value="${esc(comp.bank2_bic || '')}"></div>
+            <div class="form-group"><label for="set-bank2">${T('Bankname (2. Konto)')}</label><input type="text" id="set-bank2" value="${esc(comp.bank2_name || '')}"></div>
+            <div class="form-group">
+              <label for="set-seller-gln-value">${T('Verkäufer-GLN / Verkäuferkennung (optional)')}</label>
+              <input type="text" id="set-seller-gln-value" value="${esc(comp.seller_identifier?.value || '')}" placeholder="z. B. 4012345000009">
+            </div>
+            <div class="form-group">
+              <label for="set-seller-gln-scheme">${T('Schema Verkäuferkennung')}</label>
+              <select id="set-seller-gln-scheme">
+                <option value="0088" ${!comp.seller_identifier?.value || comp.seller_identifier?.scheme === '0088' ? 'selected' : ''}>${T('GLN (13 Ziffern)')}</option>
+                <option value="" ${comp.seller_identifier?.value && !comp.seller_identifier?.scheme ? 'selected' : ''}>${T('Ohne Schema (interne Kennung)')}</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-group" style="margin-top:12px;">
+            <label>
+              <input type="checkbox" id="set-smallbiz" ${comp.is_small_business ? 'checked' : ''}>
+              <b>${T('Kleinunternehmerregelung (§ 19 UStG) aktivieren')}</b> ${T('(Rechnungen ohne Ausweis der Umsatzsteuer)')}
+            </label>
+          </div>
+        </div>
+        </section>
+
+        <section class="settings-panel" id="settings-panel-design" role="tabpanel" aria-labelledby="settings-tab-design" data-settings-tab="design" ${settingsTab === 'design' ? '' : 'hidden'}>
+          <div class="settings-design-grid">
+            <div class="settings-design-fields">
+        <div class="card" id="settings-layout-card">
+          <div class="card-title">${T('🎨 Rechnungs-Design & Druckvorlage')}</div>
+          <p class="settings-card-hint">${T('Wähle das Standard-Layout für Rechnungen, Druck und PDF-Exporte:')}</p>
+          <div class="settings-template-options">
+            ${[
+              ['classic', T('🏛️ DIN 5008 Klassisch'), T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten GoBD-Fußzeile.')],
+              ['modern', T('💎 Modern'), T('Stilvolle Akzentleiste, Adress- und Datenkarten, hervorgehobener Brutto-Block.')],
+              ['minimal', T('✨ Minimal'), T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')],
+            ].map(([value, title, text]) => `
+            <label class="settings-template-option">
+              <input type="radio" name="set-tpl" value="${value}" ${(comp.invoice_template || 'classic') === value ? 'checked' : ''}>
+              <b>${title}</b>
+              <span>${text}</span>
+            </label>`).join('')}
+          </div>
+          <label style="display:flex; gap:8px; align-items:flex-start; margin-top:16px;">
+            <input type="checkbox" id="set-rechly-credit" ${comp.show_rechly_credit === false ? '' : 'checked'} style="margin-top:3px;">
+            <span>
+              <b>${T('Rechly-Hinweis im PDF')}</b>
+              <span style="display:block; font-size:12px; color:#64748b; margin-top:2px;">${T('Druckt unten eine kleine graue Zeile „Erstellt mit Rechly · rechly.de“ auf Rechnungen, Gutschriften und Angebote. Nur im PDF und Ausdruck, nicht in den E-Rechnungsdaten (XML).')}</span>
+            </span>
+          </label>
+        </div>
+        <!-- Company Logo Card -->
+        <div class="card">
+          <div class="card-title">${T('🖼️ Firmenlogo (Rechnungskopf)')}</div>
+          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
+            ${T('Laden Sie Ihr Firmenlogo hoch. Es wird automatisch in der Rechnungsvorschau und auf gedruckten PDFs (DIN 5008, Modern & Minimal) im Briefkopf dargestellt.')}
+          </p>
+          <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+            <div id="settings-logo-preview-box" style="width:200px; height:80px; border:2px dashed #cbd5e1; border-radius:8px; display:flex; align-items:center; justify-content:center; background:#f8fafc; overflow:hidden; padding:6px;">
+              ${comp.logo_base64 ? `<img id="settings-logo-img" src="${comp.logo_base64}" alt="${T('Firmenlogo')}" style="max-width:100%; max-height:100%; object-fit:contain;">` : `<span id="settings-logo-placeholder" style="color:#94a3b8; font-size:12px; text-align:center;">${T('Kein Logo hinterlegt')}</span>`}
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <input type="file" id="settings-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="handleLogoFileSelect(event)">
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('settings-logo-input').click()">${T('📁 Logo auswählen')}</button>
+                <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">${T('✕ Logo entfernen')}</button>
+              </div>
+              <span style="font-size:11px; color:#94a3b8;">${T('Format: PNG, JPG oder WebP (max. 5 MB). Wird automatisch für den Druck optimiert.')}</span>
+              <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
+                <label for="set-logo-size" style="font-size:12px; font-weight:600; color:#334155; margin:0;">${T('Logo-Größe im Dokument:')}</label>
+                <select id="set-logo-size" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
+                  <option value="small" ${comp.logo_size === 'small' ? 'selected' : ''}>${T('Klein')}</option>
+                  <option value="medium" ${!comp.logo_size || comp.logo_size === 'medium' ? 'selected' : ''}>${T('Mittel (Standard)')}</option>
+                  <option value="large" ${comp.logo_size === 'large' ? 'selected' : ''}>${T('Groß')}</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="settings-accent-card">
+          <div class="card-title">${T('🖌️ Akzentfarbe')}</div>
+          <p class="settings-card-hint">${T('Klassisch: Dokumenttitel und Linie am Zahlungshinweis. Modern: Kopfzeile, Überschriften und Gesamtbetrag. Minimal: Dokumenttitel. Sehr helle Farben sind gesperrt, damit der Ausdruck lesbar bleibt.')}</p>
+          <div class="accent-swatches" role="radiogroup" aria-label="${T('Akzentfarbe')}">
+            ${RechlyDocStyle.ACCENT_PRESETS.map(preset => `
+            <label class="accent-swatch" title="${T(preset.name)}">
+              <input type="radio" name="set-accent" value="${preset.hex}" ${accentChoice === preset.hex ? 'checked' : ''}>
+              <span class="accent-dot" style="--swatch:${preset.hex}"></span>
+              <span class="accent-name">${T(preset.name)}</span>
+            </label>`).join('')}
+            <label class="accent-swatch" title="${T('Eigene Farbe')}">
+              <input type="radio" name="set-accent" value="custom" ${accentChoice === 'custom' ? 'checked' : ''}>
+              <span class="accent-dot accent-dot-custom" id="set-accent-custom-dot" style="--swatch:${esc(accentHex)}"></span>
+              <span class="accent-name">${T('Eigene Farbe')}</span>
+            </label>
+          </div>
+          <div class="accent-custom-row" id="set-accent-custom-row" ${accentChoice === 'custom' ? '' : 'hidden'}>
+            <input type="color" id="set-accent-picker" value="${esc(accentHex)}" aria-label="${T('Farbe wählen')}">
+            <input type="text" id="set-accent-hex" value="${esc(accentHex)}" maxlength="7" spellcheck="false" aria-label="${T('Farbcode (#RRGGBB)')}" aria-describedby="set-accent-error">
+          </div>
+          <p class="field-error" id="set-accent-error" role="alert" hidden></p>
+        </div>
+        <div class="card" id="settings-texts-card">
+          <div class="settings-card-head">
+            <div class="card-title" style="margin:0;">${T('✉️ Texte')}</div>
+            <div class="filter-tabs" role="group" aria-label="${T('Dokumentart')}">
+              <button type="button" class="filter-tab ${settingsTextKind === 'invoice' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'invoice'}" data-text-kind="invoice" onclick="setSettingsTextKind('invoice')">${T('Rechnungen')}</button>
+              <button type="button" class="filter-tab ${settingsTextKind === 'offer' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'offer'}" data-text-kind="offer" onclick="setSettingsTextKind('offer')">${T('Angebote')}</button>
+            </div>
+          </div>
+          <p class="settings-card-hint">${T('Stehen über und unter den Positionen. Den Einleitungstext können Sie in jeder Rechnung und jedem Angebot noch ändern. Gutschriften erhalten keinen Schlusstext.')}</p>
+          ${['invoice', 'offer'].map(kind => `
+          <div class="settings-texts" data-kind="${kind}" ${settingsTextKind === kind ? '' : 'hidden'}>
+            ${kind === 'invoice' ? `
+            <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-invoice" style="margin:0;">${T('Standard-Einleitungstext für Rechnungen')}</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-wir" onclick="applySettingsIntroPreset('invoice', 'wir')">${T('Wir-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-ich" onclick="applySettingsIntroPreset('invoice', 'ich')">${T('Ich-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-none" onclick="applySettingsIntroPreset('invoice', 'none')">${T('Kein Einleitungstext')}</button>
+              </div>
+            </div>
+            <textarea id="set-intro-invoice" rows="3" maxlength="1000" data-counter="set-intro-invoice-count" placeholder="${T('Leer lassen für Rechnungen ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('invoice', undefined, comp))}</textarea>
+              <div class="settings-text-meta"><span>${T('Erscheint im Layout DIN 5008 Klassisch.')}</span><span id="set-intro-invoice-count" class="char-count" aria-hidden="true"></span></div>
+            </div>` : `
+            <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-offer" style="margin:0;">${T('Standard-Einleitungstext für Angebote')}</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-wir" onclick="applySettingsIntroPreset('offer', 'wir')">${T('Wir-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-ich" onclick="applySettingsIntroPreset('offer', 'ich')">${T('Ich-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-none" onclick="applySettingsIntroPreset('offer', 'none')">${T('Kein Einleitungstext')}</button>
+              </div>
+            </div>
+            <textarea id="set-intro-offer" rows="3" maxlength="1000" data-counter="set-intro-offer-count" placeholder="${T('Leer lassen für Angebote ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('offer', undefined, comp))}</textarea>
+              <div class="settings-text-meta"><span>${T('Erscheint im Layout DIN 5008 Klassisch.')}</span><span id="set-intro-offer-count" class="char-count" aria-hidden="true"></span></div>
+            </div>`}
+            <div class="form-group">
+              <label for="set-closing-${kind}">${T('Schlusstext (am Ende)')}</label>
+              <textarea id="set-closing-${kind}" rows="3" maxlength="1000" data-counter="set-closing-${kind}-count" placeholder="${esc(DT(CLOSING_PRESETS[kind]))}">${esc(kind === 'offer' ? (comp.closing_text_offer || '') : (comp.closing_text_invoice || ''))}</textarea>
+              <div class="settings-text-meta">
+                <span>
+                  <button type="button" class="link-button" data-closing-suggest="${kind}" onclick="setSettingsClosingText('${kind}', true)">${T('Vorschlag einsetzen')}</button>
+                  <button type="button" class="link-button muted" data-closing-clear="${kind}" onclick="setSettingsClosingText('${kind}', false)">${T('Text leeren')}</button>
+                </span>
+                <span id="set-closing-${kind}-count" class="char-count" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>`).join('')}
+        </div>
+        <div class="card" id="settings-payment-card">
+          <div class="card-title">${T('💶 Zahlung')}</div>
           <div class="form-grid">
             <div class="form-group">
-              <label for="set-ui-language">${T('App-Sprache')}</label>
-              <select id="set-ui-language" onchange="changeUiLanguage(this.value)">${languageOptionsHtml(RechlyI18n.uiLanguage)}</select>
+              <label for="set-payment-days">${T('Zahlungsziel in Tagen')}</label>
+              <input type="number" id="set-payment-days" min="0" max="365" step="1" inputmode="numeric" value="${RechlyDocStyle.companyPaymentDays(comp)}" aria-describedby="set-payment-days-hint">
+              <small id="set-payment-days-hint" class="settings-field-hint">${T('Für das Fälligkeitsdatum neuer Rechnungen. Ein Standardtext daneben wird automatisch angepasst.')}</small>
             </div>
             <div class="form-group">
-              <label for="set-document-language">${T('Dokumentsprache (PDF)')}</label>
-              <select id="set-document-language" onchange="setDocumentLanguage(this.value)">${languageOptionsHtml(RechlyI18n.documentLanguage)}</select>
+              <label for="set-payment-terms">${T('Zahlungsbedingungen (Standard)')}</label>
+              <textarea id="set-payment-terms" rows="2" maxlength="500">${esc(comp.payment_terms_default ?? '')}</textarea>
+              <small class="settings-field-hint">${T('Steht auf jeder neuen Rechnung. In der Rechnung selbst können Sie den Text noch ändern.')}</small>
             </div>
           </div>
+          <div class="settings-subsection">
+            <div class="settings-subtitle">${T('Zahlungs-QR-Code (optional)')}</div>
+            <label><input type="checkbox" id="set-payment-qr" ${comp.show_payment_qr ? 'checked' : ''}> ${T('GiroCode auf unbezahlten Rechnungen anzeigen')}</label>
+          <p style="font-size:13px;color:#64748b;margin-top:10px">${T('Kunden können die Überweisung in ihrer Banking-App vorausfüllen. Benötigt eine gültige IBAN und den Kontoinhaber als Firmenname. Die Erstellung erfolgt vollständig lokal; Angebote und bezahlte Rechnungen erhalten keinen Code.')}</p>
+          </div>
         </div>
+        <!-- Invoice Numbering Sequence & Format -->
+        <div class="card" style="border: 1px solid #bfdbfe;">
+          <div class="card-title">${T('🔢 Rechnungsnummernkreis & Format (GoBD-konform)')}</div>
+          <p style="font-size:13px; color:#475569; margin-bottom:14px;">
+            ${T('Lückenlose und einmalige Nummernvergabe gemäß GoBD und § 14 UStG. Passen Sie das Präfix, Datums-Platzhalter und den Zähler an.')}
+          </p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>${T('Nummern-Muster (Format-Muster)')}</label>
+              <input type="text" id="set-invoice-pattern" value="${esc(comp.invoice_number_pattern || comp.invoice_number_prefix || 'RE-{YYYY}-{###}')}" placeholder="RE-{YYYY}-{###}" oninput="updateSettingsPatternPreview()">
+              <small style="font-size:11px; color:#64748b; margin-top:4px; display:block;">
+                ${T('Mögliche Platzhalter:')} <code>{YYYY}</code> ${T('(Jahr 4-stellig),')} <code>{YY}</code> ${T('(Jahr 2-stellig),')} <code>{MM}</code> ${T('(Monat),')} <code>{DD}</code> ${T('(Tag),')} <code>{###}</code> ${T('(3-stelliger Zähler),')} <code>{####}</code> ${T('(4-stelliger Zähler).')}
+              </small>
+            </div>
+            <div class="form-group">
+              <label>${T('Nächste Zählernummer')}</label>
+              <input type="number" id="set-next-invoice-num" min="1" step="1" value="${comp.next_invoice_number || comp.nextInvoiceNumber || 1}" oninput="updateSettingsPatternPreview()">
+              <small style="font-size:11px; color:#64748b; margin-top:4px; display:block;">
+                ${T('Zählerwert für die nächste neu erstellte Rechnung.')}
+              </small>
+            </div>
+          </div>
+          <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:6px; padding:10px 14px; margin-top:10px; display:flex; align-items:center; justify-content:space-between;">
+            <span style="font-size:13px; color:#1e40af; font-weight:600;">${T('Vorschau der nächsten Rechnungsnummer:')}</span>
+            <code id="settings-pattern-preview" style="font-size:14px; font-weight:700; color:#1e3a8a;">RE-${new Date().getFullYear()}-001</code>
+          </div>
+        </div>
+            </div>
+            <aside class="card settings-preview" aria-label="${T('Vorschau')}">
+              <div class="settings-preview-head">
+                <div class="settings-preview-title">${T('Vorschau')}</div>
+                <div class="filter-tabs" role="group" aria-label="${T('Dokumentart der Vorschau')}">
+                  <button type="button" class="filter-tab ${settingsTextKind === 'invoice' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'invoice'}" data-text-kind="invoice" onclick="setSettingsTextKind('invoice')">${T('Rechnung')}</button>
+                  <button type="button" class="filter-tab ${settingsTextKind === 'offer' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'offer'}" data-text-kind="offer" onclick="setSettingsTextKind('offer')">${T('Angebot')}</button>
+                </div>
+              </div>
+              <div class="settings-preview-hint">${T('Beispiel mit Musterdaten und Ihren aktuellen Eingaben, auch vor dem Speichern.')}</div>
+              <div class="settings-preview-frame" id="settings-preview-frame" aria-hidden="true">
+                <div class="settings-preview-scaler" id="settings-preview-scaler"></div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm settings-preview-large" onclick="openSettingsPreviewLarge()">${T('Größer anzeigen')}</button>
+            </aside>
+          </div>
+        </section>
 
+        <section class="settings-panel" id="settings-panel-ai" role="tabpanel" aria-labelledby="settings-tab-ai" data-settings-tab="ai" ${settingsTab === 'ai' ? '' : 'hidden'}>
         <!-- AI Engine Configuration Card -->
         <div class="card" style="border: 1px solid #bfdbfe;">
           <div class="card-title">${T('🤖 KI-Modell & Anbieter wählen')}</div>
@@ -4530,173 +4830,23 @@
             </p>
           </div>
         </div>
+        </section>
 
-        <!-- Company Logo Card -->
-        <div class="card">
-          <div class="card-title">${T('🖼️ Firmenlogo (Rechnungskopf)')}</div>
-          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
-            ${T('Laden Sie Ihr Firmenlogo hoch. Es wird automatisch in der Rechnungsvorschau und auf gedruckten PDFs (DIN 5008, Modern & Minimal) im Briefkopf dargestellt.')}
-          </p>
-          <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
-            <div id="settings-logo-preview-box" style="width:200px; height:80px; border:2px dashed #cbd5e1; border-radius:8px; display:flex; align-items:center; justify-content:center; background:#f8fafc; overflow:hidden; padding:6px;">
-              ${comp.logo_base64 ? `<img id="settings-logo-img" src="${comp.logo_base64}" alt="${T('Firmenlogo')}" style="max-width:100%; max-height:100%; object-fit:contain;">` : `<span id="settings-logo-placeholder" style="color:#94a3b8; font-size:12px; text-align:center;">${T('Kein Logo hinterlegt')}</span>`}
-            </div>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <input type="file" id="settings-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="handleLogoFileSelect(event)">
-              <div style="display:flex; gap:8px;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('settings-logo-input').click()">${T('📁 Logo auswählen')}</button>
-                <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">${T('✕ Logo entfernen')}</button>
-              </div>
-              <span style="font-size:11px; color:#94a3b8;">${T('Format: PNG, JPG oder WebP (max. 5 MB). Wird automatisch für den Druck optimiert.')}</span>
-              <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
-                <label for="set-logo-size" style="font-size:12px; font-weight:600; color:#334155; margin:0;">${T('Logo-Größe im Dokument:')}</label>
-                <select id="set-logo-size" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
-                  <option value="small" ${comp.logo_size === 'small' ? 'selected' : ''}>${T('Klein')}</option>
-                  <option value="medium" ${!comp.logo_size || comp.logo_size === 'medium' ? 'selected' : ''}>${T('Mittel (Standard)')}</option>
-                  <option value="large" ${comp.logo_size === 'large' ? 'selected' : ''}>${T('Groß')}</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Company Profile -->
-        <div class="card">
-          <div class="card-title">${T('🏢 Unternehmensdaten & Bankverbindung')}</div>
-          <div class="form-grid">
-            <div class="form-group"><label>${T('Firmenname')}</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
-            <div class="form-group"><label>${T('Rechtsform')}</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
-            <div class="form-group"><label>${T('Straße & Hausnummer')}</label><input type="text" id="set-addr" value="${esc(comp.address_line1 || '')}"></div>
-            <div class="form-group"><label>${T('PLZ')}</label><input type="text" id="set-plz" value="${esc(comp.postal_code || '')}"></div>
-            <div class="form-group"><label>${T('Stadt')}</label><input type="text" id="set-city" value="${esc(comp.city || '')}"></div>
-            <div class="form-group"><label>${T('Land (ISO-Code)')}</label><input type="text" id="set-country" value="${esc(comp.country || 'DE')}" placeholder="DE"></div>
-            <div class="form-group"><label>${T('E-Mail-Adresse (BT-34)')}</label><input type="email" id="set-email" value="${esc(comp.email || '')}" placeholder="rechnung@meine-firma.de"></div>
-            <div class="form-group"><label>${T('Telefon')}</label><input type="tel" id="set-phone" value="${esc(comp.phone || '')}"></div>
-            <div class="form-group"><label for="set-fax">${T('Fax (optional)')}</label><input type="tel" id="set-fax" value="${esc(comp.fax || '')}"></div>
-            <div class="form-group"><label for="set-website">${T('Webseite (optional)')}</label><input type="text" id="set-website" value="${esc(comp.website || '')}" placeholder="www.meine-firma.de"></div>
-            <div class="form-group"><label>${T('USt-IdNr.')}</label><input type="text" id="set-vat" value="${esc(comp.vat_id || '')}"></div>
-            <div class="form-group"><label>${T('Steuernummer')}</label><input type="text" id="set-tax" value="${esc(comp.tax_number || '')}" placeholder="${T('z. B. 21/123/45678 oder 35123/45678 (BW)')}"></div>
-            <div class="form-group"><label>IBAN</label><input type="text" id="set-iban" value="${esc(comp.bank_iban || '')}"></div>
-            <div class="form-group"><label>BIC</label><input type="text" id="set-bic" value="${esc(comp.bank_bic || '')}"></div>
-            <div class="form-group"><label>${T('Bankname')}</label><input type="text" id="set-bank" value="${esc(comp.bank_name || '')}"></div>
-            <div class="form-group" style="grid-column: 1 / -1; font-size:12px; color:#64748b; margin-bottom:-6px;"><b style="color:#334155;">${T('Zweite Bankverbindung (optional)')}</b> ${T('– erscheint nur in der Fußzeile. GiroCode, XRechnung und ZUGFeRD nutzen immer die erste Bankverbindung.')}</div>
-            <div class="form-group"><label for="set-iban2">${T('IBAN (2. Konto)')}</label><input type="text" id="set-iban2" value="${esc(comp.bank2_iban || '')}"></div>
-            <div class="form-group"><label for="set-bic2">${T('BIC (2. Konto)')}</label><input type="text" id="set-bic2" value="${esc(comp.bank2_bic || '')}"></div>
-            <div class="form-group"><label for="set-bank2">${T('Bankname (2. Konto)')}</label><input type="text" id="set-bank2" value="${esc(comp.bank2_name || '')}"></div>
-            <div class="form-group">
-              <label for="set-seller-gln-value">${T('Verkäufer-GLN / Verkäuferkennung (optional)')}</label>
-              <input type="text" id="set-seller-gln-value" value="${esc(comp.seller_identifier?.value || '')}" placeholder="z. B. 4012345000009">
-            </div>
-            <div class="form-group">
-              <label for="set-seller-gln-scheme">${T('Schema Verkäuferkennung')}</label>
-              <select id="set-seller-gln-scheme">
-                <option value="0088" ${!comp.seller_identifier?.value || comp.seller_identifier?.scheme === '0088' ? 'selected' : ''}>${T('GLN (13 Ziffern)')}</option>
-                <option value="" ${comp.seller_identifier?.value && !comp.seller_identifier?.scheme ? 'selected' : ''}>${T('Ohne Schema (interne Kennung)')}</option>
-              </select>
-            </div>
-          </div>
-          <div class="form-group" style="margin-top:12px;">
-            <label>
-              <input type="checkbox" id="set-smallbiz" ${comp.is_small_business ? 'checked' : ''}>
-              <b>${T('Kleinunternehmerregelung (§ 19 UStG) aktivieren')}</b> ${T('(Rechnungen ohne Ausweis der Umsatzsteuer)')}
-            </label>
-          </div>
-        </div>
-
-        <!-- Invoice Numbering Sequence & Format -->
-        <div class="card" style="border: 1px solid #bfdbfe;">
-          <div class="card-title">${T('🔢 Rechnungsnummernkreis & Format (GoBD-konform)')}</div>
-          <p style="font-size:13px; color:#475569; margin-bottom:14px;">
-            ${T('Lückenlose und einmalige Nummernvergabe gemäß GoBD und § 14 UStG. Passen Sie das Präfix, Datums-Platzhalter und den Zähler an.')}
-          </p>
+        <section class="settings-panel" id="settings-panel-data" role="tabpanel" aria-labelledby="settings-tab-data" data-settings-tab="data" ${settingsTab === 'data' ? '' : 'hidden'}>
+        <!-- Language Card -->
+        <div class="card" id="settings-language-card">
+          <div class="card-title">🌐 ${T('Sprache')} / Language</div>
+          <p style="font-size:13px; color:#475569; margin-bottom:12px;">${T('Die App-Sprache gilt für Menüs, Ansichten und Meldungen. Die Dokumentsprache gilt für gedruckte Rechnungen, Angebote und Gutschriften sowie deren PDF. XRechnung- und ZUGFeRD-XML-Daten bleiben unverändert.')}</p>
           <div class="form-grid">
             <div class="form-group">
-              <label>${T('Nummern-Muster (Format-Muster)')}</label>
-              <input type="text" id="set-invoice-pattern" value="${esc(comp.invoice_number_pattern || comp.invoice_number_prefix || 'RE-{YYYY}-{###}')}" placeholder="RE-{YYYY}-{###}" oninput="updateSettingsPatternPreview()">
-              <small style="font-size:11px; color:#64748b; margin-top:4px; display:block;">
-                ${T('Mögliche Platzhalter:')} <code>{YYYY}</code> ${T('(Jahr 4-stellig),')} <code>{YY}</code> ${T('(Jahr 2-stellig),')} <code>{MM}</code> ${T('(Monat),')} <code>{DD}</code> ${T('(Tag),')} <code>{###}</code> ${T('(3-stelliger Zähler),')} <code>{####}</code> ${T('(4-stelliger Zähler).')}
-              </small>
+              <label for="set-ui-language">${T('App-Sprache')}</label>
+              <select id="set-ui-language" data-no-dirty onchange="changeUiLanguage(this.value)">${languageOptionsHtml(RechlyI18n.uiLanguage)}</select>
             </div>
             <div class="form-group">
-              <label>${T('Nächste Zählernummer')}</label>
-              <input type="number" id="set-next-invoice-num" min="1" step="1" value="${comp.next_invoice_number || comp.nextInvoiceNumber || 1}" oninput="updateSettingsPatternPreview()">
-              <small style="font-size:11px; color:#64748b; margin-top:4px; display:block;">
-                ${T('Zählerwert für die nächste neu erstellte Rechnung.')}
-              </small>
+              <label for="set-document-language">${T('Dokumentsprache (PDF)')}</label>
+              <select id="set-document-language" data-no-dirty onchange="setDocumentLanguage(this.value)">${languageOptionsHtml(RechlyI18n.documentLanguage)}</select>
             </div>
           </div>
-          <div style="background:#eff6ff; border:1px solid #93c5fd; border-radius:6px; padding:10px 14px; margin-top:10px; display:flex; align-items:center; justify-content:space-between;">
-            <span style="font-size:13px; color:#1e40af; font-weight:600;">${T('Vorschau der nächsten Rechnungsnummer:')}</span>
-            <code id="settings-pattern-preview" style="font-size:14px; font-weight:700; color:#1e3a8a;">RE-${new Date().getFullYear()}-001</code>
-          </div>
-        </div>
-
-        <!-- Invoice Design Template -->
-        <div class="card">
-          <div class="card-title">${T('🎨 Rechnungs-Design & Druckvorlage')}</div>
-          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
-            ${T('Wähle das Standard-Layout für Rechnungen, Druck und PDF-Exporte:')}
-          </p>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:14px;">
-            <label style="cursor:pointer; border:2px solid ${comp.invoice_template === 'classic' || !comp.invoice_template ? '#2563eb' : '#e2e8f0'}; border-radius:8px; padding:14px; background:${comp.invoice_template === 'classic' || !comp.invoice_template ? '#eff6ff' : '#ffffff'};">
-              <input type="radio" name="set-tpl" value="classic" ${comp.invoice_template === 'classic' || !comp.invoice_template ? 'checked' : ''} style="margin-right:6px;">
-              <b>${T('🏛️ DIN 5008 Klassisch')}</b>
-              <div style="font-size:12px; color:#64748b; margin-top:4px;">${T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten GoBD-Fußzeile.')}</div>
-            </label>
-            <label style="cursor:pointer; border:2px solid ${comp.invoice_template === 'modern' ? '#2563eb' : '#e2e8f0'}; border-radius:8px; padding:14px; background:${comp.invoice_template === 'modern' ? '#eff6ff' : '#ffffff'};">
-              <input type="radio" name="set-tpl" value="modern" ${comp.invoice_template === 'modern' ? 'checked' : ''} style="margin-right:6px;">
-              <b>${T('💎 Modern')}</b>
-              <div style="font-size:12px; color:#64748b; margin-top:4px;">${T('Stilvolle Akzentleiste, Adress- und Datenkarten, hervorgehobener Brutto-Block.')}</div>
-            </label>
-            <label style="cursor:pointer; border:2px solid ${comp.invoice_template === 'minimal' ? '#2563eb' : '#e2e8f0'}; border-radius:8px; padding:14px; background:${comp.invoice_template === 'minimal' ? '#eff6ff' : '#ffffff'};">
-              <input type="radio" name="set-tpl" value="minimal" ${comp.invoice_template === 'minimal' ? 'checked' : ''} style="margin-right:6px;">
-              <b>${T('✨ Minimal')}</b>
-              <div style="font-size:12px; color:#64748b; margin-top:4px;">${T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')}</div>
-            </label>
-          </div>
-          <label style="display:flex; gap:8px; align-items:flex-start; margin-top:16px;">
-            <input type="checkbox" id="set-rechly-credit" ${comp.show_rechly_credit === false ? '' : 'checked'} style="margin-top:3px;">
-            <span>
-              <b>${T('Rechly-Hinweis im PDF')}</b>
-              <span style="display:block; font-size:12px; color:#64748b; margin-top:2px;">${T('Druckt unten eine kleine graue Zeile „Erstellt mit Rechly · rechly.de“ auf Rechnungen, Gutschriften und Angebote. Nur im PDF und Ausdruck, nicht in den E-Rechnungsdaten (XML).')}</span>
-            </span>
-          </label>
-        </div>
-
-        <!-- Default Intro Text (DIN 5008 Klassisch) -->
-        <div class="card">
-          <div class="card-title">${T('✉️ Standard-Einleitungstext (DIN 5008 Klassisch)')}</div>
-          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
-            ${T('Legen Sie fest, ob und welcher Einleitungstext auf neuen Rechnungen und Angeboten im DIN-5008-Layout erscheint. Sie können diesen Text zusätzlich in jedem Dokument individuell bearbeiten oder ganz entfernen.')}
-          </p>
-          <div class="form-group" style="margin-bottom:14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-              <label for="set-intro-invoice" style="margin:0;">${T('Standard-Einleitungstext für Rechnungen')}</label>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-wir" onclick="applySettingsIntroPreset('invoice', 'wir')">${T('Wir-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-ich" onclick="applySettingsIntroPreset('invoice', 'ich')">${T('Ich-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-none" onclick="applySettingsIntroPreset('invoice', 'none')">${T('Kein Einleitungstext')}</button>
-              </div>
-            </div>
-            <textarea id="set-intro-invoice" rows="2" maxlength="1000" placeholder="${T('Leer lassen für Rechnungen ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('invoice', undefined, comp))}</textarea>
-          </div>
-          <div class="form-group">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-              <label for="set-intro-offer" style="margin:0;">${T('Standard-Einleitungstext für Angebote')}</label>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-wir" onclick="applySettingsIntroPreset('offer', 'wir')">${T('Wir-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-ich" onclick="applySettingsIntroPreset('offer', 'ich')">${T('Ich-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-none" onclick="applySettingsIntroPreset('offer', 'none')">${T('Kein Einleitungstext')}</button>
-              </div>
-            </div>
-            <textarea id="set-intro-offer" rows="2" maxlength="1000" placeholder="${T('Leer lassen für Angebote ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('offer', undefined, comp))}</textarea>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="card-title">${T('Zahlungs-QR-Code (optional)')}</div>
-          <label><input type="checkbox" id="set-payment-qr" ${comp.show_payment_qr ? 'checked' : ''}> ${T('GiroCode auf unbezahlten Rechnungen anzeigen')}</label>
-          <p style="font-size:13px;color:#64748b;margin-top:10px">${T('Kunden können die Überweisung in ihrer Banking-App vorausfüllen. Benötigt eine gültige IBAN und den Kontoinhaber als Firmenname. Die Erstellung erfolgt vollständig lokal; Angebote und bezahlte Rechnungen erhalten keinen Code.')}</p>
         </div>
         <!-- Move to Rechly: Web <-> Desktop Backup & Competitor Migration -->
         <div class="card" style="border: 1px solid #c7d2fe; background: linear-gradient(135deg, #eef2ff 0%, #ffffff 100%);">
@@ -4709,7 +4859,6 @@
             <button class="btn btn-secondary" onclick="exportFullRechlyBackupJson()">${T('☁️ Komplett-Backup herunterladen (.json)')}</button>
           </div>
         </div>
-
         <!-- Database Backup & Restore -->
         <div class="card">
           <div class="card-title">${T('💾 Lokale Daten & Sicherungen')}</div>
@@ -4722,9 +4871,21 @@
             <button class="btn btn-secondary" onclick="importBackup()">${T('📂 Tresor aus Datei wiederherstellen…')}</button>
           </div>
         </div>
+        </section>
+        </div>
+
+        <div class="settings-savebar">
+          <span class="settings-dirty-hint" id="settings-dirty-hint" role="status" hidden>${T('Nicht gespeicherte Änderungen')}</span>
+          <button class="btn btn-primary" id="settings-save-btn" onclick="saveSettings()">${T('Speichern')}</button>
+        </div>
       `;
+      const body = document.getElementById('settings-body');
+      body.addEventListener('input', onSettingsEdited);
+      body.addEventListener('change', onSettingsEdited);
+      updateSettingsTextCounters();
       setTimeout(loadSettingsOllamaInfo, 0);
       setTimeout(updateSettingsPatternPreview, 0);
+      setTimeout(renderSettingsPreview, 0);
     }
 
     function updateSettingsPatternPreview() {
@@ -4735,9 +4896,336 @@
       if (el) el.innerText = preview;
     }
 
+    // ─── Settings: tabs, unsaved changes, document design and live preview ───
+    function selectSettingsTab(tab, focusTab = false) {
+      if (!SETTINGS_TABS.some(([id]) => id === tab)) return;
+      settingsTab = tab;
+      document.querySelectorAll('.settings-tabs [role="tab"]').forEach(btn => {
+        const active = btn.id === `settings-tab-${tab}`;
+        btn.classList.toggle('selected', active);
+        btn.setAttribute('aria-selected', String(active));
+        btn.tabIndex = active ? 0 : -1;
+        if (active && focusTab) btn.focus();
+      });
+      document.querySelectorAll('.settings-panel').forEach(panel => {
+        panel.hidden = panel.dataset.settingsTab !== tab;
+      });
+      if (tab === 'design') renderSettingsPreview();
+      if (tab === 'ai') loadSettingsOllamaInfo();
+    }
+
+    /** Arrow keys, Home and End move between the settings tabs (WAI-ARIA tabs pattern). */
+    function onSettingsTabKey(event) {
+      const ids = SETTINGS_TABS.map(([id]) => id);
+      const index = ids.indexOf(settingsTab);
+      const next = event.key === 'ArrowRight' ? ids[(index + 1) % ids.length]
+        : event.key === 'ArrowLeft' ? ids[(index - 1 + ids.length) % ids.length]
+        : event.key === 'Home' ? ids[0]
+        : event.key === 'End' ? ids[ids.length - 1] : null;
+      if (!next) return;
+      event.preventDefault();
+      selectSettingsTab(next, true);
+    }
+
+    function setSettingsDirty(dirty) {
+      settingsDirty = dirty;
+      const hint = document.getElementById('settings-dirty-hint');
+      if (hint) hint.hidden = !dirty;
+    }
+
+    /** Every edit in the settings: mark unsaved, keep dependent fields in step, refresh the preview. */
+    function onSettingsEdited(event) {
+      const target = event?.target;
+      if (target?.closest?.('[data-no-dirty]') || target?.id === 'settings-logo-input') return;
+      if (target?.name === 'set-accent' || target?.id === 'set-accent-picker' || target?.id === 'set-accent-hex') onSettingsAccentInput(target);
+      if (target?.id === 'set-payment-days') onSettingsPaymentDaysInput(target);
+      if (target?.dataset?.counter) updateSettingsTextCounters();
+      setSettingsDirty(true);
+      scheduleSettingsPreview();
+    }
+
+    function updateSettingsTextCounters() {
+      const fmt = new Intl.NumberFormat(RechlyI18n.uiLanguage === 'en' ? 'en-GB' : 'de-DE');
+      document.querySelectorAll('#settings-body textarea[data-counter]').forEach(el => {
+        const counter = document.getElementById(el.dataset.counter);
+        if (counter) counter.textContent = `${fmt.format(el.value.length)} / ${fmt.format(Number(el.maxLength) || 1000)}`;
+      });
+      // Closing texts: offer the suggestion while empty, "Text leeren" once there is text.
+      for (const kind of ['invoice', 'offer']) {
+        const filled = Boolean(document.getElementById(`set-closing-${kind}`)?.value.trim());
+        const suggest = document.querySelector(`[data-closing-suggest="${kind}"]`);
+        const clear = document.querySelector(`[data-closing-clear="${kind}"]`);
+        if (suggest) suggest.hidden = filled;
+        if (clear) clear.hidden = !filled;
+      }
+    }
+
+    /** Rechnung / Angebot switch: shows that kind's texts and previews that kind. */
+    function setSettingsTextKind(kind) {
+      settingsTextKind = kind === 'offer' ? 'offer' : 'invoice';
+      document.querySelectorAll('#settings-body [data-text-kind]').forEach(btn => {
+        const active = btn.dataset.textKind === settingsTextKind;
+        btn.classList.toggle('selected', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      document.querySelectorAll('#settings-body .settings-texts').forEach(group => {
+        group.hidden = group.dataset.kind !== settingsTextKind;
+      });
+      renderSettingsPreview();
+    }
+
+    function setSettingsClosingText(kind, useSuggestion) {
+      const el = document.getElementById(`set-closing-${kind === 'offer' ? 'offer' : 'invoice'}`);
+      if (!el) return;
+      el.value = useSuggestion ? DT(CLOSING_PRESETS[kind === 'offer' ? 'offer' : 'invoice']) : '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.focus();
+    }
+
+    /** The accent colour currently chosen in the form (preset or own colour), lower-case #rrggbb or the raw text. */
+    function settingsAccentValue() {
+      const choice = document.querySelector('input[name="set-accent"]:checked')?.value;
+      if (!choice) return currentStore.company?.accent_color || RechlyDocStyle.DEFAULT_ACCENT_COLOR;
+      if (choice !== 'custom') return choice;
+      return (document.getElementById('set-accent-hex')?.value || '').trim().toLowerCase();
+    }
+
+    function onSettingsAccentInput(target) {
+      const hexInput = document.getElementById('set-accent-hex');
+      const picker = document.getElementById('set-accent-picker');
+      const customRadio = document.querySelector('input[name="set-accent"][value="custom"]');
+      if (target.id === 'set-accent-picker' && hexInput) {
+        hexInput.value = picker.value;
+        if (customRadio) customRadio.checked = true;
+      } else if (target.id === 'set-accent-hex') {
+        if (customRadio) customRadio.checked = true;
+        const hex = RechlyDocStyle.normalizeHexColor(hexInput.value.startsWith('#') ? hexInput.value : `#${hexInput.value}`);
+        if (hex && picker) picker.value = hex;
+      } else if (target.name === 'set-accent' && target.value !== 'custom' && hexInput && picker) {
+        hexInput.value = target.value;
+        picker.value = target.value;
+      }
+      const custom = document.querySelector('input[name="set-accent"]:checked')?.value === 'custom';
+      const row = document.getElementById('set-accent-custom-row');
+      if (row) row.hidden = !custom;
+      const dot = document.getElementById('set-accent-custom-dot');
+      const valid = RechlyDocStyle.normalizeHexColor(settingsAccentValue());
+      if (dot && valid) dot.style.setProperty('--swatch', valid);
+      showSettingsAccentError();
+    }
+
+    /** Error text for the chosen accent colour, or '' when it can be printed. */
+    function settingsAccentError() {
+      const raw = settingsAccentValue();
+      const value = raw && !raw.startsWith('#') ? `#${raw}` : raw;
+      if (!RechlyDocStyle.normalizeHexColor(value)) return T('Bitte eine Farbe im Format #RRGGBB wählen.');
+      if (!RechlyDocStyle.isReadableAccent(value)) return T('Diese Farbe ist auf weißem Papier zu hell. Bitte eine dunklere Farbe wählen.');
+      return '';
+    }
+
+    function showSettingsAccentError() {
+      const el = document.getElementById('set-accent-error');
+      if (!el) return;
+      const message = settingsAccentError();
+      el.textContent = message;
+      el.hidden = !message;
+      document.getElementById('set-accent-hex')?.setAttribute('aria-invalid', String(Boolean(message)));
+    }
+
+    /** Typing a number of days rewrites the payment terms text, as long as it is still a standard sentence. */
+    function onSettingsPaymentDaysInput(input) {
+      const days = RechlyDocStyle.normalizePaymentDays(input.value);
+      input.setAttribute('aria-invalid', String(days === null));
+      if (days === null) return;
+      const terms = document.getElementById('set-payment-terms');
+      if (terms && RechlyDocStyle.isStandardPaymentTerms(terms.value)) {
+        terms.value = RechlyDocStyle.standardPaymentTerms(days);
+      }
+    }
+
+    /** Company record as the settings form currently shows it (unsaved edits included). */
+    function collectSettingsCompany() {
+      const value = id => document.getElementById(id)?.value;
+      const text = id => (value(id) ?? '').replace(/\r\n?/g, '\n').trim();
+      const base = currentStore.company || {};
+      const accentRaw = settingsAccentValue();
+      const accent = RechlyDocStyle.normalizeHexColor(accentRaw && !accentRaw.startsWith('#') ? `#${accentRaw}` : accentRaw);
+      const days = RechlyDocStyle.normalizePaymentDays(value('set-payment-days'));
+      const comp = {
+        ...base,
+        name: value('set-name') ?? base.name,
+        legal_form: value('set-legal') ?? base.legal_form,
+        address_line1: value('set-addr') ?? base.address_line1,
+        postal_code: value('set-plz') ?? base.postal_code,
+        city: value('set-city') ?? base.city,
+        country: value('set-country')?.trim() || base.country || 'DE',
+        email: value('set-email')?.trim() || base.email || '',
+        phone: value('set-phone')?.trim() || base.phone || '',
+        fax: value('set-fax')?.trim() ?? base.fax ?? '',
+        website: value('set-website')?.trim() ?? base.website ?? '',
+        vat_id: value('set-vat') ?? base.vat_id,
+        tax_number: value('set-tax') ?? base.tax_number,
+        bank_iban: value('set-iban') ?? base.bank_iban,
+        bank_bic: value('set-bic') ?? base.bank_bic,
+        bank_name: value('set-bank') ?? base.bank_name,
+        bank2_iban: value('set-iban2')?.trim() ?? base.bank2_iban ?? '',
+        bank2_bic: value('set-bic2')?.trim() ?? base.bank2_bic ?? '',
+        bank2_name: value('set-bank2')?.trim() ?? base.bank2_name ?? '',
+        is_small_business: document.getElementById('set-smallbiz')?.checked ?? Boolean(base.is_small_business),
+        show_payment_qr: document.getElementById('set-payment-qr')?.checked ?? Boolean(base.show_payment_qr),
+        show_rechly_credit: document.getElementById('set-rechly-credit')?.checked ?? base.show_rechly_credit !== false,
+        invoice_number_pattern: value('set-invoice-pattern')?.trim() || 'RE-{YYYY}-{###}',
+        next_invoice_number: parseInt(value('set-next-invoice-num'), 10) || 1,
+        nextInvoiceNumber: parseInt(value('set-next-invoice-num'), 10) || 1,
+        invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || base.invoice_template || 'classic',
+        intro_text_invoice: text('set-intro-invoice'),
+        intro_text_offer: text('set-intro-offer'),
+        closing_text_invoice: text('set-closing-invoice'),
+        closing_text_offer: text('set-closing-offer'),
+        accent_color: accent && accent !== RechlyDocStyle.DEFAULT_ACCENT_COLOR ? accent : undefined,
+        payment_days: days ?? base.payment_days,
+        payment_terms_default: text('set-payment-terms') || RechlyDocStyle.standardPaymentTerms(days ?? RechlyDocStyle.companyPaymentDays(base)),
+        logo_size: value('set-logo-size') || base.logo_size || 'medium',
+        logo_base64: currentSettingsLogo || undefined,
+      };
+      if (!comp.accent_color) delete comp.accent_color;
+      if (!currentSettingsLogo) delete comp.logo_base64;
+      if (comp.payment_days === undefined) delete comp.payment_days;
+      return comp;
+    }
+
+    /** First invalid settings field as { id, message }, or null. */
+    function settingsValidationError(comp) {
+      if (comp.bank2_iban && !isValidIban(comp.bank2_iban)) {
+        return { id: 'set-iban2', message: T('Die IBAN der zweiten Bankverbindung ist ungültig (Prüfsumme stimmt nicht).') };
+      }
+      if (!comp.bank2_iban && (comp.bank2_bic || comp.bank2_name)) {
+        return { id: 'set-iban2', message: T('Bitte für die zweite Bankverbindung auch die IBAN angeben.') };
+      }
+      const accentError = settingsAccentError();
+      if (accentError) return { id: 'set-accent-hex', message: accentError };
+      if (RechlyDocStyle.normalizePaymentDays(document.getElementById('set-payment-days')?.value) === null) {
+        return { id: 'set-payment-days', message: T('Zahlungsziel: Bitte eine ganze Zahl von 0 bis {0} Tagen eingeben.', [RechlyDocStyle.PAYMENT_DAYS_MAX]) };
+      }
+      return null;
+    }
+
+    /** Opens the tab that holds the field, then scrolls to and focuses it. */
+    function focusSettingsField(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const panel = el.closest('[data-settings-tab]');
+      if (panel && panel.hidden) selectSettingsTab(panel.dataset.settingsTab);
+      if (el.closest('.accent-custom-row')?.hidden) el.closest('.accent-custom-row').hidden = false;
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+    }
+
+    function scheduleSettingsPreview() {
+      clearTimeout(settingsPreviewTimer);
+      settingsPreviewTimer = setTimeout(renderSettingsPreview, 120);
+    }
+
+    /** Sample invoice or offer for the preview (demo data only), dated today with the chosen payment term. */
+    function settingsSampleDocument(kind, comp) {
+      const today = localToday();
+      const vat = comp.is_small_business ? 0 : 19;
+      const items = [
+        { description: DT('Beratung und Konzeption'), quantity: 6, unit_of_measure: 'Stunde', price: 95, tax_rate_percent: vat },
+        { description: DT('Gestaltung Geschäftsausstattung'), quantity: 1, unit_of_measure: 'Pauschal', price: 480, tax_rate_percent: vat },
+      ];
+      const subtotal = 1050;
+      const totalVat = Math.round(subtotal * vat) / 100;
+      const terms = comp.payment_terms_default;
+      return {
+        id: 'settings-preview',
+        invoice_number: kind === 'offer' ? 'AN-' + today.slice(0, 4) + '-001' : formatInvoiceNumberString(comp.invoice_number_pattern || 'RE-{YYYY}-{###}', comp.next_invoice_number || 1, new Date()),
+        client_id: 'settings-preview-client',
+        issue_date: today,
+        due_date: kind === 'offer' ? RechlyDocStyle.addIsoDays(today, 30) : RechlyDocStyle.addIsoDays(today, RechlyDocStyle.companyPaymentDays(comp)),
+        status: 'sent',
+        items,
+        subtotal,
+        total_vat: totalVat,
+        total_gross: subtotal + totalVat,
+        payment_terms: terms,
+      };
+    }
+
+    /** HTML of the sample document with the given (unsaved) company settings, in the real template. */
+    function settingsPreviewHtml(kind) {
+      let comp;
+      try { comp = collectSettingsCompany(); } catch { comp = { ...(currentStore.company || {}) }; }
+      if (!RechlyDocStyle.isReadableAccent(comp.accent_color)) delete comp.accent_color;
+      const client = { id: 'settings-preview-client', name: 'Beispielkunde AG', contact_person: 'Erika Mustermann', address_line1: 'Beispielweg 2', postal_code: '54321', city: 'Beispielstadt', country: 'DE' };
+      const savedLabels = printLabels;
+      const savedKind = activePreviewKind;
+      try {
+        printLabels = buildPrintLabels()[kind];
+        activePreviewKind = kind;
+        return buildDocumentTemplateHtml(settingsSampleDocument(kind, comp), comp, client);
+      } finally {
+        printLabels = savedLabels;
+        activePreviewKind = savedKind;
+      }
+    }
+
+    /** Draws the to-scale preview of an A4 page and fits it into the preview column. */
+    function renderSettingsPreview() {
+      const frame = document.getElementById('settings-preview-frame');
+      const scaler = document.getElementById('settings-preview-scaler');
+      if (!frame || !scaler || frame.offsetParent === null) return;
+      scaler.innerHTML = `<div class="print-sheet settings-preview-sheet">${settingsPreviewHtml(settingsTextKind)}</div>`;
+      fitSettingsPreview();
+    }
+
+    function fitSettingsPreview() {
+      const frame = document.getElementById('settings-preview-frame');
+      const scaler = document.getElementById('settings-preview-scaler');
+      if (!frame || !scaler || !scaler.firstElementChild) return;
+      scaler.style.transform = 'none';
+      const naturalWidth = scaler.firstElementChild.offsetWidth || 840;
+      const naturalHeight = scaler.firstElementChild.offsetHeight || 1188;
+      const scale = Math.min(1, frame.clientWidth / naturalWidth);
+      scaler.style.transform = `scale(${scale})`;
+      frame.style.height = `${Math.ceil(naturalHeight * scale)}px`;
+    }
+    window.addEventListener('resize', () => { if (currentView === 'settings' && settingsTab === 'design') fitSettingsPreview(); });
+
+    /** Large preview in the document viewer (sample data, nothing is saved). */
+    function openSettingsPreviewLarge() {
+      paymentPreviewVersion++;
+      activePreviewInvoiceId = null;
+      const sheet = document.getElementById('print-sheet-content');
+      sheet.innerHTML = `
+        <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; gap:10px;">
+          <div><b>${T('Vorschau mit Musterdaten')}</b><div style="font-size:12px; color:#64748b;">${T('Noch nicht gespeicherte Einstellungen sind schon enthalten.')}</div></div>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
+        </div>
+        ${settingsPreviewHtml(settingsTextKind)}
+      `;
+      document.getElementById('print-modal').style.display = 'flex';
+    }
+
+    /** Opens the settings on one tab (e.g. from the dashboard backup hint). */
+    function openSettingsTab(tab) {
+      if (currentView === 'settings') { selectSettingsTab(tab); return; }
+      settingsTab = tab;
+      showView('settings');
+    }
+
+    /** Asks before unsaved settings are thrown away (switching views or reloading for the app language). */
+    function confirmDiscardSettings() {
+      if (currentView !== 'settings' || !settingsDirty) return true;
+      if (!confirm(T('Sie haben Änderungen in den Einstellungen nicht gespeichert. Verwerfen?'))) return false;
+      setSettingsDirty(false);
+      return true;
+    }
+
     let selectedAiProvider = 'ollama';
 
     function selectAiTab(provider) {
+      if (provider !== selectedAiProvider && currentView === 'settings') setSettingsDirty(true);
       selectedAiProvider = provider;
       document.querySelectorAll('.ai-tab-btn').forEach(b => b.classList.remove('active'));
       const activeBtn = Array.from(document.querySelectorAll('.ai-tab-btn')).find(b => b.getAttribute('onclick')?.includes(`'${provider}'`));
@@ -4965,57 +5453,26 @@
 
     async function saveSettings() {
       try {
-        const updatedComp = {
-          ...currentStore.company,
-          name: document.getElementById('set-name').value,
-          legal_form: document.getElementById('set-legal').value,
-          address_line1: document.getElementById('set-addr').value,
-          postal_code: document.getElementById('set-plz').value,
-          city: document.getElementById('set-city').value,
-          country: document.getElementById('set-country')?.value.trim() || currentStore.company?.country || 'DE',
-          email: document.getElementById('set-email')?.value.trim() || currentStore.company?.email || '',
-          phone: document.getElementById('set-phone')?.value.trim() || currentStore.company?.phone || '',
-          fax: document.getElementById('set-fax')?.value.trim() ?? currentStore.company?.fax ?? '',
-          website: document.getElementById('set-website')?.value.trim() ?? currentStore.company?.website ?? '',
-          vat_id: document.getElementById('set-vat').value,
-          tax_number: document.getElementById('set-tax').value,
-          bank_iban: document.getElementById('set-iban').value,
-          bank_bic: document.getElementById('set-bic').value,
-          bank_name: document.getElementById('set-bank').value,
-          bank2_iban: document.getElementById('set-iban2')?.value.trim() ?? currentStore.company?.bank2_iban ?? '',
-          bank2_bic: document.getElementById('set-bic2')?.value.trim() ?? currentStore.company?.bank2_bic ?? '',
-          bank2_name: document.getElementById('set-bank2')?.value.trim() ?? currentStore.company?.bank2_name ?? '',
-          is_small_business: document.getElementById('set-smallbiz').checked,
-          show_payment_qr: document.getElementById('set-payment-qr').checked,
-          show_rechly_credit: document.getElementById('set-rechly-credit')?.checked ?? currentStore.company?.show_rechly_credit !== false,
-          invoice_number_pattern: document.getElementById('set-invoice-pattern')?.value.trim() || 'RE-{YYYY}-{###}',
-          next_invoice_number: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
-          nextInvoiceNumber: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
-          invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || currentStore.company?.invoice_template || 'classic',
-          intro_text_invoice: (document.getElementById('set-intro-invoice')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
-          intro_text_offer: (document.getElementById('set-intro-offer')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
-          logo_size: document.getElementById('set-logo-size')?.value || currentStore.company?.logo_size || 'medium',
-          logo_base64: currentSettingsLogo || undefined,
-        };
-        if (updatedComp.bank2_iban && !isValidIban(updatedComp.bank2_iban)) {
-          showToast(T('Die IBAN der zweiten Bankverbindung ist ungültig (Prüfsumme stimmt nicht).'), 'error');
-          document.getElementById('set-iban2')?.focus();
-          return;
-        }
-        if (!updatedComp.bank2_iban && (updatedComp.bank2_bic || updatedComp.bank2_name)) {
-          showToast(T('Bitte für die zweite Bankverbindung auch die IBAN angeben.'), 'error');
-          document.getElementById('set-iban2')?.focus();
+        const updatedComp = collectSettingsCompany();
+        const invalid = settingsValidationError(updatedComp);
+        if (invalid) {
+          showToast(invalid.message, 'error');
+          focusSettingsField(invalid.id);
+          if (invalid.id === 'set-accent-hex') showSettingsAccentError();
           return;
         }
         const sellerGlnVal = document.getElementById('set-seller-gln-value')?.value.trim() || '';
         const sellerGlnScheme = document.getElementById('set-seller-gln-scheme')?.value || '';
         if (sellerGlnVal) {
-          updatedComp.seller_identifier = validatePartyIdentifierInput(sellerGlnVal, sellerGlnScheme);
+          try {
+            updatedComp.seller_identifier = validatePartyIdentifierInput(sellerGlnVal, sellerGlnScheme);
+          } catch (err) {
+            showToast(err?.message || T('Verkäuferkennung ungültig.'), 'error');
+            focusSettingsField('set-seller-gln-value');
+            return;
+          }
         } else {
           delete updatedComp.seller_identifier;
-        }
-        if (!currentSettingsLogo) {
-          delete updatedComp.logo_base64;
         }
 
         const customModel = document.getElementById('ai-ollama-model')?.value || '';
@@ -5048,9 +5505,11 @@
         await window.rechly.saveCompany(updatedComp);
         await window.rechly.saveAiSettings(updatedAi);
         currentStore = await window.rechly.getStore();
+        setSettingsDirty(false);
         updateSidebarCompany();
         updateAiStatusPill();
-        showToast(T('Einstellungen & KI erfolgreich gespeichert!'));
+        renderSettingsPreview();
+        showToast(T('Einstellungen gespeichert.'));
       } catch (err) { showToast(err?.message || T('Einstellungen konnten nicht gespeichert werden.'), 'error'); }
     }
 
@@ -5067,8 +5526,13 @@
     }
 
     function showAiSettingsModal() {
-      showView('settings');
-      selectAiTab('ollama');
+      if (currentView === 'settings') {
+        selectSettingsTab('ai');
+      } else {
+        settingsTab = 'ai';
+        showView('settings');
+        if (currentView !== 'settings') return;
+      }
       setTimeout(() => {
         const el = document.getElementById('ai-model-selector') || document.getElementById('ai-tab-content-ollama');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });

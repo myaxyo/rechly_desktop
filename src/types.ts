@@ -43,6 +43,13 @@ export interface Company {
     nextInvoiceNumber?: number;
     intro_text_invoice?: string;
     intro_text_offer?: string;
+    /** Closing texts printed after the totals ("Mit freundlichen Grüßen"); none on credit notes. */
+    closing_text_invoice?: string;
+    closing_text_offer?: string;
+    /** Accent colour of printed documents (#rrggbb, readable on white); default blue when unset. */
+    accent_color?: string;
+    /** Payment term in days for new invoices (0–365); else read from payment_terms_default, else 14. */
+    payment_days?: number;
     seller_identifier?: PartyIdentifier;
 }
 
