@@ -155,6 +155,8 @@ export function validateStore(raw: unknown): StoreData {
   fields(data.aiSettings, Object.keys(getDefaultStore().aiSettings));
   if (data.company.show_payment_qr !== undefined && typeof data.company.show_payment_qr !== "boolean")
     fail(T("Zahlungs-QR-Einstellung ungültig."));
+  if (data.company.show_rechly_credit !== undefined && typeof data.company.show_rechly_credit !== "boolean")
+    fail(T("Rechly-Hinweis-Einstellung ungültig."));
   if (
     data.company.logo_size !== undefined &&
     !["small", "medium", "large"].includes(data.company.logo_size)

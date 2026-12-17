@@ -2224,10 +2224,32 @@
       if (!bank2) return '';
       return DT('Weitere Bankverbindung: {0}', [[bank2.name ? esc(bank2.name) : '', `IBAN: ${esc(bank2.iban)}`, bank2.bic ? `BIC: ${esc(bank2.bic)}` : ''].filter(Boolean).join(' • ')]);
     }
+    /**
+     * Small "made with Rechly" line as the last row of the footer. Printed
+     * documents only (never in the e-invoice XML); on unless the company
+     * switched it off in the settings.
+     */
+    function rechlyCreditLine(comp) {
+      if (comp?.show_rechly_credit === false) return '';
+      return `<div class="rechly-credit">${DT('Erstellt mit Rechly · rechly.de')}</div>`;
+    }
     /** Space the pinned Modern/Minimal footer needs on every page (one footer row + optional rows). */
     function pinnedFooterSpaceMm(comp) {
       const rows = 1 + (companyFooterContacts(comp).length ? 1 : 0) + (secondBankAccount(comp) ? 1 : 0);
-      return Math.ceil(12 + rows * 4.5);
+      return Math.ceil(12 + rows * 4.5 + rechlyCreditSpaceMm(comp));
+    }
+    /**
+     * Extra footer space the credit line needs (gap + one 6 pt line). The
+     * print CSS takes the same 4 mm off the bottom page margin for documents
+     * marked with data-rechly-credit, so the content area per page, and with
+     * it every page break, stays exactly as without the credit.
+     */
+    function rechlyCreditSpaceMm(comp) {
+      return comp?.show_rechly_credit === false ? 0 : RECHLY_CREDIT_SPACE_MM;
+    }
+    const RECHLY_CREDIT_SPACE_MM = 4;
+    function rechlyCreditAttr(comp) {
+      return comp?.show_rechly_credit === false ? '' : ' data-rechly-credit';
     }
     /** Space the pinned DIN 5008 footer needs, so page content never runs underneath it. */
     function classicFooterSpaceMm(lineCount) {
@@ -2262,7 +2284,7 @@
         4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
       );
       return `
-        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(footerLines)}mm;">
+        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(footerLines) + rechlyCreditSpaceMm(comp)}mm;"${rechlyCreditAttr(comp)}>
           <table class="din5008-page-frame">
             <tbody>
               <tr>
@@ -2425,6 +2447,7 @@
                 BIC: ${esc(bank2.bic)}` : ''}
               </div>` : ''}
             </div>
+            ${rechlyCreditLine(comp)}
           </div>
         </div>
       `;
@@ -2439,7 +2462,7 @@
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
       return `
-        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;">
+        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;"${rechlyCreditAttr(comp)}>
           <table class="pinned-page-frame"><tbody><tr><td>
 
           <!-- Top Modern Header Banner -->
@@ -2567,6 +2590,7 @@
             <div>${DT('USt-IdNr.:')} ${esc(comp.vat_id || comp.tax_number || '-')}</div>
             ${companyFooterContacts(comp).length ? `<div class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</div>` : ''}
             ${secondBankAccount(comp) ? `<div class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</div>` : ''}
+            ${rechlyCreditLine(comp)}
           </div>
 
         </div>
@@ -2582,7 +2606,7 @@
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
       return `
-        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;">
+        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;"${rechlyCreditAttr(comp)}>
           <table class="pinned-page-frame"><tbody><tr><td>
 
           <!-- Minimal Header -->
@@ -2681,6 +2705,7 @@
             <span>${DT('USt-IdNr.:')} ${esc(comp.vat_id || comp.tax_number || '-')}</span>
             ${companyFooterContacts(comp).length ? `<span class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</span>` : ''}
             ${secondBankAccount(comp) ? `<span class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</span>` : ''}
+            ${rechlyCreditLine(comp)}
           </div>
 
         </div>
@@ -4629,6 +4654,13 @@
               <div style="font-size:12px; color:#64748b; margin-top:4px;">${T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')}</div>
             </label>
           </div>
+          <label style="display:flex; gap:8px; align-items:flex-start; margin-top:16px;">
+            <input type="checkbox" id="set-rechly-credit" ${comp.show_rechly_credit === false ? '' : 'checked'} style="margin-top:3px;">
+            <span>
+              <b>${T('Rechly-Hinweis im PDF')}</b>
+              <span style="display:block; font-size:12px; color:#64748b; margin-top:2px;">${T('Druckt unten eine kleine graue Zeile „Erstellt mit Rechly · rechly.de“ auf Rechnungen, Gutschriften und Angebote. Nur im PDF und Ausdruck, nicht in den E-Rechnungsdaten (XML).')}</span>
+            </span>
+          </label>
         </div>
 
         <!-- Default Intro Text (DIN 5008 Klassisch) -->
@@ -4955,6 +4987,7 @@
           bank2_name: document.getElementById('set-bank2')?.value.trim() ?? currentStore.company?.bank2_name ?? '',
           is_small_business: document.getElementById('set-smallbiz').checked,
           show_payment_qr: document.getElementById('set-payment-qr').checked,
+          show_rechly_credit: document.getElementById('set-rechly-credit')?.checked ?? currentStore.company?.show_rechly_credit !== false,
           invoice_number_pattern: document.getElementById('set-invoice-pattern')?.value.trim() || 'RE-{YYYY}-{###}',
           next_invoice_number: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
           nextInvoiceNumber: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,

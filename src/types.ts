@@ -32,6 +32,8 @@ export interface Company {
     is_small_business?: boolean;
     invoice_template?: string;
     show_payment_qr?: boolean;
+    /** Small "Erstellt mit Rechly · rechly.de" line on printed documents/PDFs; on unless false. */
+    show_rechly_credit?: boolean;
     logo_base64?: string;
     logo_size?: "small" | "medium" | "large";
     invoice_number_pattern?: string;

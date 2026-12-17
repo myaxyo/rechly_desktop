@@ -81,7 +81,11 @@ describe("A4: footer contents", () => {
       assert.doesNotMatch(html, /footer-contacts|footer-bank2/, "no extra footer lines");
       if (template === "classic") {
         assert.match(footer, /rechnung@muster-design\.example/);
-        assert.match(html, /--din5008-footer-space: 24mm;/, "default footer space unchanged");
+        // 24 mm as before, plus 4 mm for the Rechly credit line (the bottom page margin
+        // shrinks by the same 4 mm, see rechlyCredit.test.cjs).
+        assert.match(html, /--din5008-footer-space: 28mm;/, "default footer space unchanged");
+        const withoutCredit = await ui.renderDocument({ doc: invoice, company: { ...baseCompany, show_rechly_credit: false }, clients: [client], template });
+        assert.match(withoutCredit, /--din5008-footer-space: 24mm;/, "without the credit exactly as before");
       }
     });
   }
