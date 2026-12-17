@@ -9,7 +9,8 @@ const vm = require("node:vm");
 const { build, darkColor, darkValue } = require("../scripts/build-dark-css.cjs");
 
 const UI = path.join(__dirname, "..", "ui");
-const read = (file) => fs.readFileSync(path.join(UI, file), "utf8");
+// Windows CI checks out with CRLF line endings.
+const read = (file) => fs.readFileSync(path.join(UI, file), "utf8").replace(/\r\n/g, "\n");
 
 describe("generated dark CSS", () => {
   const css = read("dark-generated.css");

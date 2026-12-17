@@ -21,6 +21,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const UI = path.join(__dirname, "..", "ui");
+/** Windows checkouts may use CRLF; the output must not depend on it. */
+const readUi = (file) => fs.readFileSync(path.join(UI, file), "utf8").replace(/\r\n/g, "\n");
 const OUT = path.join(UI, "dark-generated.css");
 const CSS_FILES = ["app.css", "tokens.css", "workspace.css", "business.css", "storage.css", "worklog.css", "calendar.css", "compliance.css", "companies.css", "settings.css"];
 const INLINE_SOURCES = ["app.js", "index.html"];
@@ -170,7 +172,7 @@ function isPaperRule(rule) {
 }
 
 function cssFileRules(file) {
-  const css = stripComments(fs.readFileSync(path.join(UI, file), "utf8"));
+  const css = stripComments(readUi(file));
   const blocks = [];
   for (const rule of parseRules(css)) {
     if (isPaperRule(rule)) continue;
@@ -221,7 +223,7 @@ function inlineDeclarations(source) {
 function inlineBlocks() {
   const all = new Map();
   for (const file of INLINE_SOURCES) {
-    for (const [written, decl] of inlineDeclarations(fs.readFileSync(path.join(UI, file), "utf8"))) all.set(written, decl);
+    for (const [written, decl] of inlineDeclarations(readUi(file))) all.set(written, decl);
   }
   const blocks = [];
   for (const [written, { prop, value }] of [...all.entries()].sort(([a], [b]) => a.localeCompare(b))) {
@@ -249,7 +251,7 @@ function build() {
 if (require.main === module) {
   const css = build();
   if (process.argv.includes("--check")) {
-    const current = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8") : "";
+    const current = fs.existsSync(OUT) ? fs.readFileSync(OUT, "utf8").replace(/\r\n/g, "\n") : "";
     if (current !== css) {
       console.error("ui/dark-generated.css is out of date. Run: npm run build:dark-css");
       process.exit(1);
