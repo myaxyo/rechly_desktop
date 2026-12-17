@@ -372,10 +372,13 @@
 
     async function setInvoiceStatus(id, status) {
       const inv = (currentStore.invoices || []).find(i => i.id === id);
-      if (inv && normalizeInvoiceStatus(inv.status) === 'draft' && status !== 'draft'
-        && !confirm(T('Rechnung {0} als {1} markieren? Danach bleibt sie unverändert und kann nicht mehr gelöscht werden. Fehler korrigieren Sie über eine Gutschrift.', [inv.invoice_number || '', INVOICE_STATUSES.find(s => s.value === status)?.label || status]))) {
-        showView(currentView);
-        return;
+      if (inv && normalizeInvoiceStatus(inv.status) === 'draft' && status !== 'draft') {
+        const limitWarning = smallBusinessCrossingWarning(inv);
+        const lockText = T('Rechnung {0} als {1} markieren? Danach bleibt sie unverändert und kann nicht mehr gelöscht werden. Fehler korrigieren Sie über eine Gutschrift.', [inv.invoice_number || '', INVOICE_STATUSES.find(s => s.value === status)?.label || status]);
+        if (!confirm(limitWarning ? `${limitWarning}\n\n${lockText}` : lockText)) {
+          showView(currentView);
+          return;
+        }
       }
       try {
         await window.rechly.updateInvoice(id, { status });
@@ -417,6 +420,7 @@
       else if (viewId === 'offers') renderOffersView(container);
       else if (viewId === 'expenses') renderExpensesView(container);
       else if (viewId === 'datev') renderDatevView(container);
+      else if (viewId === 'tax') renderTaxView(container);
       else if (viewId === 'migration') renderMigrationView(container);
       else if (viewId === 'tools') renderToolsView(container);
       else if (viewId === 'settings') { renderSettingsView(container); StorageUI.renderStatus(); }
@@ -509,6 +513,7 @@
           <button class="metric-card attention" onclick="openInvoiceFilter('overdue')"><span class="metric-label">${T('Überfällig')}</span><strong class="metric-value">${money(sumOpen(overdue))}</strong><span class="metric-sub">${T('{0} Rechnungen · Zahlung prüfen', [overdue.length])}</span></button>
           <button class="metric-card" onclick="showView('expenses')"><span class="metric-label">${T('Erfasste Ausgaben')}</span><strong class="metric-value">${money((currentStore.expenses || []).reduce((n,e)=>n+(Number(e.amount_gross)||0),0))}</strong><span class="metric-sub">${T('{0} Belege im Überblick', [(currentStore.expenses || []).length])}</span></button>
         </div>
+        ${smallBusinessMonitorHtml()}
         <div class="workspace-grid"><section class="card recent-card"><div class="section-heading"><div><h2>${T('Letzte Rechnungen')}</h2><p>${T('Ihre zuletzt erstellten Dokumente')}</p></div><button class="btn btn-secondary btn-sm" onclick="openInvoiceFilter('all')">${T('Alle anzeigen →')}</button></div>
           <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Fälligkeit')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th></tr></thead><tbody>
           ${recent.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || ('<tr><td colspan="4"><div class="empty-state"><h3>' + T('Platz für Ihre erste Rechnung') + '</h3><p>' + T('Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.') + '</p><button class="btn btn-primary" onclick="createNewInvoice()">' + T('Rechnung erstellen') + '</button></div></td></tr>')}
@@ -1964,6 +1969,12 @@
           updateBadges();
           showView('offers');
           return;
+        }
+
+        const previousStatus = editingInvoiceId ? normalizeInvoiceStatus((currentStore.invoices || []).find(i => i.id === editingInvoiceId)?.status) : 'draft';
+        if (previousStatus === 'draft' && invoiceData.status !== 'draft') {
+          const limitWarning = smallBusinessCrossingWarning({ ...invoiceData, id: editingInvoiceId || undefined });
+          if (limitWarning && !confirm(`${limitWarning}\n\n${T('Trotzdem speichern?')}`)) return;
         }
 
         if (editingInvoiceId) {
@@ -4070,6 +4081,150 @@ ${classicFooterHtml(letterComp)}
     }
 
     // ─── View 7: DATEV Export ───
+    // ─── Kleinunternehmer monitor (§ 19 UStG) and tax reports (UStVA, EÜR) ───
+    /** Warning before issuing an invoice without VAT that crosses (or follows) the 100.000 € cap; null otherwise. */
+    function smallBusinessCrossingWarning(invoice) {
+      if (!currentStore.company?.is_small_business || !invoice || invoice.document_type === 'credit_note') return null;
+      const check = RechlyTax.checkCrossing({ ...invoice, status: 'sent' }, currentStore.invoices || []);
+      if (check.alreadyExceeded) {
+        return T('Ihr Umsatz {0} liegt bereits über 100.000 €. Rechnungen ohne Umsatzsteuer sind dann nicht mehr zulässig (§ 19 UStG). Bitte klären Sie das vorher mit Ihrer Steuerberatung.', [check.year]);
+      }
+      if (check.crosses) {
+        return T('Diese Rechnung überschreitet die 100.000-€-Grenze (§ 19 UStG): Ihr Umsatz {0} läge danach bei {1}. Die Kleinunternehmerregelung endet mit dem Umsatz, der die Grenze überschreitet, diese Rechnung ist also bereits umsatzsteuerpflichtig. Bitte klären Sie das vorher mit Ihrer Steuerberatung.', [check.year, money(check.after)]);
+      }
+      return null;
+    }
+
+    /** § 19 UStG card: previous year against 25.000 €, current year against 100.000 €. Empty for other companies. */
+    function smallBusinessMonitorHtml() {
+      if (!currentStore.company?.is_small_business) return '';
+      const monitor = RechlyTax.smallBusinessMonitor(currentStore.invoices || [], localToday());
+      const percent = (status) => Math.round(status.ratio * 100);
+      const row = (label, status) => `
+        <div class="ku-row">
+          <div class="ku-row-head"><span>${label}</span><span class="ku-amount">${money(status.amount)} / ${money(status.limit)} (${percent(status)} %)</span></div>
+          <div class="ku-bar ku-${status.level}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, percent(status))}"><div style="width:${Math.min(100, Math.max(0, percent(status)))}%"></div></div>
+        </div>`;
+      const { currentYear, priorYear, projection } = monitor;
+      let warning = null;
+      if (currentYear.level === 'exceeded') warning = [T('100.000-€-Grenze überschritten'), T('Die Kleinunternehmerregelung endet mit dem Umsatz, der die Grenze überschritten hat. Ab dort müssen Sie Umsatzsteuer ausweisen. Bitte klären Sie das mit Ihrer Steuerberatung und stellen Sie in den Einstellungen auf Regelbesteuerung um.')];
+      else if (priorYear.level === 'exceeded') warning = [T('Vorjahresgrenze von 25.000 € überschritten'), T('Ihr Umsatz im Vorjahr lag über 25.000 €. Damit gilt die Kleinunternehmerregelung in diesem Jahr nicht mehr. Bitte klären Sie das mit Ihrer Steuerberatung.')];
+      else if (currentYear.level === 'warn90' || currentYear.level === 'warn80') warning = [currentYear.level === 'warn90' ? T('90 % der 100.000-€-Grenze erreicht') : T('80 % der 100.000-€-Grenze erreicht'), T('Bis zur Grenze bleiben noch {0}. Die 100.000 € sind eine feste Obergrenze: Schon der Umsatz, mit dem Sie sie überschreiten, ist umsatzsteuerpflichtig.', [money(currentYear.remaining)])];
+      else if (projection.exceeds) warning = [T('Hochrechnung liegt über 100.000 €'), T('Bei gleichbleibendem Umsatz erreichen Sie zum Jahresende etwa {0}. Planen Sie den Wechsel zur Regelbesteuerung rechtzeitig mit Ihrer Steuerberatung.', [money(projection.yearEnd)])];
+      const severe = currentYear.level === 'exceeded' || priorYear.level === 'exceeded';
+      return `
+        <section class="card ku-card" aria-label="${T('Kleinunternehmer-Grenzen (§ 19 UStG)')}">
+          <h2 class="ku-title">⚖️ ${T('Kleinunternehmer-Grenzen (§ 19 UStG)')}</h2>
+          ${row(T('Umsatz {0} (laufendes Jahr, Grenze 100.000 € netto)', [monitor.year]), currentYear)}
+          ${row(T('Umsatz {0} (Vorjahr, Grenze 25.000 € netto)', [monitor.year - 1]), priorYear)}
+          <p class="ku-projection">${T('Hochrechnung bis Ende {0}: {1}', [monitor.year, money(projection.yearEnd)])}</p>
+          ${warning ? `<div class="ku-alert${severe ? ' severe' : ''}" role="status"><b>${warning[0]}</b><span>${warning[1]}</span></div>` : ''}
+          <p class="ku-basis">ℹ️ ${T('Berechnet aus Ihren gestellten Rechnungen und Gutschriften in Rechly nach Rechnungsdatum (ohne Entwürfe). Rechtlich zählt der vereinnahmte Gesamtumsatz nach § 19 Abs. 2 UStG; Umsätze außerhalb von Rechly fehlen hier. Im Gründungsjahr gilt eine Grenze von 25.000 €. Keine Steuerberatung.')}</p>
+        </section>`;
+    }
+
+    const taxState = { year: null, part: null, basis: 'soll' };
+    const MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+    function taxPeriodLabel(part, year) {
+      if (/^Q[1-4]$/.test(part)) return `${part}/${year}`;
+      return `${T(MONTH_NAMES[Number(part) - 1])} ${year}`;
+    }
+
+    function setTaxReportOption(key, value) {
+      taxState[key] = key === 'year' ? Number(value) : value;
+      showView('tax');
+    }
+
+    function renderTaxView(container) {
+      const company = currentStore.company || {};
+      const invoices = currentStore.invoices || [];
+      const expenses = currentStore.expenses || [];
+      const today = localToday();
+      const thisYear = Number(today.slice(0, 4));
+      if (!taxState.year) taxState.year = thisYear;
+      if (!taxState.part) taxState.part = `Q${Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1}`;
+      const years = new Set([thisYear, taxState.year]);
+      for (const inv of invoices) { const y = Number(String(inv.issue_date || '').slice(0, 4)); if (y > 1999 && y <= thisYear + 1) years.add(y); }
+      for (const exp of expenses) { const y = Number(String(exp.date || '').slice(0, 4)); if (y > 1999 && y <= thisYear + 1) years.add(y); }
+      const yearOptions = [...years].sort((a, b) => b - a).map(y => `<option value="${y}" ${y === taxState.year ? 'selected' : ''}>${y}</option>`).join('');
+      const partOptions = [
+        ...['Q1', 'Q2', 'Q3', 'Q4'].map(q => [q, T('{0}. Quartal', [q[1]])]),
+        ...MONTH_NAMES.map((name, i) => [String(i + 1), T(name)]),
+      ].map(([value, label]) => `<option value="${value}" ${value === taxState.part ? 'selected' : ''}>${label}</option>`).join('');
+
+      const period = RechlyTax.periodFor(taxState.year, /^Q[1-4]$/.test(taxState.part) ? taxState.part : Number(taxState.part));
+      const ustva = RechlyTax.computeUstva(RechlyTax.revenueLines(invoices, company, taxState.basis), expenses, period);
+      const euer = RechlyTax.computeEuer(invoices, expenses, company, taxState.year);
+      const amountCell = (value, strong) => `<td class="numeric${strong ? ' tax-strong' : ''}">${money(value)}</td>`;
+      const ustvaRows = [
+        ['81', T('Steuerpflichtige Umsätze 19 % (netto)'), ustva.kz81Net],
+        ['', T('Umsatzsteuer 19 %'), ustva.kz81Tax],
+        ['86', T('Steuerpflichtige Umsätze 7 % (netto)'), ustva.kz86Net],
+        ['', T('Umsatzsteuer 7 %'), ustva.kz86Tax],
+        ...(ustva.flatRate24Net !== 0 ? [
+          ['–', T('Umsätze Durchschnittssatz § 24 UStG (netto, nur Info)'), ustva.flatRate24Net],
+          ['', T('Ausgewiesene Steuer § 24 UStG (verbleibt beim Betrieb)'), ustva.flatRate24Tax],
+        ] : []),
+        ...(ustva.otherRateNet !== 0 ? [
+          ['–', T('Umsätze zu anderen Steuersätzen, z. B. ausländische USt (netto, nicht in der UStVA)'), ustva.otherRateNet],
+          ['', T('Ausgewiesene Steuer zu anderen Sätzen (nur Info)'), ustva.otherRateTax],
+        ] : []),
+        ...(ustva.taxFreeNet !== 0 ? [['–', T('Steuerfreie Umsätze (netto)'), ustva.taxFreeNet]] : []),
+        ['66', T('Vorsteuer aus Ausgaben'), ustva.kz66Vorsteuer],
+        ['83', T('Zahllast (+) / Erstattung (−)'), ustva.kz83Zahllast, true],
+      ];
+      const euerRows = [
+        ...euer.incomeByRate.map(row => [T('Einnahmen {0} (netto)', [formatPercentLabel(row.rate)]), row.net]),
+        [T('Vereinnahmte Umsatzsteuer'), euer.collectedVat],
+        [T('Summe Betriebseinnahmen'), euer.totalIncome, true],
+        ...euer.expenseGroups.map(row => [T('Ausgaben: {0}', [esc(T(row.category))]), -row.net]),
+        [T('Gezahlte Vorsteuer'), -euer.paidVorsteuer],
+        [T('Gewinn / Verlust'), euer.profit, true],
+      ];
+      container.innerHTML = `
+        <div class="page-header">
+          <div>
+            <div class="page-title">${T('Steuerauswertung')}</div>
+            <div class="page-subtitle">${T('Umsatzsteuer-Voranmeldung und EÜR aus Ihren Rechnungen und Ausgaben.')}</div>
+          </div>
+        </div>
+        ${smallBusinessMonitorHtml()}
+        <div class="card tax-controls">
+          <label>${T('Jahr')} <select id="tax-year" onchange="setTaxReportOption('year', this.value)">${yearOptions}</select></label>
+          <label>${T('Zeitraum')} <select id="tax-part" onchange="setTaxReportOption('part', this.value)">${partOptions}</select></label>
+          <label>${T('Versteuerung')} <select id="tax-basis" onchange="setTaxReportOption('basis', this.value)">
+            <option value="soll" ${taxState.basis === 'soll' ? 'selected' : ''}>${T('Soll (nach Rechnungsdatum)')}</option>
+            <option value="ist" ${taxState.basis === 'ist' ? 'selected' : ''}>${T('Ist (nach Zahlungseingang)')}</option>
+          </select></label>
+        </div>
+        <div class="tax-grid">
+          <section class="card tax-card" id="tax-ustva">
+            <h2>${T('Umsatzsteuer-Voranmeldung {0}', [taxPeriodLabel(taxState.part, taxState.year)])}</h2>
+            <p class="tax-basis-note">${taxState.basis === 'ist'
+              ? T('Istversteuerung: bezahlte Rechnungen und Gutschriften nach Zahlungsdatum. Ältere Rechnungen ohne gespeichertes Zahlungsdatum zählen mit dem Rechnungsdatum. Vorsteuer nach Belegdatum.')
+              : T('Sollversteuerung: gestellte Rechnungen und Gutschriften nach Rechnungsdatum (ohne Entwürfe). Vorsteuer nach Belegdatum.')}</p>
+            ${company.is_small_business ? `<p class="tax-basis-note">${T('Kleinunternehmer (§ 19 UStG): Ihre Rechnungen enthalten keine Umsatzsteuer, daher erscheinen hier nur steuerfreie Umsätze.')}</p>` : ''}
+            <div class="table-scroll"><table>
+              <thead><tr><th style="width:56px;">${T('KZ')}</th><th>${T('Position')}</th><th class="numeric">${T('Betrag')}</th></tr></thead>
+              <tbody>${ustvaRows.map(([kz, label, value, strong]) => `<tr><td>${kz}</td><td>${label}</td>${amountCell(value, strong)}</tr>`).join('')}</tbody>
+            </table></div>
+          </section>
+          <section class="card tax-card" id="tax-euer">
+            <h2>${T('EÜR {0} (vereinfacht)', [taxState.year])}</h2>
+            <p class="tax-basis-note">${T('Einnahmen aus bezahlten Rechnungen nach Zahlungsdatum (ältere ohne Zahlungsdatum: Rechnungsdatum), Ausgaben nach Belegdatum. Abschreibungen, Privatanteile und Vorgänge außerhalb von Rechly fehlen.')}</p>
+            <div class="table-scroll"><table>
+              <thead><tr><th>${T('Position')}</th><th class="numeric">${T('Betrag')}</th></tr></thead>
+              <tbody>${euerRows.map(([label, value, strong]) => `<tr><td>${label}</td>${amountCell(value, strong)}</tr>`).join('')}</tbody>
+            </table></div>
+          </section>
+        </div>
+        <div class="card tax-note">
+          <b>${T('Werte für ELSTER')}</b>
+          <p>${T('Die Kennzahlen (KZ) entsprechen den Feldern der Umsatzsteuer-Voranmeldung in ELSTER. Rechly übermittelt nichts an das Finanzamt. Bitte prüfen Sie die Werte vor der Übernahme, im Zweifel mit Ihrer Steuerberatung. Keine Steuerberatung.')}</p>
+        </div>`;
+    }
+
     function renderDatevView(container) {
       container.innerHTML = `
         <div class="page-header">
