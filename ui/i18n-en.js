@@ -1838,5 +1838,8 @@
   "September": "September",
   "Oktober": "October",
   "November": "November",
-  "Dezember": "December"
+  "Dezember": "December",
+  "Darstellung": "Appearance",
+  "Hell": "Light",
+  "Dunkel": "Dark"
 });
