@@ -83,3 +83,8 @@
   }
   html[data-theme="dark"] .print-sheet .btn-primary { color: #ffffff; }
 }
+
+/* DATEV draft hint (ui/polish.css uses a darker amber for contrast on white). */
+html[data-theme="dark"] .datev-drafts {
+  color: var(--warning);
+}

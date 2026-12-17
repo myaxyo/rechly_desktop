@@ -3449,14 +3449,15 @@ ${classicFooterHtml(letterComp)}
       const clients = currentStore.clients || [];
       const rows = clients.map(c => `
         <tr>
-          <td><b>${c.name}</b></td>
-          <td>${c.contact_person || '-'}</td>
-          <td>${c.city || '-'}</td>
-          <td>${c.email || '-'}</td>
-          <td>${c.leitweg_id || '-'}</td>
-          <td style="display:flex; gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="editClient('${c.id}')">${icon('edit') + T('Bearbeiten')}</button>
-            <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteClient('${c.id}')">${T('Löschen')}</button>
+          <td><b>${esc(c.name)}</b>${c.contact_person ? `<span class="cell-sub">${esc(c.contact_person)}</span>` : ''}</td>
+          <td>${esc(c.city || '—')}</td>
+          <td>${esc(c.email || '—')}</td>
+          <td>${esc(c.leitweg_id || '—')}</td>
+          <td>
+            <div class="row-actions">
+              <button class="btn btn-secondary btn-sm" onclick="editClient('${esc(c.id)}')">${icon('edit') + T('Bearbeiten')}</button>
+              <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444" title="${esc(T('Kunde {0} löschen', [c.name || '']))}" aria-label="${esc(T('Kunde {0} löschen', [c.name || '']))}" onclick="deleteClient('${esc(c.id)}')">${icon('trash')}</button>
+            </div>
           </td>
         </tr>
       `).join('');
@@ -3464,7 +3465,7 @@ ${classicFooterHtml(letterComp)}
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Kundenstamm (Lokal)')}</div>
+            <div class="page-title">${T('Kunden')}</div>
             <div class="page-subtitle">${T('Verwalten Sie Ihre Geschäftskunden und E-Rechnungs-Empfänger.')}</div>
           </div>
           <div style="display:flex; gap:8px;">
@@ -3473,10 +3474,10 @@ ${classicFooterHtml(letterComp)}
           </div>
         </div>
         <div class="card">
-          <table>
-            <thead><tr><th>${T('Name')}</th><th>${T('Ansprechpartner')}</th><th>${T('Ort')}</th><th>${T('E-Mail')}</th><th>${T('Leitweg-ID')}</th><th>${T('Aktionen')}</th></tr></thead>
-            <tbody>${rows || ('<tr><td colspan="6" style="text-align:center; padding:24px;">' + T('Keine Kunden gespeichert. Klicken Sie auf "+ Neuer Kunde".') + '</td></tr>')}</tbody>
-          </table>
+          <div class="table-scroll"><table>
+            <thead><tr><th>${T('Name / Ansprechpartner')}</th><th>${T('Ort')}</th><th>${T('E-Mail')}</th><th>${T('Leitweg-ID')}</th><th>${T('Aktionen')}</th></tr></thead>
+            <tbody>${rows || ('<tr><td colspan="5" style="text-align:center; padding:24px;">' + T('Keine Kunden gespeichert. Klicken Sie auf "+ Neuer Kunde".') + '</td></tr>')}</tbody>
+          </table></div>
         </div>
       `;
     }
@@ -3664,16 +3665,17 @@ ${classicFooterHtml(letterComp)}
           <td style="width:36px; text-align:center;">
             <input type="checkbox" class="prod-select-cb" data-id="${esc(p.id)}" aria-label="${T('{0} auswählen', [esc(p.name)])}" ${selectedProductIds.has(p.id) ? 'checked' : ''} onchange="toggleProductSelection('${esc(p.id)}', this.checked)">
           </td>
-          <td><b>${esc(p.name)}</b></td>
-          <td>${esc(p.description || '-')}</td>
-          <td>${money(p.price)}</td>
-          <td>${p.tax_rate_percent}%</td>
-          <td>${esc(p.unit_of_measure)}</td>
+          <td><b>${esc(p.name)}</b>${p.description ? `<span class="cell-sub">${esc(p.description)}</span>` : ''}</td>
+          <td class="numeric">${money(p.price)}</td>
+          <td class="numeric">${esc(String(p.tax_rate_percent ?? '').replace('.', ','))} %</td>
+          <td>${esc(p.unit_of_measure || '—')}</td>
           <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <div class="row-actions">
               <button class="btn btn-secondary btn-sm" onclick="editProduct('${esc(p.id)}')">${icon('edit') + T('Bearbeiten')}</button>
-              <button class="btn btn-secondary btn-sm" title="${T('Leistung duplizieren')}" onclick="duplicateProduct('${esc(p.id)}')">${icon('copy') + T('Duplizieren')}</button>
-              <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteProduct('${esc(p.id)}')">${T('Löschen')}</button>
+              ${window.RechlyRowMenu.html([
+                { label: T('Duplizieren'), icon: 'copy', action: `duplicateProduct('${p.id}')` },
+                { label: T('Löschen'), icon: 'trash', action: `deleteProduct('${p.id}')`, danger: true },
+              ], T('Weitere Aktionen für {0}', [p.name || '']))}
             </div>
           </td>
         </tr>
@@ -3682,7 +3684,7 @@ ${classicFooterHtml(letterComp)}
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Produkte & Dienstleistungen')}</div>
+            <div class="page-title">${T('Leistungen & Artikel')}</div>
             <div class="page-subtitle">${T('Verwalten Sie Artikel und wiederkehrende Stundensätze.')}</div>
           </div>
           <button class="btn btn-primary" onclick="showNewProductModal()">${T('+ Neues Produkt')}</button>
@@ -3696,20 +3698,19 @@ ${classicFooterHtml(letterComp)}
           </div>
         </div>
         <div class="card">
-          <table>
+          <div class="table-scroll"><table>
             <thead>
               <tr>
                 <th style="width:36px; text-align:center;"><input type="checkbox" id="prod-select-all" aria-label="${T('Alle Leistungen auswählen')}" ${allSelected ? 'checked' : ''} onchange="toggleAllProducts(this.checked)"></th>
                 <th>${T('Bezeichnung')}</th>
-                <th>${T('Beschreibung')}</th>
-                <th>${T('Preis')}</th>
-                <th>${T('MwSt')}</th>
+                <th class="numeric">${T('Preis')}</th>
+                <th class="numeric">${T('MwSt')}</th>
                 <th>${T('Einheit')}</th>
                 <th>${T('Aktionen')}</th>
               </tr>
             </thead>
-            <tbody>${rows || ('<tr><td colspan="7" style="text-align:center; padding:24px;">' + T('Keine Produkte hinterlegt.') + '</td></tr>')}</tbody>
-          </table>
+            <tbody>${rows || ('<tr><td colspan="6" style="text-align:center; padding:24px;">' + T('Keine Produkte hinterlegt.') + '</td></tr>')}</tbody>
+          </table></div>
         </div>
       `;
       updateProductBulkBar();
@@ -3978,13 +3979,15 @@ ${classicFooterHtml(letterComp)}
       const exps = currentStore.expenses || [];
       const rows = exps.map(e => `
         <tr>
-          <td><b>${esc(e.vendor_name || '-')}</b>${e.project_id ? `<span class="cell-sub">${esc(currentStore.business?.projects.find(p=>p.id===e.project_id)?.name || T('Projekt'))}</span>` : ''}</td>
-          <td>${esc(e.category ? T(e.category) : '-')}</td>
+          <td><b>${esc(e.vendor_name || '—')}</b>${e.description ? `<span class="cell-sub">${esc(e.description)}</span>` : ''}${e.project_id ? `<span class="cell-sub">${esc(currentStore.business?.projects.find(p=>p.id===e.project_id)?.name || T('Projekt'))}</span>` : ''}</td>
+          <td>${esc(e.category ? T(e.category) : '—')}</td>
           <td>${dateLabel(e.date)}</td>
-          <td><b>${money(e.amount_gross)}</b></td>
-          <td style="display:flex; gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="editExpense('${e.id}')">${icon('edit') + T('Bearbeiten')}</button>
-            <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444" title="${T('Ausgabe löschen')}" aria-label="${T('Ausgabe löschen')}" onclick="deleteExpense('${e.id}')">${icon('trash')}</button>
+          <td class="numeric">${money(e.amount_gross)}</td>
+          <td>
+            <div class="row-actions">
+              <button class="btn btn-secondary btn-sm" onclick="editExpense('${esc(e.id)}')">${icon('edit') + T('Bearbeiten')}</button>
+              <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444" title="${T('Ausgabe löschen')}" aria-label="${T('Ausgabe löschen')}" onclick="deleteExpense('${esc(e.id)}')">${icon('trash')}</button>
+            </div>
           </td>
         </tr>
       `).join('');
@@ -3992,16 +3995,16 @@ ${classicFooterHtml(letterComp)}
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Ausgaben & Belege (Lokal)')}</div>
+            <div class="page-title">${T('Ausgaben & Belege')}</div>
             <div class="page-subtitle">${T('Erfassen Sie Belege und Betriebsausgaben für die Steuererklärung.')}</div>
           </div>
           <button class="btn btn-primary" onclick="showNewExpenseModal()">${T('+ Beleg erfassen')}</button>
         </div>
         <div class="card">
-          <table>
-            <thead><tr><th>${T('Lieferant')}</th><th>${T('Kategorie')}</th><th>${T('Datum')}</th><th>${T('Betrag')}</th><th>${T('Aktionen')}</th></tr></thead>
+          <div class="table-scroll"><table>
+            <thead><tr><th>${T('Lieferant / Beschreibung')}</th><th>${T('Kategorie')}</th><th>${T('Datum')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Aktionen')}</th></tr></thead>
             <tbody>${rows || ('<tr><td colspan="5" style="text-align:center; padding:24px;">' + T('Keine Ausgaben erfasst.') + '</td></tr>')}</tbody>
-          </table>
+          </table></div>
         </div>
       `;
     }
@@ -4288,9 +4291,24 @@ ${classicFooterHtml(letterComp)}
           <p style="margin-bottom:16px; color:#475569; font-size:13px; line-height:1.6;">
             ${T('Exportiert alle gespeicherten Rechnungen im offiziellen')} <b>${T('DATEV EXTF Format 700 (Buchungsstapel CSV)')}</b>${T('. Die Datei kann von Steuerkanzleien direkt in')} <i>${T('DATEV Rechnungswesen / Kanzlei-Rechnungswesen')}</i> ${T('eingelesen werden.')}
           </p>
-          <button class="btn btn-primary" onclick="window.rechly.exportDatev()">${icon('folder') + T('DATEV Buchungsstapel exportieren…')}</button>
+          ${datevSummaryHtml(currentStore.invoices || [])}
+          <button class="btn btn-primary" onclick="window.rechly.exportDatev()"${(currentStore.invoices || []).length ? '' : ' disabled'}>${icon('folder') + T('DATEV Buchungsstapel exportieren…')}</button>
         </div>
       `;
+    }
+
+    /** What the DATEV export will contain: count, issue-date range and drafts among them. */
+    function datevSummaryHtml(invoices) {
+      if (!invoices.length) return `<p class="datev-summary">${T('Noch keine Rechnungen für den Export.')}</p>`;
+      const dates = invoices.map(i => String(i.issue_date || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+      const drafts = invoices.filter(i => normalizeInvoiceStatus(i.status) === 'draft').length;
+      const range = dates.length
+        ? T('{0} Rechnungen von {1} bis {2}', [invoices.length, dateLabel(dates[0]), dateLabel(dates[dates.length - 1])])
+        : T('{0} Rechnungen', [invoices.length]);
+      const draftNote = drafts
+        ? ` <span class="datev-drafts">${icon('alert')}${drafts === 1 ? T('Darunter 1 Entwurf. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.') : T('Darunter {0} Entwürfe. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.', [drafts])}</span>`
+        : '';
+      return `<p class="datev-summary"><b>${range}</b>${draftNote}</p>`;
     }
 
     // ─── View 7b: Move to Rechly — Daten-Umzug & Komplett-Import / Backup ───

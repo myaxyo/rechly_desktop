@@ -260,3 +260,17 @@ textarea.line-input {
 .page-menu-btn {
   padding: 8px;
 }
+
+/* DATEV page: what the export contains. */
+.datev-summary {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.6;
+}
+.datev-drafts {
+  display: block;
+  margin-top: 4px;
+  color: #b45309;
+  font-weight: 600;
+}

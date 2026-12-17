@@ -20,13 +20,16 @@ const store = () => ({
   ],
 });
 
-function render(view) {
+function renderHtml(view, mutate) {
   const ui = loadUi();
-  ui.run("currentStore = __input", store());
+  const data = store();
+  if (mutate) mutate(data);
+  ui.run("currentStore = __input", data);
   const container = { innerHTML: "" };
   ui.ctx[view](container);
-  return textOf(container.innerHTML);
+  return container.innerHTML;
 }
+const render = (view, mutate) => textOf(renderHtml(view, mutate));
 
 describe("German formats on list screens", () => {
   it("products show German prices", () => {
@@ -57,5 +60,61 @@ describe("German formats on list screens", () => {
   it("missingDatesShowDash", () => {
     assert.match(render("renderExpensesView"), /—/);
     assert.doesNotMatch(render("renderExpensesView"), /undefined/);
+  });
+});
+
+describe("Clearer list pages", () => {
+  it("page titles match the sidebar, without (Lokal)", () => {
+    assert.match(renderHtml("renderClientsView"), /class="page-title">Kunden</);
+    assert.match(renderHtml("renderExpensesView"), /class="page-title">Ausgaben (&amp;|&) Belege</);
+    assert.match(renderHtml("renderProductsView"), /class="page-title">Leistungen (&amp;|&) Artikel</);
+    for (const view of ["renderClientsView", "renderExpensesView", "renderProductsView"]) {
+      assert.doesNotMatch(render(view), /\(Lokal\)/, view);
+    }
+  });
+
+  it("expenses show vendor and description, escaped", () => {
+    const html = renderHtml("renderExpensesView");
+    assert.match(html, /Software GmbH/);
+    assert.match(html, /Lizenz &lt;b&gt;Pro&lt;\/b&gt;/);
+    assert.doesNotMatch(html, /<b>Pro<\/b>/);
+  });
+
+  it("client fields are escaped (imported data can hold markup)", () => {
+    const html = renderHtml("renderClientsView", (d) => {
+      d.clients[0] = { id: "c1", name: "<img src=x onerror=alert(1)>", contact_person: "<b>Erika</b>", city: "Köln & Bonn", email: "a<b>@x.de", leitweg_id: "<i>1</i>" };
+    });
+    assert.doesNotMatch(html, /<img src=x/);
+    assert.doesNotMatch(html, /<b>Erika<\/b>|<i>1<\/i>|a<b>@/);
+    assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+    assert.match(html, /Köln &amp; Bonn/);
+  });
+
+  it("DATEV page says what the export contains", () => {
+    const text = render("renderDatevView", (d) => {
+      d.invoices = [
+        { id: "i1", invoice_number: "RE-1", status: "sent", issue_date: "2026-03-04", total_gross: 100 },
+        { id: "i2", invoice_number: "RE-2", status: "paid", issue_date: "2026-11-30", total_gross: 100 },
+        { id: "i3", invoice_number: "RE-3", status: "draft", issue_date: "2026-12-01", total_gross: 100 },
+      ];
+    });
+    assert.match(text, /3 Rechnungen von 04\.03\.2026 bis 01\.12\.2026/);
+    assert.match(text, /1 Entwurf/);
+  });
+
+  it("DATEV page with no invoices says so and offers no export", () => {
+    const html = renderHtml("renderDatevView");
+    assert.match(textOf(html), /Noch keine Rechnungen für den Export\./);
+    assert.match(html, /exportDatev\(\)"[^>]*disabled|disabled[^>]*exportDatev/);
+  });
+
+  it("products: Bearbeiten visible, Duplizieren and Löschen in the menu", () => {
+    const html = renderHtml("renderProductsView");
+    const at = html.indexOf('<div class="row-menu"');
+    assert.ok(at > 0);
+    assert.match(html.slice(0, at), /editProduct\('p1'\)/);
+    assert.match(html.slice(at), /duplicateProduct\((&#39;|')p1(&#39;|')\)/);
+    assert.match(html.slice(at), /deleteProduct\((&#39;|')p1(&#39;|')\)/);
+    assert.match(render("renderProductsView"), /19 %/);
   });
 });

@@ -1833,5 +1833,13 @@
   "Als bezahlt": "Mark as paid",
   "Weitere Aktionen für {0}": "More actions for {0}",
   "Angebot / Kunde": "Quote / client",
-  "KI-Modell wechseln (aktuell: {0})": "Change AI model (current: {0})"
+  "KI-Modell wechseln (aktuell: {0})": "Change AI model (current: {0})",
+  "Kunde {0} löschen": "Delete client {0}",
+  "Name / Ansprechpartner": "Name / contact person",
+  "Lieferant / Beschreibung": "Vendor / description",
+  "Noch keine Rechnungen für den Export.": "No invoices to export yet.",
+  "{0} Rechnungen von {1} bis {2}": "{0} invoices from {1} to {2}",
+  "{0} Rechnungen": "{0} invoices",
+  "Darunter 1 Entwurf. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.": "Including 1 draft. Check drafts before handing the file to your tax adviser.",
+  "Darunter {0} Entwürfe. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.": "Including {0} drafts. Check drafts before handing the file to your tax adviser."
 });
