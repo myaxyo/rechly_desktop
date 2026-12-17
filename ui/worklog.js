@@ -309,7 +309,7 @@ window.Worklog = (() => {
       }`;
     }
     const dialog = document.getElementById("work-editor");
-    dialog.innerHTML = `<form id="work-form"><header><div><span class="eyebrow">${T('ARBEIT & ERTRAG')}</span><h2 id="work-editor-title">${title}</h2></div>${btn("close", "✕", "", "btn btn-secondary", `aria-label="${T('Schließen')}"`)}</header><div class="work-editor-body">${fields}<p id="work-form-error" role="alert"></p></div><footer><div>${kind === "edit" ? btn("delete", T("Zeiteintrag löschen"), id, "btn btn-danger-outline") : ""}</div><div>${btn("close", kind === "detail" ? T("Schließen") : T("Abbrechen"))}${kind === "detail" ? "" : `<button class="btn btn-primary" type="submit">${kind === "bill" ? T("Rechnungsentwurf erstellen") : kind === "start" ? T("Timer starten") : T("Speichern")}</button>`}</div></footer></form>`;
+    dialog.innerHTML = `<form id="work-form"><header><div><span class="eyebrow">${T('ARBEIT & ERTRAG')}</span><h2 id="work-editor-title">${title}</h2></div>${btn("close", window.RechlyIcons ? window.RechlyIcons.icon("x") : "×", "", "btn btn-secondary btn-icon", `aria-label="${T('Schließen')}"`)}</header><div class="work-editor-body">${fields}<p id="work-form-error" role="alert"></p></div><footer><div>${kind === "edit" ? btn("delete", T("Zeiteintrag löschen"), id, "btn btn-danger-outline") : ""}</div><div>${btn("close", kind === "detail" ? T("Schließen") : T("Abbrechen"))}${kind === "detail" ? "" : `<button class="btn btn-primary" type="submit">${kind === "bill" ? T("Rechnungsentwurf erstellen") : kind === "start" ? T("Timer starten") : T("Speichern")}</button>`}</div></footer></form>`;
     dialog.onclick = actions;
     const form = dialog.querySelector("form");
     form.oninput = () => (editing.dirty = true);

@@ -1,0 +1,49 @@
+/* UI polish (Dec 2026): shared line icons and small interaction fixes.
+   Colours here only use theme variables, so dark mode needs no extra rules. */
+
+/* Line icons from ui/icons.js: size follows the text, colour follows currentColor. */
+.ic {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+  vertical-align: -0.2em;
+  margin-right: 0.4em;
+}
+/* Buttons and flex rows already space their children with gap. */
+.btn > .ic,
+.nav-item > .ic,
+.row-menu-item > .ic {
+  margin-right: 0;
+}
+.btn-sm > .ic {
+  width: 14px;
+  height: 14px;
+}
+/* An icon alone in a button (close, delete): no text gap, a little larger. */
+.btn-icon {
+  padding: 5px;
+  line-height: 0;
+}
+.btn-icon > .ic {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+/* Large icon above an empty list or drop zone. */
+.empty-state-icon {
+  font-size: 32px;
+  line-height: 1;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+}
+.empty-state-icon > .ic {
+  margin: 0;
+}
+/* Onboarding feature list and summary checklist. */
+.onb-feature .ico {
+  color: var(--primary);
+}
+.onb-feature .ico > .ic,
+.onb-checklist .state > .ic {
+  margin: 0;
+}

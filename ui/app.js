@@ -1,3 +1,6 @@
+// Line icons (ui/icons.js) for buttons and headings; never inside printed documents.
+    const icon = (name, opts) => (window.RechlyIcons ? window.RechlyIcons.icon(name, opts) : '');
+
 // ─── Model Registry (Multi-Tier Local AI Family) ───
     const RECHLY_MODEL_FAMILY = {
       '3b': {
@@ -136,7 +139,7 @@
       const pill = document.getElementById('update-indicator');
       if (!pill) return;
       pill.style.display = 'inline-flex';
-      pill.innerHTML = `🚀 <b>${T('Update v{0}', [esc(info.latestVersion)])}</b>`;
+      pill.innerHTML = `${icon('download')}<b>${T('Update v{0}', [esc(info.latestVersion)])}</b>`;
       pill.title = T('Klicken, um Update v{0} zu installieren', [esc(info.latestVersion)]);
     }
 
@@ -147,7 +150,7 @@
       const info = document.getElementById('update-modal-info');
       const btn = document.getElementById('btn-update-action');
 
-      if (title) title.innerText = T('🚀 Update v{0} verfügbar', [currentAppUpdate.latestVersion || '']);
+      if (title) title.innerText = T('Update v{0} verfügbar', [currentAppUpdate.latestVersion || '']);
 
       let notesHtml = '';
       if (currentAppUpdate.releaseNotes) {
@@ -163,7 +166,7 @@
           </ul>
           ${notesHtml}
           <p style="margin-top:10px; font-size:11px; color:#64748b;">
-            ${T('💡 Ihre lokalen Daten und Rechnungen bleiben bei diesem Update erhalten.')}
+            ${icon('info') + T('Ihre lokalen Daten und Rechnungen bleiben bei diesem Update erhalten.')}
           </p>
         `;
       }
@@ -171,7 +174,7 @@
       if (btn) {
         if (updateDownloadState === 'downloaded') {
           btn.disabled = false;
-          btn.innerText = T('🚀 Jetzt neu starten & installieren');
+          btn.innerText = T('Jetzt neu starten & installieren');
         } else if (updateDownloadState === 'downloading') {
           btn.disabled = true;
           btn.innerText = T('Wird heruntergeladen…');
@@ -210,11 +213,11 @@
         const res = await window.rechly.downloadUpdate(currentAppUpdate.downloadUrl);
         if (res.success) {
           updateDownloadState = 'downloaded';
-          document.getElementById('update-progress-label').innerText = T('✅ Download abgeschlossen');
+          document.getElementById('update-progress-label').innerText = T('Download abgeschlossen');
           document.getElementById('update-progress-speed').innerText = T('Bereit zur Installation.');
           if (btn) {
             btn.disabled = false;
-            btn.innerText = T('🚀 Jetzt neu starten & installieren');
+            btn.innerText = T('Jetzt neu starten & installieren');
           }
           showToast(T('Update heruntergeladen! Klicken Sie auf "Installieren", um die Aktualisierung abzuschließen.'), 'success');
         } else {
@@ -297,10 +300,10 @@
 
       if (provider === 'openai') {
         pill.classList.add('active-openai');
-        pill.innerHTML = `⚡ <b>OpenAI: ${settings.openai_model || 'gpt-4o-mini'}</b>`;
+        pill.innerHTML = `${icon('zap')}<b>OpenAI: ${settings.openai_model || 'gpt-4o-mini'}</b>`;
       } else if (provider === 'anthropic') {
         pill.classList.add('active-anthropic');
-        pill.innerHTML = `🧠 <b>${T('Claude:')} ${settings.anthropic_model?.includes('haiku') ? T('Haiku') : T('Sonnet')}</b>`;
+        pill.innerHTML = `${icon('cpu')}<b>${T('Claude:')} ${settings.anthropic_model?.includes('haiku') ? T('Haiku') : T('Sonnet')}</b>`;
       } else {
         pill.classList.add('active-ollama');
         const tierId = settings.selected_tier || (
@@ -730,14 +733,14 @@
       modal.innerHTML = `
         <div class="card" style="width:100%; max-width:550px; max-height:85vh; display:flex; flex-direction:column; padding:24px; background:#fff; border-radius:12px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.1);">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a;">${T('📋 Rechnungsvorlagen')}</h3>
-            <button class="btn btn-secondary btn-sm" onclick="closeTemplateModal()">✕</button>
+            <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a;">${icon('file') + T('Rechnungsvorlagen')}</h3>
+            <button class="btn btn-secondary btn-sm" onclick="closeTemplateModal()" aria-label="${T('Schließen')}">${icon('x')}</button>
           </div>
           <p style="font-size:13px; color:#475569; margin:0 0 16px 0;">
             ${T('Wählen Sie eine Vorlage aus, um direkt eine neue Rechnung mit vordefinierten Positionen und Kundendaten zu erstellen.')}
           </p>
           <div style="overflow-y:auto; flex:1; max-height:50vh; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:16px;">
-            ${templates.length ? rows : ('<div style="padding:32px 16px; text-align:center; color:#94a3b8; font-size:13px;">' + T('Noch keine Vorlagen gespeichert.') + '<br>' + T('Speichern Sie eine Vorlage direkt beim Erstellen einer Rechnung über den Button „💾 Als Vorlage speichern“.') + '</div>')}
+            ${templates.length ? rows : ('<div style="padding:32px 16px; text-align:center; color:#94a3b8; font-size:13px;">' + T('Noch keine Vorlagen gespeichert.') + '<br>' + T('Speichern Sie eine Vorlage direkt beim Erstellen einer Rechnung über den Button „Als Vorlage speichern“.') + '</div>')}
           </div>
           <div style="display:flex; justify-content:flex-end;">
             <button class="btn btn-secondary" onclick="closeTemplateModal()">${T('Schließen')}</button>
@@ -910,7 +913,7 @@
       const picker = document.getElementById('inv-template-picker');
       if (picker) {
         const templates = currentStore.invoiceTemplates || [];
-        picker.innerHTML = `<option value="">${T('📋 Vorlage laden…')}</option>` +
+        picker.innerHTML = `<option value="">${T('Vorlage laden…')}</option>` +
           templates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
       }
     }
@@ -926,13 +929,13 @@
         const text = [i.invoice_number, clients.find(c=>c.id===i.client_id)?.name, ...(i.items || []).map(it=>it.description)].join(' ').toLocaleLowerCase('de');
         return (!term || text.includes(term)) && (invoiceFilter === 'all' || (invoiceFilter === 'overdue' ? isOverdue(i) : normalizeInvoiceStatus(i.status) === invoiceFilter));
       }).sort((a,b)=> invoiceSort === 'amount' ? (b.total_gross||0)-(a.total_gross||0) : invoiceSort === 'due' ? (a.due_date || '9999').localeCompare(b.due_date || '9999') : (b.created_at||0)-(a.created_at||0));
-      container.innerHTML = `<div class="page-header"><div><div class="eyebrow">${T('DOKUMENTE')}</div><h1 class="page-title">${T('Rechnungen')}</h1><p class="page-subtitle">${T('Zahlungen verfolgen, Rechnungen bearbeiten und Dokumente exportieren.')}</p></div><div style="display:flex; gap:8px;"><button class="btn btn-secondary" onclick="showTemplateModal()">${T('📋 Aus Vorlage…')}</button><button class="btn btn-primary" onclick="createNewInvoice()">${T('+ Neue Rechnung')}</button></div></div>
+      container.innerHTML = `<div class="page-header"><div><div class="eyebrow">${T('DOKUMENTE')}</div><h1 class="page-title">${T('Rechnungen')}</h1><p class="page-subtitle">${T('Zahlungen verfolgen, Rechnungen bearbeiten und Dokumente exportieren.')}</p></div><div style="display:flex; gap:8px;"><button class="btn btn-secondary" onclick="showTemplateModal()">${icon('file') + T('Aus Vorlage…')}</button><button class="btn btn-primary" onclick="createNewInvoice()">${T('+ Neue Rechnung')}</button></div></div>
         <div class="card"><div class="invoice-toolbar"><div class="filter-tabs" role="group" aria-label="${T('Rechnungsstatus')}">
         ${[['all',T('Alle')],['draft',T('Entwürfe')],['sent',T('Offen')],['overdue',T('Überfällig')],['paid',T('Bezahlt')]].map(([v,l])=>`<button class="filter-tab ${invoiceFilter===v?'selected':''}" aria-pressed="${invoiceFilter===v}" onclick="invoiceFilter='${v}'; renderInvoicesView(document.getElementById('content-container'))">${l}</button>`).join('')}</div>
         <select aria-label="${T('Rechnungen sortieren')}" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest',T('Zuletzt erstellt')],['due',T('Fälligkeit aufsteigend')],['amount',T('Betrag absteigend')]].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}</p>
         <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${dunningActionButton(i)}<button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${T('↩️ Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${T('📋 Duplizieren')}</button>${isInvoiceLocked(i) ? '' : `<button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button>`}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${dunningActionButton(i)}<button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${icon('undo') + T('Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${icon('copy') + T('Duplizieren')}</button>${isInvoiceLocked(i) ? '' : `<button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button>`}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
         </tbody></table></div></div>`;
     }
 
@@ -1005,7 +1008,7 @@
         .join('');
 
       const titleText = isEditing && inv ? `${docLabel} ${docNumber || ''} bearbeiten` : `${isOffer ? T('Neues Angebot') : T('Neue Rechnung')} erstellen`;
-      const submitText = isEditing ? T('💾 Änderungen speichern') : `${docLabel} speichern`;
+      const submitText = isEditing ? icon('save') + T('Änderungen speichern') : `${docLabel} speichern`;
       const subtitleText = isOffer
         ? (isEditing ? T('Passen Sie Positionen, Gültigkeit und Konditionen des Angebots an.') : T('Kostenvoranschlag erstellen und nach Annahme mit einem Klick in eine Rechnung umwandeln.'))
         : (isEditing ? T('Passen Sie Positionen, Rechnungsdaten und Konditionen der bestehenden Rechnung an.') : T('Mit automatischer Berechnung und E-Rechnung-Unterstützung.'));
@@ -1064,10 +1067,10 @@
           </div>
           <div style="display:flex; gap:8px; align-items:center;">
             ${isEditing && !isOffer && inv ? `
-              <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${T('🖨️ PDF Vorschau')}</button>
-              <button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">📎 ZUGFeRD (PDF)</button>
-              <button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${T('📄 XRechnung (XML)')}</button>
-              <button class="btn btn-secondary" onclick="duplicateInvoice('${inv.id}')">${T('📋 Duplizieren')}</button>
+              <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${icon('printer') + T('PDF Vorschau')}</button>
+              <button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">${icon('paperclip')}ZUGFeRD (PDF)</button>
+              <button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${icon('file') + T('XRechnung (XML)')}</button>
+              <button class="btn btn-secondary" onclick="duplicateInvoice('${inv.id}')">${icon('copy') + T('Duplizieren')}</button>
             ` : ''}
             <button class="btn btn-secondary" onclick="showView('${backView}')">${T('Zurück zur Übersicht')}</button>
           </div>
@@ -1077,7 +1080,7 @@
         <div class="card" style="background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%); border: 1px solid #bfdbfe;">
           <div style="display:flex; align-items:center; justify-content:space-between">
             <span style="font-weight:700; font-size:13px; color:#1e40af">
-              ${T('⚡ KI-Schnellerfassung mit')} <code>${aiLabel}</code>:
+              ${icon('sparkles') + T('KI-Schnellerfassung mit')} <code>${aiLabel}</code>:
             </span>
             <span style="font-size:11px; color:#64748b;"><a href="#" onclick="openSettingsTab('ai')">${T('KI-Modell wechseln ↗')}</a></span>
           </div>
@@ -1223,10 +1226,10 @@
             ${!isOffer ? `
             <div style="display:flex; gap:8px; align-items:center;">
               <select id="inv-template-picker" onchange="applyInvoiceTemplate(this.value); this.value='';" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
-                <option value="">${T('📋 Vorlage laden…')}</option>
+                <option value="">${T('Vorlage laden…')}</option>
                 ${templatePickerOptions}
               </select>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="saveCurrentAsTemplate()">${T('💾 Als Vorlage speichern')}</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="saveCurrentAsTemplate()">${icon('save') + T('Als Vorlage speichern')}</button>
             </div>` : ''}
           </div>
           <table id="inv-items-table">
@@ -1252,14 +1255,14 @@
               <button type="button" class="btn btn-secondary btn-sm" id="add-discount-row-btn" onclick="addDiscountItemRow()">${T('+ Rabattposition')}</button>
               ${products.length > 0 ? `
               <select id="inv-product-picker" class="product-picker" onchange="addProductItem(this.value); this.value = '';">
-                <option value="">${T('📦 Aus Leistungen & Artikeln hinzufügen…')}</option>
+                <option value="">${T('Aus Leistungen & Artikeln hinzufügen…')}</option>
                 ${productOptions}
               </select>` : `
               <span style="font-size:12px; color:#64748b;">${T('Noch keine Leistungen angelegt.')} <a href="#" onclick="showView('products'); return false;">${T('Leistungen & Artikel anlegen ↗')}</a></span>`}
             </div>
             <div id="inv-items-bulk-bar" style="display:none; align-items:center; gap:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:4px 10px;">
               <span id="inv-items-selected-count" style="font-size:12px; font-weight:600; color:#334155;"></span>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="duplicateSelectedInvoiceItems()">${T('📋 Duplizieren')}</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="duplicateSelectedInvoiceItems()">${icon('copy') + T('Duplizieren')}</button>
               <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteSelectedInvoiceItems()">${T('Löschen')}</button>
             </div>
           </div>
@@ -1437,8 +1440,8 @@
           <td><input type="text" inputmode="decimal" class="item-vat" value="${esc(vat)}" style="width:70px" oninput="calculateTotals()"></td>
           <td>
             <div style="display:flex; gap:4px; white-space:nowrap;">
-              <button type="button" class="btn btn-secondary btn-sm" title="${T('Position duplizieren')}" aria-label="${T('Position duplizieren')}" onclick="duplicateInvoiceItemRow(this)">📋</button>
-              <button type="button" class="btn btn-secondary btn-sm" title="${T('Position löschen')}" aria-label="${T('Position löschen')}" onclick="removeInvoiceItemRow(this)">✕</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" title="${T('Position duplizieren')}" aria-label="${T('Position duplizieren')}" onclick="duplicateInvoiceItemRow(this)">${icon('copy')}</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" title="${T('Position löschen')}" aria-label="${T('Position löschen')}" onclick="removeInvoiceItemRow(this)">${icon('trash')}</button>
             </div>
           </td>
         </tr>
@@ -1630,7 +1633,7 @@
           <input type="text" inputmode="decimal" class="prep-amount" value="${esc(prep.amount !== undefined ? prep.amount : '')}" placeholder="${T('Betrag (€)')}" oninput="calculateTotals()">
           <input type="text" class="prep-inv-num" maxlength="200" value="${esc(prep.invoice_number || '')}" placeholder="${T('Abschlags-Nr. (optional)')}">
           <input type="text" class="prep-ref" maxlength="200" value="${esc(prep.reference || '')}" placeholder="${T('Verwendungszweck / Hinweis')}">
-          <button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="this.closest('.prepayment-row').remove(); calculateTotals();">✕</button>
+          <button type="button" class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444;" title="${T('Anzahlung entfernen')}" aria-label="${T('Anzahlung entfernen')}" onclick="this.closest('.prepayment-row').remove(); calculateTotals();">${icon('trash')}</button>
         </div>
       `;
     }
@@ -3066,30 +3069,30 @@ ${classicFooterHtml(comp)}        </div>
       sheet.innerHTML = `
         <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; flex-wrap:wrap; gap:10px;">
           <div style="display:flex; align-items:center; gap:8px;">
-            <button class="btn btn-primary" onclick="window.print()">${T('🖨️ Jetzt Drucken (A4)')}</button>
+            <button class="btn btn-primary" onclick="window.print()">${icon('printer') + T('Jetzt Drucken (A4)')}</button>
             <button class="btn btn-secondary" onclick="window.rechly.exportPdf('${inv.id}')">${T('Als PDF speichern')}</button>
-            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">📎 ZUGFeRD (PDF)</button>` : ''}
-            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${T('📄 XRechnung (XML)')}</button>` : ''}
+            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">${icon('paperclip')}ZUGFeRD (PDF)</button>` : ''}
+            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${icon('file') + T('XRechnung (XML)')}</button>` : ''}
             <span class="badge" id="preview-active-company">${T('Aktive Firma:')} ${esc(window.__activeCompanyName || currentStore.company?.name || '')}</span>
           </div>
           
           <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;">
-            <span style="font-size:12px; font-weight:600; color:#475569;">${T('🎨 Vorlage:')}</span>
-            <button class="btn btn-sm ${currentTpl === 'classic' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('classic')">🏛️ DIN 5008</button>
-            <button class="btn btn-sm ${currentTpl === 'modern' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('modern')">${T('💎 Modern')}</button>
-            <button class="btn btn-sm ${currentTpl === 'minimal' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('minimal')">${T('✨ Minimal')}</button>
+            <span style="font-size:12px; font-weight:600; color:#475569;">${icon('palette') + T('Vorlage:')}</span>
+            <button class="btn btn-sm ${currentTpl === 'classic' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('classic')">${icon('landmark')}DIN 5008</button>
+            <button class="btn btn-sm ${currentTpl === 'modern' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('modern')">${icon('layout') + T('Modern')}</button>
+            <button class="btn btn-sm ${currentTpl === 'minimal' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('minimal')">${icon('sparkles') + T('Minimal')}</button>
           </div>
 
           <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;" role="group" aria-label="${T('Dokumentsprache')}">
-            <span style="font-size:12px; font-weight:600; color:#475569;">${T('🌐 Dokumentsprache:')}</span>
+            <span style="font-size:12px; font-weight:600; color:#475569;">${icon('globe') + T('Dokumentsprache:')}</span>
             <button class="btn btn-sm ${docLang === 'de' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'de'}" onclick="setDocumentLanguage('de')">Deutsch</button>
             <button class="btn btn-sm ${docLang === 'en' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'en'}" onclick="setDocumentLanguage('en')">English</button>
           </div>
 
-          <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${icon('x') + T('Schließen')}</button>
         </div>
 
-        ${kind === 'invoice' ? dunningPreviewNote(inv) : ''}${kind !== 'offer' && isInvoiceLocked(inv) ? `<p class="no-print locked-invoice-note" role="note">🔒 ${T(LOCKED_INVOICE_HINT)}${inv.document_type !== 'credit_note' ? ` <button class="btn btn-secondary btn-sm" onclick="closePrintModal(); createCreditNoteFromInvoice('${inv.id}')">${T('↩️ Gutschrift erstellen')}</button>` : ''}</p>` : ''}
+        ${kind === 'invoice' ? dunningPreviewNote(inv) : ''}${kind !== 'offer' && isInvoiceLocked(inv) ? `<p class="no-print locked-invoice-note" role="note">${icon('lock')}${T(LOCKED_INVOICE_HINT)}${inv.document_type !== 'credit_note' ? ` <button class="btn btn-secondary btn-sm" onclick="closePrintModal(); createCreditNoteFromInvoice('${inv.id}')">${icon('undo') + T('Gutschrift erstellen')}</button>` : ''}</p>` : ''}
         ${paymentNotice}${templateHtml}
       `;
 
@@ -3174,12 +3177,12 @@ ${classicFooterHtml(comp)}        </div>
     /** Small line under the status: the last reminder sent. */
     function dunningStatusLine(inv) {
       const level = dunningLevel(inv);
-      return level ? `<span class="cell-sub dunning-level">📨 ${T(DUNNING_TITLES[level])}</span>` : '';
+      return level ? `<span class="cell-sub dunning-level">${icon('mail')}${T(DUNNING_TITLES[level])}</span>` : '';
     }
     function dunningActionButton(inv) {
       if (!canDun(inv)) return '';
       const next = dunningLevel(inv) + 1;
-      return `<button class="btn btn-secondary btn-sm" title="${T('{0} zu dieser Rechnung erstellen', [T(DUNNING_TITLES[next])])}" onclick="openDunningModal('${inv.id}')">📨 ${T(DUNNING_TITLES[next])}</button>`;
+      return `<button class="btn btn-secondary btn-sm" title="${T('{0} zu dieser Rechnung erstellen', [T(DUNNING_TITLES[next])])}" onclick="openDunningModal('${inv.id}')">${icon('mail')}${T(DUNNING_TITLES[next])}</button>`;
     }
 
     function openDunningModal(id) {
@@ -3353,16 +3356,16 @@ ${classicFooterHtml(letterComp)}
       document.getElementById('print-sheet-content').innerHTML = `
         <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; flex-wrap:wrap; gap:10px;">
           <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="window.print()">${T('🖨️ Jetzt Drucken (A4)')}</button>
+            <button class="btn btn-primary" onclick="window.print()">${icon('printer') + T('Jetzt Drucken (A4)')}</button>
             <button class="btn btn-secondary" onclick="exportDunningPdf('${inv.id}', '${esc(noticeNumber)}')">${T('Als PDF speichern')}</button>
             <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${T('Zur Rechnung {0}', [esc(inv.invoice_number || '')])}</button>
           </div>
           <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;" role="group" aria-label="${T('Dokumentsprache')}">
-            <span style="font-size:12px; font-weight:600; color:#475569;">${T('🌐 Dokumentsprache:')}</span>
+            <span style="font-size:12px; font-weight:600; color:#475569;">${icon('globe') + T('Dokumentsprache:')}</span>
             <button class="btn btn-sm ${docLang === 'de' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'de'}" onclick="setDocumentLanguage('de')">Deutsch</button>
             <button class="btn btn-sm ${docLang === 'en' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'en'}" onclick="setDocumentLanguage('en')">English</button>
           </div>
-          <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${icon('x') + T('Schließen')}</button>
         </div>
         ${paymentNotice}${html}
       `;
@@ -3383,7 +3386,7 @@ ${classicFooterHtml(letterComp)}
       const notices = inv?.dunning_notices || [];
       if (!notices.length && !canDun(inv)) return '';
       const items = notices.map(n => `<span class="dunning-chip">${T(DUNNING_TITLES[n.level] || DUNNING_TITLES[1])} ${esc(n.notice_number)} · ${esc(dateLabel(n.issue_date))} <button class="btn btn-secondary btn-sm" onclick="previewDunningLetter('${inv.id}', '${esc(n.notice_number)}')">${T('Anzeigen')}</button></span>`).join('');
-      return `<div class="no-print dunning-note" role="note"><b>📨 ${T('Mahnwesen')}</b>${items || `<span>${T('Diese Rechnung ist überfällig ({0} Tage).', [dunningDaysOverdue(inv)])}</span>`}${dunningActionButton(inv)}</div>`;
+      return `<div class="no-print dunning-note" role="note"><b>${icon('mail')}${T('Mahnwesen')}</b>${items || `<span>${T('Diese Rechnung ist überfällig ({0} Tage).', [dunningDaysOverdue(inv)])}</span>`}${dunningActionButton(inv)}</div>`;
     }
 
     function closePrintModal() {
@@ -3402,7 +3405,7 @@ ${classicFooterHtml(letterComp)}
           <td>${c.email || '-'}</td>
           <td>${c.leitweg_id || '-'}</td>
           <td style="display:flex; gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="editClient('${c.id}')">${T('✏️ Bearbeiten')}</button>
+            <button class="btn btn-secondary btn-sm" onclick="editClient('${c.id}')">${icon('edit') + T('Bearbeiten')}</button>
             <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteClient('${c.id}')">${T('Löschen')}</button>
           </td>
         </tr>
@@ -3415,7 +3418,7 @@ ${classicFooterHtml(letterComp)}
             <div class="page-subtitle">${T('Verwalten Sie Ihre Geschäftskunden und E-Rechnungs-Empfänger.')}</div>
           </div>
           <div style="display:flex; gap:8px;">
-            <button class="btn btn-secondary" onclick="openMigrationWizard('lexoffice')">${T('🔄 Kunden importieren')}</button>
+            <button class="btn btn-secondary" onclick="openMigrationWizard('lexoffice')">${icon('refresh') + T('Kunden importieren')}</button>
             <button class="btn btn-primary" onclick="showNewClientModal()">${T('+ Neuer Kunde')}</button>
           </div>
         </div>
@@ -3618,8 +3621,8 @@ ${classicFooterHtml(letterComp)}
           <td>${esc(p.unit_of_measure)}</td>
           <td>
             <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn btn-secondary btn-sm" onclick="editProduct('${esc(p.id)}')">${T('✏️ Bearbeiten')}</button>
-              <button class="btn btn-secondary btn-sm" title="${T('Leistung duplizieren')}" onclick="duplicateProduct('${esc(p.id)}')">${T('📋 Duplizieren')}</button>
+              <button class="btn btn-secondary btn-sm" onclick="editProduct('${esc(p.id)}')">${icon('edit') + T('Bearbeiten')}</button>
+              <button class="btn btn-secondary btn-sm" title="${T('Leistung duplizieren')}" onclick="duplicateProduct('${esc(p.id)}')">${icon('copy') + T('Duplizieren')}</button>
               <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteProduct('${esc(p.id)}')">${T('Löschen')}</button>
             </div>
           </td>
@@ -3637,7 +3640,7 @@ ${classicFooterHtml(letterComp)}
         <div id="products-bulk-bar" class="card" style="display:${selectedProductIds.size > 0 ? 'flex' : 'none'}; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; margin-bottom:14px; background:#f8fafc;">
           <span id="products-selected-count" style="font-size:13px; font-weight:600; color:#334155;">${T('{0} ausgewählt', [selectedProductIds.size])}</span>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="duplicateSelectedProducts()">${T('📋 Ausgewählte duplizieren')}</button>
+            <button class="btn btn-secondary btn-sm" onclick="duplicateSelectedProducts()">${icon('copy') + T('Ausgewählte duplizieren')}</button>
             <button class="btn btn-danger-outline btn-sm" onclick="deleteSelectedProducts()">${T('Ausgewählte löschen')}</button>
             <button class="btn btn-secondary btn-sm" onclick="clearProductSelection()">${T('Auswahl aufheben')}</button>
           </div>
@@ -3871,7 +3874,7 @@ ${classicFooterHtml(letterComp)}
             <td><b>${money(o.total_gross)}</b></td>
             <td>${offerStatusSelect(o)}</td>
             <td>
-              ${converted ? '' : `<button class="btn btn-secondary btn-sm" onclick="editOffer('${o.id}')">${T('✏️ Bearbeiten')}</button>`}
+              ${converted ? '' : `<button class="btn btn-secondary btn-sm" onclick="editOffer('${o.id}')">${icon('edit') + T('Bearbeiten')}</button>`}
               <button class="btn btn-secondary btn-sm" onclick="previewOffer('${o.id}')">${T('Drucken / PDF')}</button>
               ${converted ? '' : `<button class="btn btn-primary btn-sm" onclick="convertOffer('${o.id}')">${T('In Rechnung umwandeln')}</button>`}
               <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteOffer('${o.id}')">${T('Löschen')}</button>
@@ -3886,15 +3889,15 @@ ${classicFooterHtml(letterComp)}
             <div class="page-title">${T('Angebote & Kostenvoranschläge')}</div>
             <div class="page-subtitle">${T('Angebote erstellen, als PDF versenden und nach Annahme mit einem Klick in eine Rechnung umwandeln.')}</div>
           </div>
-          <button class="btn btn-primary" onclick="createNewOffer()">${T('➕ Neues Angebot')}</button>
+          <button class="btn btn-primary" onclick="createNewOffer()">${icon('plus') + T('Neues Angebot')}</button>
         </div>
         <div class="card">
           ${offers.length === 0 ? `
             <div style="text-align:center; padding: 36px 20px;">
-              <div style="font-size:32px; margin-bottom:8px;">📝</div>
+              <div class="empty-state-icon">${icon('file')}</div>
               <div style="font-weight:700; font-size:15px; margin-bottom:4px;">${T('Noch keine Angebote')}</div>
               <p style="color:#64748b; font-size:13px; margin-bottom:16px;">${T('Erstellen Sie Ihr erstes Angebot mit Positionen aus Ihren Leistungen & Artikeln.')}</p>
-              <button class="btn btn-primary" onclick="createNewOffer()">${T('➕ Neues Angebot erstellen')}</button>
+              <button class="btn btn-primary" onclick="createNewOffer()">${icon('plus') + T('Neues Angebot erstellen')}</button>
             </div>` : `
             <table>
               <thead><tr><th>${T('Nr.')}</th><th>${T('Kunde')}</th><th>${T('Datum')}</th><th>${T('Gültig bis')}</th><th>${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead>
@@ -3934,8 +3937,8 @@ ${classicFooterHtml(letterComp)}
           <td>${dateLabel(e.date)}</td>
           <td><b>${money(e.amount_gross)}</b></td>
           <td style="display:flex; gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="editExpense('${e.id}')">${T('✏️ Bearbeiten')}</button>
-            <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteExpense('${e.id}')">✕</button>
+            <button class="btn btn-secondary btn-sm" onclick="editExpense('${e.id}')">${icon('edit') + T('Bearbeiten')}</button>
+            <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444" title="${T('Ausgabe löschen')}" aria-label="${T('Ausgabe löschen')}" onclick="deleteExpense('${e.id}')">${icon('trash')}</button>
           </td>
         </tr>
       `).join('');
@@ -4116,12 +4119,12 @@ ${classicFooterHtml(letterComp)}
       const severe = currentYear.level === 'exceeded' || priorYear.level === 'exceeded';
       return `
         <section class="card ku-card" aria-label="${T('Kleinunternehmer-Grenzen (§ 19 UStG)')}">
-          <h2 class="ku-title">⚖️ ${T('Kleinunternehmer-Grenzen (§ 19 UStG)')}</h2>
+          <h2 class="ku-title">${icon('scale')}${T('Kleinunternehmer-Grenzen (§ 19 UStG)')}</h2>
           ${row(T('Umsatz {0} (laufendes Jahr, Grenze 100.000 € netto)', [monitor.year]), currentYear)}
           ${row(T('Umsatz {0} (Vorjahr, Grenze 25.000 € netto)', [monitor.year - 1]), priorYear)}
           <p class="ku-projection">${T('Hochrechnung bis Ende {0}: {1}', [monitor.year, money(projection.yearEnd)])}</p>
           ${warning ? `<div class="ku-alert${severe ? ' severe' : ''}" role="status"><b>${warning[0]}</b><span>${warning[1]}</span></div>` : ''}
-          <p class="ku-basis">ℹ️ ${T('Berechnet aus Ihren gestellten Rechnungen und Gutschriften in Rechly nach Rechnungsdatum (ohne Entwürfe). Rechtlich zählt der vereinnahmte Gesamtumsatz nach § 19 Abs. 2 UStG; Umsätze außerhalb von Rechly fehlen hier. Im Gründungsjahr gilt eine Grenze von 25.000 €. Keine Steuerberatung.')}</p>
+          <p class="ku-basis">${icon('info')}${T('Berechnet aus Ihren gestellten Rechnungen und Gutschriften in Rechly nach Rechnungsdatum (ohne Entwürfe). Rechtlich zählt der vereinnahmte Gesamtumsatz nach § 19 Abs. 2 UStG; Umsätze außerhalb von Rechly fehlen hier. Im Gründungsjahr gilt eine Grenze von 25.000 €. Keine Steuerberatung.')}</p>
         </section>`;
     }
 
@@ -4239,7 +4242,7 @@ ${classicFooterHtml(letterComp)}
           <p style="margin-bottom:16px; color:#475569; font-size:13px; line-height:1.6;">
             ${T('Exportiert alle gespeicherten Rechnungen im offiziellen')} <b>${T('DATEV EXTF Format 700 (Buchungsstapel CSV)')}</b>${T('. Die Datei kann von Steuerkanzleien direkt in')} <i>${T('DATEV Rechnungswesen / Kanzlei-Rechnungswesen')}</i> ${T('eingelesen werden.')}
           </p>
-          <button class="btn btn-primary" onclick="window.rechly.exportDatev()">${T('📁 DATEV Buchungsstapel exportieren…')}</button>
+          <button class="btn btn-primary" onclick="window.rechly.exportDatev()">${icon('folder') + T('DATEV Buchungsstapel exportieren…')}</button>
         </div>
       `;
     }
@@ -4540,7 +4543,7 @@ ${classicFooterHtml(letterComp)}
       if (migState.activePreviewTab === 'clients') {
         const invalidBanner = invalidClientRows.length > 0 ? `
           <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:10px 14px; font-size:12px; color:#92400e; margin-bottom:10px;">
-            <b>${T('⚠️ {0} fehlerhafte Kundenzeile(n) erkannt:', [invalidClientRows.length])}</b>
+            <b>${icon('alert') + T('{0} fehlerhafte Kundenzeile(n) erkannt:', [invalidClientRows.length])}</b>
             <ul style="margin:6px 0 0 18px; padding:0;">
               ${invalidClientRows.slice(0, 5).map(r => `<li>${esc(r.reason)}</li>`).join('')}
               ${invalidClientRows.length > 5 ? `<li>${T('… und {0} weitere', [invalidClientRows.length - 5])}</li>` : ''}
@@ -4591,7 +4594,7 @@ ${classicFooterHtml(letterComp)}
       } else if (migState.activePreviewTab === 'invoices') {
         const invalidInvoiceBanner = invalidInvoiceRows.length > 0 ? `
           <div class="mig-invalid-invoices" role="alert" style="background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; padding:10px 14px; font-size:12px; color:#991b1b; margin-bottom:10px;">
-            <b>${T('⚠️ {0} Rechnungszeile(n) werden nicht importiert:', [invalidInvoiceRows.length])}</b>
+            <b>${icon('alert') + T('{0} Rechnungszeile(n) werden nicht importiert:', [invalidInvoiceRows.length])}</b>
             <ul style="margin:6px 0 0 18px; padding:0;">
               ${invalidInvoiceRows.slice(0, 5).map(r => `<li>${esc(r.reason)}</li>`).join('')}
               ${invalidInvoiceRows.length > 5 ? `<li>${T('… und {0} weitere', [invalidInvoiceRows.length - 5])}</li>` : ''}
@@ -4603,7 +4606,7 @@ ${classicFooterHtml(letterComp)}
         } else {
           previewTableHtml = invalidInvoiceBanner + `
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 14px; font-size:12px; color:#1e40af; margin-bottom:10px;">
-              ℹ️ <b>${T('Kunden-Automatik aktiv:')}</b> ${T('Falls ein Rechnungsempfänger noch nicht in Ihrer Kundenliste existiert, legt Rechly ihn beim Import automatisch an.')}
+              ${icon('info')}<b>${T('Kunden-Automatik aktiv:')}</b> ${T('Falls ein Rechnungsempfänger noch nicht in Ihrer Kundenliste existiert, legt Rechly ihn beim Import automatisch an.')}
             </div>
             <table>
               <thead><tr><th>${T('Rechnungs-Nr.')}</th><th>${T('Datum')}</th><th>${T('Leistungszeitraum')}</th><th>${T('Kunde')}</th><th>${T('Netto')}</th><th>${T('MwSt.')}</th><th>${T('Brutto')}</th><th>${T('Status')}</th></tr></thead>
@@ -4669,14 +4672,14 @@ ${classicFooterHtml(letterComp)}
               </p>
             </div>
             <button class="btn btn-primary" onclick="exportFullRechlyBackupJson()">
-              ${T('☁️ Komplett-Backup herunterladen (.json)')}
+              ${icon('download') + T('Komplett-Backup herunterladen (.json)')}
             </button>
           </div>
         </div>
 
         <!-- Step 1: Source System Selector -->
         <div class="card">
-          <div class="card-title">${T('🔄 1. Quelle wählen: Von welchem Programm möchten Sie wechseln?')}</div>
+          <div class="card-title">${icon('refresh') + T('1. Quelle wählen: Von welchem Programm möchten Sie wechseln?')}</div>
           <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; margin-bottom:16px;">
             ${sources.map(source => {
               const active = migState.selectedSource === source.id;
@@ -4697,27 +4700,27 @@ ${classicFooterHtml(letterComp)}
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
               <b style="font-size:13px; color:#0f172a;">${T('So exportieren Sie Ihre Daten aus {0}:', [esc(activeGuide.name)])}</b>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('clients')">${T('⬇️ Muster Kunden.csv')}</button>
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('products')">${T('⬇️ Muster Produkte.csv')}</button>
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('invoices')">${T('⬇️ Muster Rechnungen.csv')}</button>
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('expenses')">${T('⬇️ Muster Ausgaben.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('clients')">${icon('download') + T('Muster Kunden.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('products')">${icon('download') + T('Muster Produkte.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('invoices')">${icon('download') + T('Muster Rechnungen.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('expenses')">${icon('download') + T('Muster Ausgaben.csv')}</button>
               </div>
             </div>
             <ol style="padding-left:20px; margin:0; font-size:13px; color:#334155; line-height:1.65;">
               ${((RechlyI18n.uiLanguage === 'en' && activeGuide.stepsEn?.length ? activeGuide.stepsEn : activeGuide.stepsDe) || []).map(step => `<li>${esc(step)}</li>`).join('')}
             </ol>
-            <div style="margin-top:10px; font-size:12px; color:#2563eb; font-weight:600;">
-              💡 ${esc((RechlyI18n.uiLanguage === 'en' && activeGuide.tipsEn ? activeGuide.tipsEn : activeGuide.tipsDe) || '')}
-            </div>
+            ${(tip => tip ? `<div style="margin-top:10px; font-size:12px; color:#2563eb; font-weight:600;">
+              ${icon('info')}${esc(tip)}
+            </div>` : '')((RechlyI18n.uiLanguage === 'en' && activeGuide.tipsEn ? activeGuide.tipsEn : activeGuide.tipsDe) || '')}
           </div>
         </div>
 
         <!-- Step 2: Upload & Preview -->
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <div class="card-title" style="margin-bottom:0;">${T('📂 2. Dateien hochladen & Vorschau prüfen')}</div>
+            <div class="card-title" style="margin-bottom:0;">${icon('upload') + T('2. Dateien hochladen & Vorschau prüfen')}</div>
             ${(migState.csvFiles.length > 0 || migState.eInvoices.length > 0 || migState.backupBundle) ? `
-              <button class="btn btn-secondary btn-sm" onclick="resetMigrationWizard()">${T('🔄 Auswahl zurücksetzen')}</button>
+              <button class="btn btn-secondary btn-sm" onclick="resetMigrationWizard()">${icon('refresh') + T('Auswahl zurücksetzen')}</button>
             ` : ''}
           </div>
 
@@ -4730,7 +4733,7 @@ ${classicFooterHtml(letterComp)}
                ondragleave="this.style.borderColor='#cbd5e1'; this.style.background='#f8fafc';"
                ondrop="event.preventDefault(); this.style.borderColor='#cbd5e1'; this.style.background='#f8fafc'; handleMigrationFilesSelected(event.dataTransfer.files);"
                style="border: 2px dashed #cbd5e1; border-radius: 12px; padding: 28px 20px; text-align: center; background: #f8fafc; cursor: pointer; transition: all 0.15s ease;">
-            <div style="font-size:32px; margin-bottom:6px;">📥</div>
+            <div class="empty-state-icon">${icon('upload')}</div>
             <div style="font-size:15px; font-weight:700; color:#0f172a; margin-bottom:4px;">
               ${migState.parsingFiles
                 ? T('Dateien werden analysiert…')
@@ -4753,7 +4756,7 @@ ${classicFooterHtml(letterComp)}
                   <div style="border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin-bottom:10px; background:#ffffff;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                       <div style="display:flex; align-items:center; gap:8px;">
-                        <span>📊 <b>${esc(entry.fileName)}</b></span>
+                        <span>${icon('file')}<b>${esc(entry.fileName)}</b></span>
                         <span class="badge" style="background:#e0e7ff; color:#3730a3;">${T('{0} Zeilen', [entry.rows.length])}</span>
                         ${entry.detectedSource !== 'generic' ? `<span class="badge" style="background:#f3e8ff; color:#6b21a8;">${T('{0} erkannt', [esc(entry.detectedSource.toUpperCase())])}</span>` : ''}
                       </div>
@@ -4765,12 +4768,12 @@ ${classicFooterHtml(letterComp)}
                           <option value="invoices" ${entry.entityType === 'invoices' ? 'selected' : ''}>${T('Ausgangsrechnungen')}</option>
                           <option value="expenses" ${entry.entityType === 'expenses' ? 'selected' : ''}>${T('Ausgaben / Belege')}</option>
                         </select>
-                        <button class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="removeMigCsvFile('${entry.id}')">✕</button>
+                        <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444;" title="${T('Datei entfernen')}" aria-label="${T('Datei entfernen')}" onclick="removeMigCsvFile('${entry.id}')">${icon('x')}</button>
                       </div>
                     </div>
                     <div style="margin-top:8px;">
                       <button class="btn btn-secondary btn-sm" onclick="toggleMigMappingOpen('${entry.id}')">
-                        ${T('⚙️ Spalten-Zuordnung')} ${isOpen ? T('ausblenden') : T('prüfen / anpassen')} ${T('({0} Spalten automatisch erkannt)', [Object.keys(entry.mapping).length])}
+                        ${icon('sliders') + T('Spalten-Zuordnung')} ${isOpen ? T('ausblenden') : T('prüfen / anpassen')} ${T('({0} Spalten automatisch erkannt)', [Object.keys(entry.mapping).length])}
                       </button>
                       ${isOpen ? `
                         <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid #f1f5f9;">
@@ -4796,7 +4799,7 @@ ${classicFooterHtml(letterComp)}
           ${migState.eInvoices.length > 0 ? `
             <div style="margin-top:16px; border:1px solid #c7d2fe; background:#eef2ff; border-radius:10px; padding:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
               <div>
-                <b>${T('📄 {0} E-Rechnungen (XRechnung / ZUGFeRD) geladen', [migState.eInvoices.length])}</b>
+                <b>${icon('file') + T('{0} E-Rechnungen (XRechnung / ZUGFeRD) geladen', [migState.eInvoices.length])}</b>
                 <div style="font-size:12px; color:#475569;">${T('Wie sollen diese E-Rechnungen importiert werden?')}</div>
               </div>
               <div style="display:flex; gap:6px;">
@@ -4809,7 +4812,7 @@ ${classicFooterHtml(letterComp)}
           <!-- Loaded Full Backup Banner -->
           ${migState.backupBundle ? `
             <div style="margin-top:16px; border:1px solid #bae6fd; background:#f0f9ff; border-radius:10px; padding:14px;">
-              <b style="color:#0369a1;">${T('✅ Rechly Komplett-Backup vom')} ${new Date(migState.backupBundle.exportedAt || Date.now()).toLocaleDateString(uiLocale())} ${T('bereit zur Wiederherstellung')}</b>
+              <b style="color:#0369a1;">${icon('check') + T('Rechly Komplett-Backup vom')} ${new Date(migState.backupBundle.exportedAt || Date.now()).toLocaleDateString(uiLocale())} ${T('bereit zur Wiederherstellung')}</b>
               <div style="font-size:12px; color:#0c4a6e; margin-top:4px;">
                 ${T('Enthält {0} Kunden, {1} Produkte, {2} Rechnungen, {3} Angebote und {4} Ausgaben.', [migState.backupBundle.clients?.length || 0, migState.backupBundle.products?.length || 0, migState.backupBundle.invoices?.length || 0, migState.backupBundle.offers?.length || 0, migState.backupBundle.expenses?.length || 0])}
               </div>
@@ -4830,23 +4833,23 @@ ${classicFooterHtml(letterComp)}
                     ${T('Duplikate automatisch überspringen (Empfohlen)')}
                   </label>
                   <button class="btn btn-primary" ${migState.importing ? 'disabled' : ''} onclick="executeMigrationNow()">
-                    🚀 ${migState.importing ? T('Importiere…') : T('Jetzt {0} Datensätze importieren', [p.totalItems])}
+                    ${icon('download')}${migState.importing ? T('Importiere…') : T('Jetzt {0} Datensätze importieren', [p.totalItems])}
                   </button>
                 </div>
               </div>
 
               <div class="ai-tabs" style="margin-bottom:12px;">
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'clients' ? 'active' : ''}" onclick="migState.activePreviewTab='clients'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('👥 Kunden ({0})', [p.clients.length])}
+                  ${icon('users') + T('Kunden ({0})', [p.clients.length])}
                 </button>
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'products' ? 'active' : ''}" onclick="migState.activePreviewTab='products'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('📦 Produkte ({0})', [p.products.length])}
+                  ${icon('package') + T('Produkte ({0})', [p.products.length])}
                 </button>
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'invoices' ? 'active' : ''}" onclick="migState.activePreviewTab='invoices'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('📄 Rechnungen ({0})', [p.invoices.length])}
+                  ${icon('file') + T('Rechnungen ({0})', [p.invoices.length])}
                 </button>
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'expenses' ? 'active' : ''}" onclick="migState.activePreviewTab='expenses'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('🧾 Ausgaben ({0})', [p.expenses.length])}
+                  ${icon('receipt') + T('Ausgaben ({0})', [p.expenses.length])}
                 </button>
               </div>
 
@@ -4871,10 +4874,10 @@ ${classicFooterHtml(letterComp)}
           const headingColor = allFailed ? '#991b1b' : hasFailures ? '#92400e' : '#14532d';
           const subColor = allFailed ? '#b91c1c' : hasFailures ? '#b45309' : '#166534';
           const headingText = allFailed
-            ? T('❌ Import fehlgeschlagen – keine Datensätze importiert')
+            ? icon('x') + T('Import fehlgeschlagen – keine Datensätze importiert')
             : hasFailures
-              ? T('⚠️ Import mit Fehlern abgeschlossen')
-              : T('✅ Daten-Umzug erfolgreich abgeschlossen!');
+              ? icon('alert') + T('Import mit Fehlern abgeschlossen')
+              : icon('check') + T('Daten-Umzug erfolgreich abgeschlossen!');
           const errors = Array.isArray(r.errors) ? r.errors : [];
           const tile = (label, counters) => `
               <div style="background:#ffffff; border:1px solid ${cardBorder}; border-radius:8px; padding:12px;">
@@ -5074,8 +5077,8 @@ ${classicFooterHtml(letterComp)}
             <div class="page-subtitle">${T('Firmendaten, Rechnungsdesign, KI-Assistent und Datensicherung.')}</div>
           </div>
           <div style="display:flex; gap:10px;">
-            <button class="btn btn-secondary" onclick="manualCheckForUpdates()">${T('🔄 Nach Updates suchen')}</button>
-            <button class="btn btn-secondary" onclick="showOnboarding()">${T('🚀 Einrichtungsassistent')}</button>
+            <button class="btn btn-secondary" onclick="manualCheckForUpdates()">${icon('refresh') + T('Nach Updates suchen')}</button>
+            <button class="btn btn-secondary" onclick="showOnboarding()">${icon('wand') + T('Einrichtungsassistent')}</button>
           </div>
         </div>
 
@@ -5087,7 +5090,7 @@ ${classicFooterHtml(letterComp)}
         <section class="settings-panel" id="settings-panel-company" role="tabpanel" aria-labelledby="settings-tab-company" data-settings-tab="company" ${settingsTab === 'company' ? '' : 'hidden'}>
         <!-- Company Profile -->
         <div class="card">
-          <div class="card-title">${T('🏢 Unternehmensdaten & Bankverbindung')}</div>
+          <div class="card-title">${icon('building') + T('Unternehmensdaten & Bankverbindung')}</div>
           <div class="form-grid">
             <div class="form-group"><label>${T('Firmenname')}</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
             <div class="form-group"><label>${T('Rechtsform')}</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
@@ -5133,13 +5136,13 @@ ${classicFooterHtml(letterComp)}
           <div class="settings-design-grid">
             <div class="settings-design-fields">
         <div class="card" id="settings-layout-card">
-          <div class="card-title">${T('🎨 Rechnungs-Design & Druckvorlage')}</div>
+          <div class="card-title">${icon('palette') + T('Rechnungs-Design & Druckvorlage')}</div>
           <p class="settings-card-hint">${T('Wählen Sie das Standard-Layout für Rechnungen, Druck und PDF-Exporte:')}</p>
           <div class="settings-template-options">
             ${[
-              ['classic', T('🏛️ DIN 5008 Klassisch'), T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten-Fußzeile.')],
-              ['modern', T('💎 Modern'), T('Stilvolle Akzentleiste, Adress- und Datenkarten, hervorgehobener Brutto-Block.')],
-              ['minimal', T('✨ Minimal'), T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')],
+              ['classic', icon('landmark') + T('DIN 5008 Klassisch'), T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten-Fußzeile.')],
+              ['modern', icon('layout') + T('Modern'), T('Stilvolle Akzentleiste, Adress- und Datenkarten, hervorgehobener Brutto-Block.')],
+              ['minimal', icon('sparkles') + T('Minimal'), T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')],
             ].map(([value, title, text]) => `
             <label class="settings-template-option">
               <input type="radio" name="set-tpl" value="${value}" ${(comp.invoice_template || 'classic') === value ? 'checked' : ''}>
@@ -5157,7 +5160,7 @@ ${classicFooterHtml(letterComp)}
         </div>
         <!-- Company Logo Card -->
         <div class="card">
-          <div class="card-title">${T('🖼️ Firmenlogo (Rechnungskopf)')}</div>
+          <div class="card-title">${icon('image') + T('Firmenlogo (Rechnungskopf)')}</div>
           <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
             ${T('Laden Sie Ihr Firmenlogo hoch. Es wird automatisch in der Rechnungsvorschau und auf gedruckten PDFs (DIN 5008, Modern & Minimal) im Briefkopf dargestellt.')}
           </p>
@@ -5168,8 +5171,8 @@ ${classicFooterHtml(letterComp)}
             <div style="display:flex; flex-direction:column; gap:8px;">
               <input type="file" id="settings-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="handleLogoFileSelect(event)">
               <div style="display:flex; gap:8px;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('settings-logo-input').click()">${T('📁 Logo auswählen')}</button>
-                <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">${T('✕ Logo entfernen')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('settings-logo-input').click()">${icon('folder') + T('Logo auswählen')}</button>
+                <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">${icon('x') + T('Logo entfernen')}</button>
               </div>
               <span style="font-size:11px; color:#94a3b8;">${T('Format: PNG, JPG oder WebP (max. 5 MB). Wird automatisch für den Druck optimiert.')}</span>
               <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
@@ -5184,7 +5187,7 @@ ${classicFooterHtml(letterComp)}
           </div>
         </div>
         <div class="card" id="settings-accent-card">
-          <div class="card-title">${T('🖌️ Akzentfarbe')}</div>
+          <div class="card-title">${icon('palette') + T('Akzentfarbe')}</div>
           <p class="settings-card-hint">${T('Klassisch: Dokumenttitel und Linie am Zahlungshinweis. Modern: Kopfzeile, Überschriften und Gesamtbetrag. Minimal: Dokumenttitel. Sehr helle Farben sind gesperrt, damit der Ausdruck lesbar bleibt.')}</p>
           <div class="accent-swatches" role="radiogroup" aria-label="${T('Akzentfarbe')}">
             ${RechlyDocStyle.ACCENT_PRESETS.map(preset => `
@@ -5207,7 +5210,7 @@ ${classicFooterHtml(letterComp)}
         </div>
         <div class="card" id="settings-texts-card">
           <div class="settings-card-head">
-            <div class="card-title" style="margin:0;">${T('✉️ Texte')}</div>
+            <div class="card-title" style="margin:0;">${icon('mail') + T('Texte')}</div>
             <div class="filter-tabs" role="group" aria-label="${T('Dokumentart')}">
               <button type="button" class="filter-tab ${settingsTextKind === 'invoice' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'invoice'}" data-text-kind="invoice" onclick="setSettingsTextKind('invoice')">${T('Rechnungen')}</button>
               <button type="button" class="filter-tab ${settingsTextKind === 'offer' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'offer'}" data-text-kind="offer" onclick="setSettingsTextKind('offer')">${T('Angebote')}</button>
@@ -5255,7 +5258,7 @@ ${classicFooterHtml(letterComp)}
           </div>`).join('')}
         </div>
         <div class="card" id="settings-payment-card">
-          <div class="card-title">${T('💶 Zahlung')}</div>
+          <div class="card-title">${icon('euro') + T('Zahlung')}</div>
           <div class="form-grid">
             <div class="form-group">
               <label for="set-payment-days">${T('Zahlungsziel in Tagen')}</label>
@@ -5276,7 +5279,7 @@ ${classicFooterHtml(letterComp)}
         </div>
         <!-- Invoice Numbering Sequence & Format -->
         <div class="card" style="border: 1px solid #bfdbfe;">
-          <div class="card-title">${T('🔢 Rechnungsnummernkreis & Format')}</div>
+          <div class="card-title">${icon('hash') + T('Rechnungsnummernkreis & Format')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:14px;">
             ${T('Fortlaufende, einmalige Rechnungsnummern (§ 14 UStG). Passen Sie das Präfix, Datums-Platzhalter und den Zähler an.')}
           </p>
@@ -5322,20 +5325,20 @@ ${classicFooterHtml(letterComp)}
         <section class="settings-panel" id="settings-panel-ai" role="tabpanel" aria-labelledby="settings-tab-ai" data-settings-tab="ai" ${settingsTab === 'ai' ? '' : 'hidden'}>
         <!-- AI Engine Configuration Card -->
         <div class="card" style="border: 1px solid #bfdbfe;">
-          <div class="card-title">${T('🤖 KI-Modell & Anbieter wählen')}</div>
+          <div class="card-title">${icon('cpu') + T('KI-Modell & Anbieter wählen')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:16px;">
             ${T('Wählen Sie, welche künstliche Intelligenz für')} <b>${T('Text-zu-Rechnung')}</b> ${T('und Beleg-Assistenten genutzt wird.')}
           </p>
 
           <div class="ai-tabs">
             <button class="ai-tab-btn ${activeProvider === 'ollama' ? 'active' : ''}" onclick="selectAiTab('ollama')">
-              ${T('🖥️ Ollama (Lokal & Kostenlos)')}
+              ${icon('monitor') + T('Ollama (Lokal & Kostenlos)')}
             </button>
             <button class="ai-tab-btn ${activeProvider === 'openai' ? 'active' : ''}" onclick="selectAiTab('openai')">
-              ${T('⚡ OpenAI Cloud')}
+              ${icon('zap') + T('OpenAI Cloud')}
             </button>
             <button class="ai-tab-btn ${activeProvider === 'anthropic' ? 'active' : ''}" onclick="selectAiTab('anthropic')">
-              ${T('🧠 Anthropic Claude Cloud')}
+              ${icon('cpu') + T('Anthropic Claude Cloud')}
             </button>
           </div>
 
@@ -5343,14 +5346,14 @@ ${classicFooterHtml(letterComp)}
           <div id="ai-tab-content-ollama" style="display: ${activeProvider === 'ollama' ? 'block' : 'none'};">
             <!-- Hardware Detection Banner -->
             <div id="settings-hw-banner" class="hw-banner">
-              💻 <span>${T('Lade Systemhardware & Empfehlung…')}</span>
+              ${icon('monitor')}<span>${T('Lade Systemhardware & Empfehlung…')}</span>
             </div>
 
             <!-- Model Tiers Comparison Section -->
             <div id="ai-model-selector" style="margin-bottom: 20px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
                 <h4 style="font-size:14px; font-weight:700; color:var(--text);">${T('Verfügbare Rechly-Modellstufen (3B / 1.5B / 0.5B)')}</h4>
-                <button class="btn btn-secondary btn-sm" onclick="loadSettingsOllamaInfo()">${T('🔄 Status aktualisieren')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="loadSettingsOllamaInfo()">${icon('refresh') + T('Status aktualisieren')}</button>
               </div>
               <div id="settings-tiers-container">
                 <p style="font-size:12px; color:var(--text-muted);">${T('Prüfe installierte Ollama-Modelle…')}</p>
@@ -5371,7 +5374,7 @@ ${classicFooterHtml(letterComp)}
                 </div>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
-                <button class="btn btn-secondary btn-sm" onclick="testOllama()">${T('🔄 Verbindung prüfen')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="testOllama()">${icon('refresh') + T('Verbindung prüfen')}</button>
                 <div id="ollama-test-result" style="font-size:12px;"></div>
               </div>
             </div>
@@ -5384,7 +5387,7 @@ ${classicFooterHtml(letterComp)}
                 <label>${T('OpenAI API Key (sk-...)')}</label>
                 <div style="display:flex; gap:8px;">
                   <input type="password" id="ai-openai-key" value="${ai.openai_key || ''}" placeholder="sk-proj-..." style="flex:1;">
-                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-openai-key')">👁️</button>
+                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-openai-key')" aria-label="${T('Schlüssel anzeigen')}" title="${T('Schlüssel anzeigen')}">${icon('eye')}</button>
                   <button class="btn btn-secondary btn-sm" onclick="testOpenAi()">${T('Verbindung testen')}</button>
                 </div>
               </div>
@@ -5410,7 +5413,7 @@ ${classicFooterHtml(letterComp)}
                 <label>${T('Anthropic API Key (sk-ant-...)')}</label>
                 <div style="display:flex; gap:8px;">
                   <input type="password" id="ai-anthropic-key" value="${ai.anthropic_key || ''}" placeholder="sk-ant-api03-..." style="flex:1;">
-                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-anthropic-key')">👁️</button>
+                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-anthropic-key')" aria-label="${T('Schlüssel anzeigen')}" title="${T('Schlüssel anzeigen')}">${icon('eye')}</button>
                   <button class="btn btn-secondary btn-sm" onclick="testAnthropic()">${T('Verbindung testen')}</button>
                 </div>
               </div>
@@ -5433,7 +5436,7 @@ ${classicFooterHtml(letterComp)}
         <section class="settings-panel" id="settings-panel-data" role="tabpanel" aria-labelledby="settings-tab-data" data-settings-tab="data" ${settingsTab === 'data' ? '' : 'hidden'}>
         <!-- Language Card -->
         <div class="card" id="settings-language-card">
-          <div class="card-title">🌐 ${T('Sprache')} / Language</div>
+          <div class="card-title">${icon('globe')}${T('Sprache')} / Language</div>
           <p style="font-size:13px; color:#475569; margin-bottom:12px;">${T('Die App-Sprache gilt für Menüs, Ansichten und Meldungen. Die Dokumentsprache gilt für gedruckte Rechnungen, Angebote und Gutschriften sowie deren PDF. XRechnung- und ZUGFeRD-XML-Daten bleiben unverändert.')}</p>
           <div class="form-grid">
             <div class="form-group">
@@ -5448,25 +5451,25 @@ ${classicFooterHtml(letterComp)}
         </div>
         <!-- Move to Rechly: Web <-> Desktop Backup & Competitor Migration -->
         <div class="card" style="border: 1px solid #c7d2fe; background: linear-gradient(135deg, #eef2ff 0%, #ffffff 100%);">
-          <div class="card-title">${T('🔄 Daten-Umzug & Komplett-Backup (Web ⇄ Desktop)')}</div>
+          <div class="card-title">${icon('refresh') + T('Daten-Umzug & Komplett-Backup (Web ⇄ Desktop)')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:14px;">
             ${T('Importieren Sie Kunden, Produkte, Rechnungen und Ausgaben aus')} <b>${T('Lexware Office, sevdesk, FastBill, DATEV, XRechnung/ZUGFeRD')}</b> ${T('oder ziehen Sie mit einem Klick zwischen')} <b>${T('Rechly Cloud (Web)')}</b> ${T('und')} <b>Rechly Desktop</b> ${T('um.')}
           </p>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="showView('migration')">${T('🔄 Daten-Umzug & Import-Assistent öffnen')}</button>
-            <button class="btn btn-secondary" onclick="exportFullRechlyBackupJson()">${T('☁️ Komplett-Backup herunterladen (.json)')}</button>
+            <button class="btn btn-primary" onclick="showView('migration')">${icon('refresh') + T('Daten-Umzug & Import-Assistent öffnen')}</button>
+            <button class="btn btn-secondary" onclick="exportFullRechlyBackupJson()">${icon('download') + T('Komplett-Backup herunterladen (.json)')}</button>
           </div>
         </div>
         <!-- Database Backup & Restore -->
         <div class="card">
-          <div class="card-title">${T('💾 Lokale Daten & Sicherungen')}</div>
+          <div class="card-title">${icon('save') + T('Lokale Daten & Sicherungen')}</div>
           <p style="font-size:13px; color:#64748b; margin-bottom:16px;">
             ${T('Ihre Geschäftsdaten liegen in einer lokalen SQLite-Datenbank. Exportieren Sie regelmäßig eine passwortverschlüsselte Sicherung auf ein separates Laufwerk.')}
           </p>
           <div id="storage-status" role="status"></div>
           <div style="display:flex; gap:12px;">
-            <button class="btn btn-secondary" onclick="StorageUI.exportBackup()">${T('💾 Tresor-Backup exportieren…')}</button>
-            <button class="btn btn-secondary" onclick="importBackup()">${T('📂 Tresor aus Datei wiederherstellen…')}</button>
+            <button class="btn btn-secondary" onclick="StorageUI.exportBackup()">${icon('download') + T('Tresor-Backup exportieren…')}</button>
+            <button class="btn btn-secondary" onclick="importBackup()">${icon('upload') + T('Tresor aus Datei wiederherstellen…')}</button>
           </div>
         </div>
         </section>
@@ -5798,7 +5801,7 @@ ${classicFooterHtml(letterComp)}
       sheet.innerHTML = `
         <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; gap:10px;">
           <div><b>${T('Vorschau mit Musterdaten')}</b><div style="font-size:12px; color:#64748b;">${T('Noch nicht gespeicherte Einstellungen sind schon enthalten.')}</div></div>
-          <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${icon('x') + T('Schließen')}</button>
         </div>
         ${settingsPreviewHtml(settingsTextKind)}
       `;
@@ -5844,7 +5847,7 @@ ${classicFooterHtml(letterComp)}
 
       const hwBanner = document.getElementById('settings-hw-banner');
       if (hwBanner && profile) {
-        hwBanner.innerHTML = `${T('💻 Erkanntes System:')} <b>${esc(profile.cpuModel)}</b> • <b>${T('{0} GB RAM', [profile.totalRamGb])}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">⭐ ${esc(RECHLY_MODEL_FAMILY[profile.recommendedTier]?.name || T('Rechly-DE-3B (Flagship)'))}</span>`;
+        hwBanner.innerHTML = `${icon('monitor') + T('Erkanntes System:')} <b>${esc(profile.cpuModel)}</b> • <b>${T('{0} GB RAM', [profile.totalRamGb])}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">${icon('star')}${esc(RECHLY_MODEL_FAMILY[profile.recommendedTier]?.name || T('Rechly-DE-3B (Flagship)'))}</span>`;
       }
 
       const tiersContainer = document.getElementById('settings-tiers-container');
@@ -5863,21 +5866,21 @@ ${classicFooterHtml(letterComp)}
           let actionButtons = '';
 
           if (isActive) {
-            statusBadge = ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">' + T('Aktiv 🟢') + '</span>');
+            statusBadge = ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">' + T('Aktiv') + '</span>');
             actionButtons = `
               <button class="btn btn-sm" disabled style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">${T('Aktives Modell')}</button>
-              ${isInstalled ? `<button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${T('🗑️ Entfernen')}</button>` : ''}
+              ${isInstalled ? `<button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${icon('trash') + T('Entfernen')}</button>` : ''}
             `;
           } else if (isInstalled) {
-            statusBadge = ('<span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; border:1px solid #cbd5e1;">' + T('Installiert (Bereit) ⚪') + '</span>');
+            statusBadge = ('<span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; border:1px solid #cbd5e1;">' + T('Installiert (Bereit)') + '</span>');
             actionButtons = `
-              <button class="btn btn-primary btn-sm" onclick="activateModelTier('${tier.id}')">${T('⚡ 1-Klick Aktivieren')}</button>
-              <button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${T('🗑️ Entfernen')}</button>
+              <button class="btn btn-primary btn-sm" onclick="activateModelTier('${tier.id}')">${icon('zap') + T('1-Klick Aktivieren')}</button>
+              <button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${icon('trash') + T('Entfernen')}</button>
             `;
           } else {
-            statusBadge = ('<span class="badge" style="background:#fef2f2; color:#b91c1c; font-weight:600; border:1px solid #fecaca;">' + T('Nicht geladen 📥') + '</span>');
+            statusBadge = ('<span class="badge" style="background:#fef2f2; color:#b91c1c; font-weight:600; border:1px solid #fecaca;">' + T('Nicht geladen') + '</span>');
             actionButtons = `
-              <button class="btn btn-primary btn-sm" ${!status.connected ? `disabled title="${T('Ollama muss laufen')}"` : ''} onclick="downloadModelTier('${tier.id}')">${T('📥 Herunterladen')}</button>
+              <button class="btn btn-primary btn-sm" ${!status.connected ? `disabled title="${T('Ollama muss laufen')}"` : ''} onclick="downloadModelTier('${tier.id}')">${icon('download') + T('Herunterladen')}</button>
             `;
           }
 
@@ -5888,14 +5891,14 @@ ${classicFooterHtml(letterComp)}
                   <div class="tier-card-title">
                     ${esc(tier.name)}
                     <span class="tier-badge-tag tag-${tier.id.replace('.', '')}">${tier.tag}</span>
-                    ${isRecommended ? ('<span class="hw-badge-rec">' + T('⭐ Empfohlen') + '</span>') : ''}
+                    ${isRecommended ? ('<span class="hw-badge-rec">' + icon('star') + T('Empfohlen') + '</span>') : ''}
                   </div>
                   <div class="tier-badge-highlight">${esc(tier.badge)}</div>
                 </div>
                 <div>${statusBadge}</div>
               </div>
               <div class="tier-meta">
-                <div class="tier-meta-item"><span>📐 <b>${esc(tier.paramSize)}</b></span> • <span>${T('💾 Download:')} <b>${esc(tier.downloadSize)}</b></span> • <span>🧠 RAM: <b>${esc(tier.ramRequired)}</b></span></div>
+                <div class="tier-meta-item"><span>${icon('ruler')}<b>${esc(tier.paramSize)}</b></span> • <span>${icon('download') + T('Download:')} <b>${esc(tier.downloadSize)}</b></span> • <span>${icon('cpu')}RAM: <b>${esc(tier.ramRequired)}</b></span></div>
               </div>
               <div class="tier-desc">${esc(tier.description)}</div>
               <div class="tier-rec-hw"><b>${T('Empfohlen für:')}</b> ${esc(tier.recommendedFor)}</div>
@@ -6002,16 +6005,16 @@ ${classicFooterHtml(letterComp)}
     async function testOllama() {
       const host = document.getElementById('ai-ollama-host')?.value || 'http://localhost:11434';
       const out = document.getElementById('ollama-test-result');
-      out.innerHTML = T('⏳ Prüfe lokale Ollama-Verbindung...');
+      out.innerHTML = icon('clock') + T('Prüfe lokale Ollama-Verbindung...');
       try {
         const res = await window.rechly.checkOllama(host);
         if (res.connected) {
-          out.innerHTML = `<span style="color:#15803d; font-weight:600;">${T('✅ Ollama aktiv! Verfügbare Modelle:')} ${(res.models || []).join(', ') || T('keine')}</span>`;
+          out.innerHTML = `<span style="color:#15803d; font-weight:600;">${icon('check') + T('Ollama aktiv! Verfügbare Modelle:')} ${(res.models || []).join(', ') || T('keine')}</span>`;
         } else {
-          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${T('❌ Keine Verbindung:')} ${res.error || T('Server offline')}${T('. Führe \'ollama serve\' aus.')}</span>`;
+          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${icon('x') + T('Keine Verbindung:')} ${res.error || T('Server offline')}${T('. Führe \'ollama serve\' aus.')}</span>`;
         }
       } catch (err) {
-        out.innerHTML = `<span style="color:#ef4444;">${T('❌ Fehler: {0}', [err.message])}</span>`;
+        out.innerHTML = `<span style="color:#ef4444;">${icon('x') + T('Fehler: {0}', [err.message])}</span>`;
       }
     }
 
@@ -6019,16 +6022,16 @@ ${classicFooterHtml(letterComp)}
       const key = document.getElementById('ai-openai-key')?.value;
       const model = document.getElementById('ai-openai-model')?.value || 'gpt-4o-mini';
       const out = document.getElementById('openai-test-result');
-      out.innerHTML = T('⏳ Prüfe OpenAI API-Key...');
+      out.innerHTML = icon('clock') + T('Prüfe OpenAI API-Key...');
       try {
         const res = await window.rechly.testOpenAi(key, model);
         if (res.success) {
-          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + T('✅ OpenAI Verbindung erfolgreich!') + '</span>');
+          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + icon('check') + T('OpenAI Verbindung erfolgreich!') + '</span>');
         } else {
-          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${T('❌ Fehler: {0}', [res.error])}</span>`;
+          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${icon('x') + T('Fehler: {0}', [res.error])}</span>`;
         }
       } catch (err) {
-        out.innerHTML = `<span style="color:#ef4444;">${T('❌ Fehler: {0}', [err.message])}</span>`;
+        out.innerHTML = `<span style="color:#ef4444;">${icon('x') + T('Fehler: {0}', [err.message])}</span>`;
       }
     }
 
@@ -6036,16 +6039,16 @@ ${classicFooterHtml(letterComp)}
       const key = document.getElementById('ai-anthropic-key')?.value;
       const model = document.getElementById('ai-anthropic-model')?.value || 'claude-3-5-sonnet-20241022';
       const out = document.getElementById('anthropic-test-result');
-      out.innerHTML = T('⏳ Prüfe Anthropic Claude API-Key...');
+      out.innerHTML = icon('clock') + T('Prüfe Anthropic Claude API-Key...');
       try {
         const res = await window.rechly.testAnthropic(key, model);
         if (res.success) {
-          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + T('✅ Anthropic Claude Verbindung erfolgreich!') + '</span>');
+          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + icon('check') + T('Anthropic Claude Verbindung erfolgreich!') + '</span>');
         } else {
-          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${T('❌ Fehler: {0}', [res.error])}</span>`;
+          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${icon('x') + T('Fehler: {0}', [res.error])}</span>`;
         }
       } catch (err) {
-        out.innerHTML = `<span style="color:#ef4444;">${T('❌ Fehler: {0}', [err.message])}</span>`;
+        out.innerHTML = `<span style="color:#ef4444;">${icon('x') + T('Fehler: {0}', [err.message])}</span>`;
       }
     }
 
@@ -6255,7 +6258,7 @@ ${classicFooterHtml(letterComp)}
       document.getElementById('onb-error').innerText = '';
       document.getElementById('onb-back').style.visibility = onb.step === 0 ? 'hidden' : 'visible';
       const next = document.getElementById('onb-next');
-      next.innerText = onbStepId() === 'welcome' ? T('Einrichtung starten') : onbStepId() === 'done' ? T('Rechly starten 🚀') : T('Weiter');
+      next.innerText = onbStepId() === 'welcome' ? T('Einrichtung starten') : onbStepId() === 'done' ? T('Rechly starten') : T('Weiter');
       next.disabled = false;
 
       const body = document.getElementById('onb-body');
@@ -6276,18 +6279,18 @@ ${classicFooterHtml(letterComp)}
 
     function renderOnbWelcome() {
       const features = [
-        ['📄', T('Rechnungen & Angebote'), T('Rechnungen mit fortlaufenden Nummern erstellen, Angebote mit einem Klick umwandeln, Status verfolgen.')],
-        ['🏛️', T('E-Rechnung & DATEV'), T('XRechnung 3.0, ZUGFeRD 2.3 (PDF/A-3) und DATEV-Buchungsstapel für Ihre Steuerberatung.')],
-        ['🤖', T('KI-Schnellerfassung'), T('Rechnung als Satz eintippen, die KI füllt den Entwurf aus. Lokal mit Rechly-DE-3B oder per Cloud.')],
-        ['🔒', T('Lokal gespeichert'), T('Keine Anmeldung, kein Cloud-Server: Ihre Daten liegen in einer Datei auf diesem Gerät. Internet brauchen nur die optionale Cloud-KI und die Update-Prüfung.')],
+        [icon('file'), T('Rechnungen & Angebote'), T('Rechnungen mit fortlaufenden Nummern erstellen, Angebote mit einem Klick umwandeln, Status verfolgen.')],
+        [icon('landmark'), T('E-Rechnung & DATEV'), T('XRechnung 3.0, ZUGFeRD 2.3 (PDF/A-3) und DATEV-Buchungsstapel für Ihre Steuerberatung.')],
+        [icon('sparkles'), T('KI-Schnellerfassung'), T('Rechnung als Satz eintippen, die KI füllt den Entwurf aus. Lokal mit Rechly-DE-3B oder per Cloud.')],
+        [icon('lock'), T('Lokal gespeichert'), T('Keine Anmeldung, kein Cloud-Server: Ihre Daten liegen in einer Datei auf diesem Gerät. Internet brauchen nur die optionale Cloud-KI und die Update-Prüfung.')],
       ];
       return `
         <div class="onb-title" style="display:flex; align-items:center; gap:12px;">
           <img class="onb-brand-logo" src="logo.png" alt="Rechly" width="44" height="44" style="border-radius:10px; object-fit:contain; background:#fff; border:1px solid #e2e8f0; flex-shrink:0;">
-          <span>${T('Willkommen bei Rechly 👋')}</span>
+          <span>${T('Willkommen bei Rechly')}</span>
         </div>
         <div class="onb-language" role="group" aria-label="Sprache / Language" style="display:flex; align-items:center; gap:8px; margin:-4px 0 12px;">
-          <span style="font-size:12px; font-weight:600; color:#475569;">🌐 Sprache / Language:</span>
+          <span style="font-size:12px; font-weight:600; color:#475569;">${icon('globe')}Sprache / Language:</span>
           <button type="button" class="btn btn-sm ${RechlyI18n.uiLanguage === 'en' ? 'btn-secondary' : 'btn-primary'}" aria-pressed="${RechlyI18n.uiLanguage !== 'en'}" onclick="onbSetLanguage('de')">Deutsch</button>
           <button type="button" class="btn btn-sm ${RechlyI18n.uiLanguage === 'en' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${RechlyI18n.uiLanguage === 'en'}" onclick="onbSetLanguage('en')">English</button>
         </div>
@@ -6299,7 +6302,7 @@ ${classicFooterHtml(letterComp)}
         </div>
         <div class="onb-section" style="margin-top:20px; display:flex; align-items:center; justify-content:space-between; gap:16px;">
           <p>${T('Sie nutzen Rechly bereits auf einem anderen Gerät? Stellen Sie Ihr Backup wieder her, dann sind Ihre Firmendaten schon ausgefüllt.')}</p>
-          <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onbRestoreBackup()">${T('📂 Backup wiederherstellen…')}</button>
+          <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onbRestoreBackup()">${icon('upload') + T('Backup wiederherstellen…')}</button>
         </div>
       `;
     }
@@ -6334,7 +6337,7 @@ ${classicFooterHtml(letterComp)}
         <div class="onb-lead">${T('Rechly braucht keine Systemberechtigungen wie Kamera, Mikrofon, Kontakte oder Standort. Bitte bestätigen Sie, wie Ihre Daten behandelt werden.')}</div>
 
         <div class="onb-section">
-          <h4>${T('💾 Lokale Speicherung')} <span style="color:var(--danger)">*</span></h4>
+          <h4>${icon('save') + T('Lokale Speicherung')} <span style="color:var(--danger)">*</span></h4>
           <p>${T('Rechnungen, Kunden und Einstellungen werden in dieser lokalen SQLite-Datenbank gespeichert. Die Geschäftsdatenbank ist nicht verschlüsselt; nutzen Sie FileVault oder BitLocker zum Schutz Ihres Geräts:')}</p>
           <span class="onb-path">${esc(onb.info?.vaultPath || 'rechly.sqlite')}</span>
           <label class="onb-check">
@@ -6344,7 +6347,7 @@ ${classicFooterHtml(letterComp)}
         </div>
 
         <div class="onb-section">
-          <h4>${T('🌐 Internetzugriff')}</h4>
+          <h4>${icon('globe') + T('Internetzugriff')}</h4>
           <p>${T('Rechly funktioniert ohne Internet. Eine Verbindung wird nur für Folgendes genutzt: die lokale KI über')} <code>localhost</code>${T(', den einmaligen Download des KI-Modells und – falls Sie es unten erlauben – Cloud-KI-Anbieter.')}</p>
           <label class="onb-check">
             <input type="checkbox" id="onb-cloud" ${onb.cloudOptIn ? 'checked' : ''} onchange="onb.cloudOptIn = this.checked; if (!this.checked && onb.aiChoice !== 'ollama') onb.aiChoice = 'ollama';">
@@ -6353,7 +6356,7 @@ ${classicFooterHtml(letterComp)}
         </div>
 
         <div class="onb-section">
-          <h4>${T('📁 Dateizugriff')}</h4>
+          <h4>${icon('folder') + T('Dateizugriff')}</h4>
           <p>${T('PDFs, XRechnungen, DATEV-Exporte und Backups werden nur dort gespeichert, wo Sie es im Speichern-Dialog auswählen. Rechly liest oder schreibt keine anderen Dateien.')}</p>
         </div>
       `;
@@ -6463,10 +6466,10 @@ ${classicFooterHtml(letterComp)}
 
     async function onbTestCloud() {
       const key = onb.cloudKey[onb.aiChoice];
-      onb.cloudTest = T('⏳ Prüfe Verbindung…');
+      onb.cloudTest = T('Prüfe Verbindung…');
       renderOnboarding();
       const res = onb.aiChoice === 'openai' ? await window.rechly.testOpenAi(key) : await window.rechly.testAnthropic(key);
-      onb.cloudTest = res.success ? T('✅ Verbindung erfolgreich') : `❌ ${res.error}`;
+      onb.cloudTest = res.success ? T('Verbindung erfolgreich') : T('Fehler: {0}', [res.error]);
       renderOnboarding();
     }
 
@@ -6478,16 +6481,16 @@ ${classicFooterHtml(letterComp)}
       const profile = onb.systemProfile;
       const cloudDisabled = !onb.cloudOptIn;
       const choices = [
-        ['ollama', T('🖥️ Lokale KI (Ollama)'), T('Empfohlen. Läuft direkt auf Ihrem Rechner, Rechnungstexte werden nicht an einen KI-Anbieter gesendet.')],
-        ['openai', T('⚡ OpenAI'), T('Cloud. Benötigt einen API-Key.')],
-        ['anthropic', T('🧠 Anthropic Claude'), T('Cloud. Benötigt einen API-Key.')],
+        ['ollama', icon('monitor') + T('Lokale KI (Ollama)'), T('Empfohlen. Läuft direkt auf Ihrem Rechner, Rechnungstexte werden nicht an einen KI-Anbieter gesendet.')],
+        ['openai', icon('zap') + T('OpenAI'), T('Cloud. Benötigt einen API-Key.')],
+        ['anthropic', icon('cpu') + T('Anthropic Claude'), T('Cloud. Benötigt einen API-Key.')],
       ];
 
       let detail = '';
       if (onb.aiChoice === 'ollama') {
         let runtimeRow = '';
         if (!o) {
-          runtimeRow = `<p class="onb-hint" style="margin-bottom:12px;">${T('⏳ Prüfe installierte Komponenten…')}</p>`;
+          runtimeRow = `<p class="onb-hint" style="margin-bottom:12px;">${icon('clock') + T('Prüfe installierte Komponenten…')}</p>`;
         } else if (!o.installed) {
           runtimeRow = `
             <div style="background:#fffbeb; border:1px solid #fef3c7; border-radius:var(--radius); padding:12px 16px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;">
@@ -6505,7 +6508,7 @@ ${classicFooterHtml(letterComp)}
                 <b>${T('Ollama starten')}</b>
                 <div style="font-size:12px; color:#92400e; margin-top:2px;">${T('Der lokale KI-Dienst ist installiert, aber aktuell offline.')}</div>
               </div>
-              <button class="btn btn-primary btn-sm" ${onb.launching ? 'disabled' : ''} onclick="onbLaunchOllama()">${onb.launching ? T('⏳ Starte…') : T('Dienst starten')}</button>
+              <button class="btn btn-primary btn-sm" ${onb.launching ? 'disabled' : ''} onclick="onbLaunchOllama()">${onb.launching ? icon('clock') + T('Starte…') : T('Dienst starten')}</button>
             </div>
           `;
         }
@@ -6514,7 +6517,7 @@ ${classicFooterHtml(letterComp)}
         const hwBanner = `
           <div class="hw-banner">
             <div>
-              ${T('💻 Erkanntes System:')} <b>${esc(profile?.cpuModel || T('Prozessor'))}</b> • <b>${profile?.totalRamGb ?? '?'} ${T('GB RAM')}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">⭐ ${esc(recommendedTierObj.name)}</span>
+              ${icon('monitor') + T('Erkanntes System:')} <b>${esc(profile?.cpuModel || T('Prozessor'))}</b> • <b>${profile?.totalRamGb ?? '?'} ${T('GB RAM')}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">${icon('star')}${esc(recommendedTierObj.name)}</span>
               <div style="font-size:11.5px; margin-top:3px; color:#15803d;">${esc(profile?.recommendationReason || '')}</div>
             </div>
           </div>
@@ -6545,16 +6548,16 @@ ${classicFooterHtml(letterComp)}
               } else if (isInstalled) {
                 actionHtml = `
                   <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-                    <span style="color:#15803d; font-weight:700; font-size:12px;">${T('✅ Installiert')}</span>
+                    <span style="color:#15803d; font-weight:700; font-size:12px;">${icon('check') + T('Installiert')}</span>
                     ${isActive
-                      ? ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700;">' + T('🟢 Aktiv') + '</span>')
+                      ? ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700;">' + T('Aktiv') + '</span>')
                       : `<button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); onbActivateTier('${tier.id}')">${T('Aktivieren')}</button>`}
                   </div>
                 `;
               } else {
                 actionHtml = `
                   <button class="btn btn-primary btn-sm" style="width:100%;" ${!o?.connected ? `disabled title="${T('Ollama starten')}"` : ''} onclick="event.stopPropagation(); onbPullTierModel('${tier.id}')">
-                    ${T('📥 Herunterladen ({0})', [tier.downloadSize])}
+                    ${icon('download') + T('Herunterladen ({0})', [tier.downloadSize])}
                   </button>
                 `;
               }
@@ -6567,15 +6570,15 @@ ${classicFooterHtml(letterComp)}
                         <input type="radio" name="onb-tier-sel" ${isSelected ? 'checked' : ''} style="cursor:pointer;" onchange="onb.selectedTier = '${tier.id}'; renderOnboarding();">
                         <span>${esc(tier.name)}</span>
                       </div>
-                      ${isRecommended ? ('<span class="hw-badge-rec" style="margin-top:4px;">' + T('⭐ Empfohlen für Ihr Gerät') + '</span>') : ''}
+                      ${isRecommended ? ('<span class="hw-badge-rec" style="margin-top:4px;">' + icon('star') + T('Empfohlen für Ihr Gerät') + '</span>') : ''}
                     </div>
                     <span class="tier-badge-tag tag-${tier.id.replace('.', '')}">${tier.tag}</span>
                   </div>
                   <div class="tier-badge-highlight">${esc(tier.badge)}</div>
                   <div class="tier-meta">
-                    <div class="tier-meta-item">📐 <b>${esc(tier.paramSize)}</b></div>
-                    <div class="tier-meta-item">${T('💾 Download:')} <b>${esc(tier.downloadSize)}</b></div>
-                    <div class="tier-meta-item">🧠 RAM: <b>${esc(tier.ramRequired)}</b></div>
+                    <div class="tier-meta-item">${icon('ruler')}<b>${esc(tier.paramSize)}</b></div>
+                    <div class="tier-meta-item">${icon('download') + T('Download:')} <b>${esc(tier.downloadSize)}</b></div>
+                    <div class="tier-meta-item">${icon('cpu')}RAM: <b>${esc(tier.ramRequired)}</b></div>
                   </div>
                   <div class="tier-desc">${esc(tier.description)}</div>
                   <div class="tier-rec-hw"><b>${T('Geeignet für:')}</b> ${esc(tier.recommendedFor)}</div>
@@ -6594,7 +6597,7 @@ ${classicFooterHtml(letterComp)}
           ${tierCards}
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
             <span class="onb-hint">${T('Tipp: Sie können das Modell auch später jederzeit unter „Einstellungen & KI“ mit einem Klick wechseln oder nachladen.')}</span>
-            <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onb.ollama = null; onbRefreshOllama();">${T('🔄 Erneut prüfen')}</button>
+            <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onb.ollama = null; onbRefreshOllama();">${icon('refresh') + T('Erneut prüfen')}</button>
           </div>
         `;
       } else {
@@ -6664,8 +6667,8 @@ ${classicFooterHtml(letterComp)}
             </div>
             <div>
               <input type="file" id="onb-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="onbHandleLogoSelect(event)">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('onb-logo-input').click()">${T('📁 Logo auswählen')}</button>
-              ${c.logo_base64 ? `<button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444; margin-left:6px;" onclick="onbRemoveLogo()">✕</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('onb-logo-input').click()">${icon('folder') + T('Logo auswählen')}</button>
+              ${c.logo_base64 ? `<button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444; margin-left:6px;" onclick="onbRemoveLogo()" aria-label="${T('Logo entfernen')}">${icon('x')}</button>` : ''}
             </div>
           </div>
         </div>
@@ -6722,13 +6725,13 @@ ${classicFooterHtml(letterComp)}
         : T('{0} (Cloud) ist ausgewählt.', [onb.aiChoice === 'openai' ? 'OpenAI' : T('Anthropic Claude')]);
       const hasSamples = (currentStore.invoices || []).some(i => i.id === 'inv-sample-1') || (currentStore.clients || []).some(c => c.id === 'client-sample-1');
       return `
-        <div class="onb-title">${T('Alles bereit! 🎉')}</div>
+        <div class="onb-title">${T('Alles bereit!')}</div>
         <div class="onb-lead">${T('Rechly ist eingerichtet. Hier ist eine Zusammenfassung:')}</div>
         <ul class="onb-checklist">
-          <li><span class="state">✅</span><div class="text"><b>${T('Lokaler Tresor')}</b><small>${esc(onb.info?.vaultPath || '')}</small></div></li>
-          <li><span class="state">${onb.cloudOptIn ? '🌐' : '🔒'}</span><div class="text"><b>${T('Cloud-KI')} ${onb.cloudOptIn ? T('erlaubt') : T('nicht erlaubt')}</b><small>${onb.cloudOptIn ? T('Änderbar unter „Einstellungen & KI“.') : T('Es verlassen keine Rechnungsdaten Ihr Gerät.')}</small></div></li>
-          <li><span class="state">${onb.aiChoice !== 'ollama' || isInstalled ? '✅' : '⚠️'}</span><div class="text"><b>${T('KI-Schnellerfassung')}</b><small>${aiText}</small></div></li>
-          <li><span class="state">✅</span><div class="text"><b>${esc(onb.company.name)}</b><small>${esc(onb.company.address_line1)}, ${esc(onb.company.postal_code)} ${esc(onb.company.city)}</small></div></li>
+          <li><span class="state">${icon('check')}</span><div class="text"><b>${T('Lokaler Tresor')}</b><small>${esc(onb.info?.vaultPath || '')}</small></div></li>
+          <li><span class="state">${onb.cloudOptIn ? icon('globe') : icon('lock')}</span><div class="text"><b>${T('Cloud-KI')} ${onb.cloudOptIn ? T('erlaubt') : T('nicht erlaubt')}</b><small>${onb.cloudOptIn ? T('Änderbar unter „Einstellungen & KI“.') : T('Es verlassen keine Rechnungsdaten Ihr Gerät.')}</small></div></li>
+          <li><span class="state">${onb.aiChoice !== 'ollama' || isInstalled ? icon('check') : icon('alert')}</span><div class="text"><b>${T('KI-Schnellerfassung')}</b><small>${aiText}</small></div></li>
+          <li><span class="state">${icon('check')}</span><div class="text"><b>${esc(onb.company.name)}</b><small>${esc(onb.company.address_line1)}, ${esc(onb.company.postal_code)} ${esc(onb.company.city)}</small></div></li>
         </ul>
         ${hasSamples ? `
         <label class="onb-check" style="margin-top:18px;">
