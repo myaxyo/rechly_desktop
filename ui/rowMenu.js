@@ -1,6 +1,6 @@
 /**
  * "Mehr" menu for table rows: a small button that opens a list of less frequent actions.
- * RechlyRowMenu.html(items, menuLabel) returns the markup; one set of document listeners
+ * RechlyRowMenu.html(items, menuLabel, { buttonClass }) returns the markup; one set of document listeners
  * handles opening, closing, arrow keys, Escape and clicks outside for every menu on the page.
  * Items: { label, icon, action, danger? } — label is plain text (escaped here), action is the
  * inline handler code (the same form the rest of the renderer uses in onclick attributes).
@@ -11,13 +11,13 @@
   const iconHtml = (name) => (root && root.RechlyIcons ? root.RechlyIcons.icon(name) : "");
   let seq = 0;
 
-  function html(items, menuLabel) {
+  function html(items, menuLabel, opts) {
     const list = (items || []).filter(Boolean);
     if (!list.length) return "";
     const id = `row-menu-${++seq}`;
     const label = escapeText(menuLabel);
     return `<div class="row-menu">`
-      + `<button type="button" class="btn btn-secondary btn-sm btn-icon row-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}" aria-label="${label}" title="${label}">${iconHtml("more")}</button>`
+      + `<button type="button" class="${escapeText((opts && opts.buttonClass) || "btn btn-secondary btn-sm btn-icon")} row-menu-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="${id}" aria-label="${label}" title="${label}">${iconHtml("more")}</button>`
       + `<div class="row-menu-list" id="${id}" role="menu" aria-label="${label}" hidden>`
       + list.map((item) => `<button type="button" role="menuitem" tabindex="-1" class="row-menu-item${item.danger ? " danger" : ""}" onclick="${escapeText(item.action)}">${iconHtml(item.icon)}<span>${escapeText(item.label)}</span></button>`).join("")
       + `</div></div>`;

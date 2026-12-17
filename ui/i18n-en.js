@@ -1832,5 +1832,6 @@
   "Datei entfernen": "Remove file",
   "Als bezahlt": "Mark as paid",
   "Weitere Aktionen für {0}": "More actions for {0}",
-  "Angebot / Kunde": "Quote / client"
+  "Angebot / Kunde": "Quote / client",
+  "KI-Modell wechseln (aktuell: {0})": "Change AI model (current: {0})"
 });

@@ -1068,26 +1068,22 @@
           <div style="display:flex; gap:8px; align-items:center;">
             ${isEditing && !isOffer && inv ? `
               <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${icon('printer') + T('PDF Vorschau')}</button>
-              <button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">${icon('paperclip')}ZUGFeRD (PDF)</button>
-              <button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${icon('file') + T('XRechnung (XML)')}</button>
-              <button class="btn btn-secondary" onclick="duplicateInvoice('${inv.id}')">${icon('copy') + T('Duplizieren')}</button>
+              ${window.RechlyRowMenu.html([
+                { label: 'ZUGFeRD (PDF)', icon: 'paperclip', action: `exportZugferd('${inv.id}')` },
+                { label: T('XRechnung (XML)'), icon: 'code', action: `exportXRechnung('${inv.id}')` },
+                { label: T('Duplizieren'), icon: 'copy', action: `duplicateInvoice('${inv.id}')` },
+              ], T('Weitere Aktionen für {0}', [docNumber || T('Ohne Nummer')]), { buttonClass: 'btn btn-secondary btn-icon page-menu-btn' })}
             ` : ''}
             <button class="btn btn-secondary" onclick="showView('${backView}')">${T('Zurück zur Übersicht')}</button>
           </div>
         </div>
 
         <!-- AI Text-to-Invoice Bar -->
-        <div class="card" style="background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%); border: 1px solid #bfdbfe;">
-          <div style="display:flex; align-items:center; justify-content:space-between">
-            <span style="font-weight:700; font-size:13px; color:#1e40af">
-              ${icon('sparkles') + T('KI-Schnellerfassung mit')} <code>${aiLabel}</code>:
-            </span>
-            <span style="font-size:11px; color:#64748b;"><a href="#" onclick="openSettingsTab('ai')">${T('KI-Modell wechseln ↗')}</a></span>
-          </div>
-          <div style="display:flex; gap:8px; margin-top:8px;">
-            <input type="text" id="ai-quick-text" style="flex:1; padding:9px 14px; border:1px solid #93c5fd; border-radius:6px; font-size:13px; outline:none;" placeholder="${T('z. B. Rechnung an Müller GmbH: 10 Std. Beratung à 120€ und Hosting 250€, zahlbar in 14 Tagen mit 2% Skonto')}">
-            <button class="btn btn-primary" id="ai-quick-btn" onclick="executeAiQuickFill()">${T('Ausfüllen')}</button>
-          </div>
+        <div class="ai-bar">
+          <label class="ai-bar-label" for="ai-quick-text">${icon('sparkles')}${T('KI-Schnellerfassung')}</label>
+          <input type="text" id="ai-quick-text" placeholder="${T('z. B. Rechnung an Müller GmbH: 10 Std. Beratung à 120€ und Hosting 250€, zahlbar in 14 Tagen mit 2% Skonto')}">
+          <button class="btn btn-primary" id="ai-quick-btn" onclick="executeAiQuickFill()">${T('Ausfüllen')}</button>
+          <button type="button" class="btn btn-secondary btn-icon ai-bar-settings" onclick="openSettingsTab('ai')" title="${esc(T('KI-Modell wechseln (aktuell: {0})', [aiLabel]))}" aria-label="${esc(T('KI-Modell wechseln (aktuell: {0})', [aiLabel]))}">${icon('sliders')}</button>
         </div>
 
         <div class="card">
@@ -1233,15 +1229,16 @@
             </div>` : ''}
           </div>
           <table id="inv-items-table">
+            <colgroup><col class="c-select"><col class="c-desc"><col class="c-qty"><col class="c-unit"><col class="c-price"><col class="c-vat"><col class="c-actions"></colgroup>
             <thead>
               <tr>
-                <th style="width:32px; text-align:center;"><input type="checkbox" id="inv-items-select-all" aria-label="${T('Alle Positionen auswählen')}" onchange="toggleAllInvoiceItems(this.checked)"></th>
-                <th style="width:43%">${T('Beschreibung')}</th>
-                <th>${T('Menge')}</th>
+                <th style="text-align:center;"><input type="checkbox" id="inv-items-select-all" aria-label="${T('Alle Positionen auswählen')}" onchange="toggleAllInvoiceItems(this.checked)"></th>
+                <th>${T('Beschreibung')}</th>
+                <th class="numeric">${T('Menge')}</th>
                 <th>${T('Einheit')}</th>
-                <th id="inv-price-header">${editorPriceMode === 'gross' ? T('Einzelpreis brutto (€)') : T('Einzelpreis (€)')}</th>
-                <th>${T('MwSt %')}</th>
-                <th>${T('Aktion')}</th>
+                <th class="numeric" id="inv-price-header">${editorPriceMode === 'gross' ? T('Einzelpreis brutto (€)') : T('Einzelpreis (€)')}</th>
+                <th class="numeric">${T('MwSt %')}</th>
+                <th><span class="sr-only">${T('Aktion')}</span></th>
               </tr>
             </thead>
             <tbody id="inv-items-body">
@@ -1425,21 +1422,21 @@
         <tr${isPlaceholder ? ' data-placeholder="1"' : ''}${isDiscount ? ' data-discount="1"' : ''}>
           <td style="text-align:center;"><input type="checkbox" class="item-select-cb" aria-label="${T('Position auswählen')}" onchange="updateInvoiceItemBulkBar()"></td>
           <td>
-            <input type="text" class="item-desc" value="${esc(item.description || '')}" style="width:100%">
-            <textarea class="item-long-desc" rows="${Math.min(6, Math.max(1, String(item.long_description || '').split('\n').length))}" maxlength="2000" aria-label="${T('Positionsbeschreibung (optional)')}" placeholder="${T('Beschreibung (optional, z. B. Artikel- oder EAN-Nr.) – erscheint unter der Bezeichnung')}" style="width:100%; margin-top:4px; font-size:12px; resize:vertical; font-family:inherit;">${esc(item.long_description || '')}</textarea>
-            <div class="item-period-row" style="margin-top:4px; display:flex; align-items:center; gap:6px; font-size:11px; color:#64748b;">
+            <input type="text" class="item-desc line-input" aria-label="${T('Bezeichnung')}" value="${esc(item.description || '')}">
+            <textarea class="item-long-desc line-input" rows="${Math.min(6, Math.max(1, String(item.long_description || '').split('\n').length))}" maxlength="2000" aria-label="${T('Positionsbeschreibung (optional)')}" placeholder="${T('Beschreibung (optional, z. B. Artikel- oder EAN-Nr.) – erscheint unter der Bezeichnung')}">${esc(item.long_description || '')}</textarea>
+            <div class="item-period-row">
               <span>${T('Leistungszeitraum (optional):')}</span>
-              <input type="date" class="item-delivery-date" value="${esc(dDate)}" title="${T('Leistungsdatum von')}" style="font-size:11px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px; max-width:130px;">
+              <input type="date" class="item-delivery-date line-input" value="${esc(dDate)}" title="${T('Leistungsdatum von')}" aria-label="${T('Leistungsdatum von')}">
               <span>–</span>
-              <input type="date" class="item-delivery-until" value="${esc(dUntil)}" title="${T('Leistungsdatum bis')}" style="font-size:11px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px; max-width:130px;">
+              <input type="date" class="item-delivery-until line-input" value="${esc(dUntil)}" title="${T('Leistungsdatum bis')}" aria-label="${T('Leistungsdatum bis')}">
             </div>
           </td>
-          <td><input type="text" inputmode="decimal" class="item-qty" value="${esc(qty)}" style="width:70px" oninput="calculateTotals()"></td>
-          <td><input type="text" class="item-unit" value="${esc(unit)}" style="width:80px"></td>
-          <td><input type="text" inputmode="decimal" class="item-price" value="${esc(price)}" placeholder="${isDiscount ? '-50,00' : '0,00'}" step="0.01" style="width:90px" oninput="calculateTotals()"></td>
-          <td><input type="text" inputmode="decimal" class="item-vat" value="${esc(vat)}" style="width:70px" oninput="calculateTotals()"></td>
+          <td><input type="text" inputmode="decimal" class="item-qty line-input num" aria-label="${T('Menge')}" value="${esc(qty)}" oninput="calculateTotals()"></td>
+          <td><input type="text" class="item-unit line-input" aria-label="${T('Einheit')}" value="${esc(unit)}"></td>
+          <td><input type="text" inputmode="decimal" class="item-price line-input num" value="${esc(price)}" placeholder="${isDiscount ? '-50,00' : '0,00'}" step="0.01" aria-label="${T('Einzelpreis (€)')}" oninput="calculateTotals()"></td>
+          <td><input type="text" inputmode="decimal" class="item-vat line-input num" aria-label="${T('MwSt %')}" value="${esc(vat)}" oninput="calculateTotals()"></td>
           <td>
-            <div style="display:flex; gap:4px; white-space:nowrap;">
+            <div class="item-row-actions">
               <button type="button" class="btn btn-secondary btn-sm btn-icon" title="${T('Position duplizieren')}" aria-label="${T('Position duplizieren')}" onclick="duplicateInvoiceItemRow(this)">${icon('copy')}</button>
               <button type="button" class="btn btn-secondary btn-sm btn-icon" title="${T('Position löschen')}" aria-label="${T('Position löschen')}" onclick="removeInvoiceItemRow(this)">${icon('trash')}</button>
             </div>

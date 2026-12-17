@@ -1752,12 +1752,6 @@
   background: linear-gradient(135deg, hsl(218 24% 13.8%) 0%, hsl(218 24% 12%) 55%, hsl(218 24% 13.6%) 100%) !important;
 }
 
-:where(html[data-theme="dark"]) [style^="background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%)"]:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)),
-:where(html[data-theme="dark"]) [style*=";background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%)"]:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)),
-:where(html[data-theme="dark"]) [style*=" background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%)"]:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
-  background: linear-gradient(135deg, hsl(218 24% 13.7%) 0%, hsl(218 24% 12%) 100%) !important;
-}
-
 :where(html[data-theme="dark"]) [style^="background:#dbeafe"]:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)),
 :where(html[data-theme="dark"]) [style*=";background:#dbeafe"]:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)),
 :where(html[data-theme="dark"]) [style*=" background:#dbeafe"]:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
