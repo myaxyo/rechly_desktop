@@ -1829,5 +1829,8 @@
   "Schlüssel anzeigen": "Show key",
   "Anzahlung entfernen": "Remove prepayment",
   "Ausgabe löschen": "Delete expense",
-  "Datei entfernen": "Remove file"
+  "Datei entfernen": "Remove file",
+  "Als bezahlt": "Mark as paid",
+  "Weitere Aktionen für {0}": "More actions for {0}",
+  "Angebot / Kunde": "Quote / client"
 });

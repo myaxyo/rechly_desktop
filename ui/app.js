@@ -934,8 +934,8 @@
         ${[['all',T('Alle')],['draft',T('Entwürfe')],['sent',T('Offen')],['overdue',T('Überfällig')],['paid',T('Bezahlt')]].map(([v,l])=>`<button class="filter-tab ${invoiceFilter===v?'selected':''}" aria-pressed="${invoiceFilter===v}" onclick="invoiceFilter='${v}'; renderInvoicesView(document.getElementById('content-container'))">${l}</button>`).join('')}</div>
         <select aria-label="${T('Rechnungen sortieren')}" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest',T('Zuletzt erstellt')],['due',T('Fälligkeit aufsteigend')],['amount',T('Betrag absteigend')]].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}</p>
-        <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${dunningActionButton(i)}<button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${icon('undo') + T('Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${icon('copy') + T('Duplizieren')}</button>${isInvoiceLocked(i) ? '' : `<button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button>`}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th class="col-issue">${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
+        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
         </tbody></table></div></div>`;
     }
 
@@ -3179,6 +3179,59 @@ ${classicFooterHtml(comp)}        </div>
       const level = dunningLevel(inv);
       return level ? `<span class="cell-sub dunning-level">${icon('mail')}${T(DUNNING_TITLES[level])}</span>` : '';
     }
+    /**
+     * Row buttons for the invoice list: PDF plus the one next step for this status;
+     * everything else sits in the "Mehr" menu (ui/rowMenu.js).
+     */
+    function invoiceRowActions(inv) {
+      const id = inv.id;
+      const isCredit = inv.document_type === 'credit_note';
+      const status = normalizeInvoiceStatus(inv.status);
+      const btn = (label, action, iconName, cls = 'btn-secondary', title = '') =>
+        `<button class="btn ${cls} btn-sm"${title ? ` title="${esc(title)}"` : ''} onclick="${action}">${iconName ? icon(iconName) : ''}${esc(label)}</button>`;
+      const visible = [btn('PDF', `previewInvoice('${id}')`, 'file')];
+      const menu = [];
+      const markPaid = { label: T('Als bezahlt'), icon: 'check', action: `setInvoiceStatus('${id}', 'paid')` };
+      const creditNote = { label: T('Gutschrift'), icon: 'undo', action: `createCreditNoteFromInvoice('${id}')` };
+      let creditShown = false;
+      if (status === 'draft') {
+        visible.push(btn(T('Bearbeiten'), `editInvoice('${id}')`, 'edit'));
+      } else if (!isCredit && canDun(inv)) {
+        visible.push(dunningActionButton(inv));
+        menu.push(markPaid);
+      } else if (!isCredit && status === 'sent') {
+        visible.push(btn(T('Als bezahlt'), `setInvoiceStatus('${id}', 'paid')`, 'check'));
+      } else if (!isCredit && status === 'paid') {
+        visible.push(btn(T('Gutschrift'), `createCreditNoteFromInvoice('${id}')`, 'undo', 'btn-secondary', T('Gutschrift zu dieser Rechnung erstellen')));
+        creditShown = true;
+      }
+      menu.push({ label: 'ZUGFeRD (PDF)', icon: 'paperclip', action: `exportZugferd('${id}')` });
+      menu.push({ label: T('XRechnung (XML)'), icon: 'code', action: `exportXRechnung('${id}')` });
+      if (!isCredit && !creditShown) menu.push(creditNote);
+      menu.push({ label: T('Duplizieren'), icon: 'copy', action: `duplicateInvoice('${id}')` });
+      if (!isInvoiceLocked(inv)) menu.push({ label: T('Löschen'), icon: 'trash', action: `deleteInvoice('${id}')`, danger: true });
+      return visible.join('') + window.RechlyRowMenu.html(menu, T('Weitere Aktionen für {0}', [inv.invoice_number || T('Ohne Nummer')]));
+    }
+
+    /** Row buttons for the offer list: PDF plus the next step; the rest in the "Mehr" menu. */
+    function offerRowActions(offer) {
+      const id = offer.id;
+      const converted = offer.status === 'converted';
+      const visible = [`<button class="btn btn-secondary btn-sm" onclick="previewOffer('${id}')">${icon('file')}PDF</button>`];
+      const menu = [];
+      const edit = { label: T('Bearbeiten'), icon: 'edit', action: `editOffer('${id}')` };
+      const convert = { label: T('In Rechnung umwandeln'), icon: 'receipt', action: `convertOffer('${id}')` };
+      if (!converted && offer.status === 'accepted') {
+        visible.push(`<button class="btn btn-primary btn-sm" onclick="${convert.action}">${icon('receipt')}${esc(convert.label)}</button>`);
+        menu.push(edit);
+      } else if (!converted) {
+        visible.push(`<button class="btn btn-secondary btn-sm" onclick="${edit.action}">${icon('edit')}${esc(edit.label)}</button>`);
+        menu.push(convert);
+      }
+      menu.push({ label: T('Löschen'), icon: 'trash', action: `deleteOffer('${id}')`, danger: true });
+      return visible.join('') + window.RechlyRowMenu.html(menu, T('Weitere Aktionen für {0}', [offer.offer_number || offer.id]));
+    }
+
     function dunningActionButton(inv) {
       if (!canDun(inv)) return '';
       const next = dunningLevel(inv) + 1;
@@ -3867,17 +3920,13 @@ ${classicFooterHtml(letterComp)}
         const expired = !converted && o.valid_until && o.valid_until < localToday();
         return `
           <tr>
-            <td><b>${esc(o.offer_number || o.id)}</b></td>
-            <td>${esc(client.name)}</td>
-            <td>${dateLabel(o.issue_date)}</td>
+            <td><b>${esc(o.offer_number || o.id)}</b><span class="cell-sub">${esc(client.name)}</span></td>
+            <td class="col-issue">${dateLabel(o.issue_date)}</td>
             <td style="${expired ? 'color:#dc2626; font-weight:600;' : ''}" title="${expired ? T('Gültigkeit abgelaufen') : ''}">${dateLabel(o.valid_until)}</td>
             <td><b>${money(o.total_gross)}</b></td>
             <td>${offerStatusSelect(o)}</td>
             <td>
-              ${converted ? '' : `<button class="btn btn-secondary btn-sm" onclick="editOffer('${o.id}')">${icon('edit') + T('Bearbeiten')}</button>`}
-              <button class="btn btn-secondary btn-sm" onclick="previewOffer('${o.id}')">${T('Drucken / PDF')}</button>
-              ${converted ? '' : `<button class="btn btn-primary btn-sm" onclick="convertOffer('${o.id}')">${T('In Rechnung umwandeln')}</button>`}
-              <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteOffer('${o.id}')">${T('Löschen')}</button>
+              <div class="row-actions">${offerRowActions(o)}</div>
             </td>
           </tr>
         `;
@@ -3899,10 +3948,10 @@ ${classicFooterHtml(letterComp)}
               <p style="color:#64748b; font-size:13px; margin-bottom:16px;">${T('Erstellen Sie Ihr erstes Angebot mit Positionen aus Ihren Leistungen & Artikeln.')}</p>
               <button class="btn btn-primary" onclick="createNewOffer()">${icon('plus') + T('Neues Angebot erstellen')}</button>
             </div>` : `
-            <table>
-              <thead><tr><th>${T('Nr.')}</th><th>${T('Kunde')}</th><th>${T('Datum')}</th><th>${T('Gültig bis')}</th><th>${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead>
+            <div class="table-scroll"><table>
+              <thead><tr><th>${T('Angebot / Kunde')}</th><th class="col-issue">${T('Datum')}</th><th>${T('Gültig bis')}</th><th>${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead>
               <tbody>${rows}</tbody>
-            </table>`}
+            </table></div>`}
         </div>
       `;
     }

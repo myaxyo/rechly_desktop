@@ -1,7 +1,7 @@
 "use strict";
 
 /**
- * Loads the shipped renderer scripts (ui/icons.js + ui/i18n-en.js + ui/i18n.js + ui/decimal.js + ui/documentStyle.js + ui/priceMode.js + ui/taxReports.js + ui/app.js) into an
+ * Loads the shipped renderer scripts (ui/icons.js + ui/rowMenu.js + ui/i18n-en.js + ui/i18n.js + ui/decimal.js + ui/documentStyle.js + ui/priceMode.js + ui/taxReports.js + ui/app.js) into an
  * isolated VM context with a minimal DOM stub, so unit tests can render the
  * real invoice/offer templates without starting Electron.
  */
@@ -42,7 +42,7 @@ function loadUi() {
   window.window = window;
   const ctx = { window, document, console, setTimeout, clearTimeout, navigator: {} };
   vm.createContext(ctx);
-  for (const file of ["icons.js", "i18n-en.js", "i18n.js", "decimal.js", "documentStyle.js", "priceMode.js", "taxReports.js", "app.js"]) {
+  for (const file of ["icons.js", "rowMenu.js", "i18n-en.js", "i18n.js", "decimal.js", "documentStyle.js", "priceMode.js", "taxReports.js", "app.js"]) {
     vm.runInContext(fs.readFileSync(path.join(uiDir, file), "utf8"), ctx, { filename: file });
   }
 

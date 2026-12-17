@@ -47,3 +47,83 @@
 .onb-checklist .state > .ic {
   margin: 0;
 }
+
+/* ─── Table rows: two buttons and a "Mehr" menu (ui/rowMenu.js) ─── */
+.row-actions {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.row-menu {
+  display: inline-flex;
+}
+.row-menu-list {
+  position: fixed;
+  z-index: 1000;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+}
+.row-menu-list[hidden] {
+  display: none;
+}
+.row-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.row-menu-item:hover,
+.row-menu-item:focus-visible {
+  background: var(--bg-main);
+  outline: none;
+}
+.row-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--border-focus);
+}
+.row-menu-item.danger {
+  color: var(--danger);
+}
+.row-menu-item > .ic {
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+}
+.row-menu-item.danger > .ic {
+  color: currentColor;
+}
+/* Narrow windows: the issue date column gives way so a row's actions fit without sideways scrolling. */
+@media screen and (max-width: 1180px) {
+  .col-issue {
+    display: none;
+  }
+}
+@media screen and (max-width: 1180px) {
+  th {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
+@media screen and (max-width: 1180px) {
+  .row-actions > .btn:not(.btn-icon) > .ic {
+    display: none;
+  }
+}
