@@ -1,6 +1,6 @@
 /**
  * Rechly Desktop Offline E-Rechnung & DATEV Engine
- * 100% On-Device XML and CSV Generation without any external dependencies.
+ * On-device XML and CSV generation without external services.
  */
 
 import type { Client, Company, Invoice, PartyIdentifier } from "./types";

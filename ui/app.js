@@ -8,8 +8,8 @@
         paramSize: T('3B Parameter'),
         downloadSize: '1.93 GB',
         ramRequired: '~2.5 GB RAM',
-        badge: T('Maximale Präzision (100% Benchmark)'),
-        description: T('Vollständige deutsche Steuer- & GoBD-Prüfung, komplexe XRechnung/ZUGFeRD-Parsing-Fälle und DATEV-Kontierung.'),
+        badge: T('Höchste Genauigkeit der Rechly-Modelle'),
+        description: T('Gründlichere Prüfung von Steuerangaben, komplexe XRechnung/ZUGFeRD-Fälle und DATEV-Kontierung.'),
         recommendedFor: T('Apple Silicon (M1–M4), Workstations, PCs mit ≥ 8 GB RAM'),
         hfUrl: 'https://huggingface.co/jonprompter/rechly-de-3b',
         minRamGb: 8,
@@ -163,7 +163,7 @@
           </ul>
           ${notesHtml}
           <p style="margin-top:10px; font-size:11px; color:#64748b;">
-            ${T('💡 Ihre lokalen Daten und Rechnungen bleiben bei diesem Update zu 100% unverändert erhalten.')}
+            ${T('💡 Ihre lokalen Daten und Rechnungen bleiben bei diesem Update erhalten.')}
           </p>
         `;
       }
@@ -1000,8 +1000,8 @@
       const titleText = isEditing && inv ? `${docLabel} ${docNumber || ''} bearbeiten` : `${isOffer ? T('Neues Angebot') : T('Neue Rechnung')} erstellen`;
       const submitText = isEditing ? T('💾 Änderungen speichern') : `${docLabel} speichern`;
       const subtitleText = isOffer
-        ? (isEditing ? T('Passe Positionen, Gültigkeit und Konditionen des Angebots an.') : T('Kostenvoranschlag erstellen und nach Annahme mit einem Klick in eine Rechnung umwandeln.'))
-        : (isEditing ? T('Passe Positionen, Rechnungsdaten und Konditionen der bestehenden Rechnung an.') : T('GoBD-konform mit automatischer Berechnung und E-Rechnung-Unterstützung.'));
+        ? (isEditing ? T('Passen Sie Positionen, Gültigkeit und Konditionen des Angebots an.') : T('Kostenvoranschlag erstellen und nach Annahme mit einem Klick in eine Rechnung umwandeln.'))
+        : (isEditing ? T('Passen Sie Positionen, Rechnungsdaten und Konditionen der bestehenden Rechnung an.') : T('Mit automatischer Berechnung und E-Rechnung-Unterstützung.'));
       const products = currentStore.products || [];
       const productOptions = products.map(pr => `<option value="${esc(pr.id)}">${esc(pr.name)} – ${(pr.price || 0).toFixed(2)} € / ${esc(pr.unit_of_measure || T('Stück'))}</option>`).join('');
 
@@ -2686,10 +2686,6 @@ ${classicFooterHtml(comp)}        </div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${DT('Liefer-/Leistung')}</span>
                   <b>${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</b>
                 </div>` : ''}
-                <div>
-                  <span style="color: #64748b; font-size: 8pt; display: block;">${DT('Status')}</span>
-                  <b style="color: #10b981;">${DT('GoBD-Valide')}</b>
-                </div>
                 ${documentReferenceEntries(inv).map(ref => `
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${ref.label}</span>
@@ -3403,7 +3399,7 @@ ${classicFooterHtml(letterComp)}
         <div class="page-header">
           <div>
             <div class="page-title">${T('Kundenstamm (Lokal)')}</div>
-            <div class="page-subtitle">${T('Verwalte deine Geschäftskunden und E-Rechnungs-Empfänger.')}</div>
+            <div class="page-subtitle">${T('Verwalten Sie Ihre Geschäftskunden und E-Rechnungs-Empfänger.')}</div>
           </div>
           <div style="display:flex; gap:8px;">
             <button class="btn btn-secondary" onclick="openMigrationWizard('lexoffice')">${T('🔄 Kunden importieren')}</button>
@@ -3413,7 +3409,7 @@ ${classicFooterHtml(letterComp)}
         <div class="card">
           <table>
             <thead><tr><th>${T('Name')}</th><th>${T('Ansprechpartner')}</th><th>${T('Ort')}</th><th>${T('E-Mail')}</th><th>${T('Leitweg-ID')}</th><th>${T('Aktionen')}</th></tr></thead>
-            <tbody>${rows || ('<tr><td colspan="6" style="text-align:center; padding:24px;">' + T('Keine Kunden gespeichert. Klicke auf "+ Neuer Kunde".') + '</td></tr>')}</tbody>
+            <tbody>${rows || ('<tr><td colspan="6" style="text-align:center; padding:24px;">' + T('Keine Kunden gespeichert. Klicken Sie auf "+ Neuer Kunde".') + '</td></tr>')}</tbody>
           </table>
         </div>
       `;
@@ -3621,7 +3617,7 @@ ${classicFooterHtml(letterComp)}
         <div class="page-header">
           <div>
             <div class="page-title">${T('Produkte & Dienstleistungen')}</div>
-            <div class="page-subtitle">${T('Verwalte Artikel und wiederkehrende Stundensätze.')}</div>
+            <div class="page-subtitle">${T('Verwalten Sie Artikel und wiederkehrende Stundensätze.')}</div>
           </div>
           <button class="btn btn-primary" onclick="showNewProductModal()">${T('+ Neues Produkt')}</button>
         </div>
@@ -3875,7 +3871,7 @@ ${classicFooterHtml(letterComp)}
         <div class="page-header">
           <div>
             <div class="page-title">${T('Angebote & Kostenvoranschläge')}</div>
-            <div class="page-subtitle">${T('Angebote erstellen, als PDF versenden und nach Annahme in 1 Klick in eine GoBD-Rechnung umwandeln.')}</div>
+            <div class="page-subtitle">${T('Angebote erstellen, als PDF versenden und nach Annahme mit einem Klick in eine Rechnung umwandeln.')}</div>
           </div>
           <button class="btn btn-primary" onclick="createNewOffer()">${T('➕ Neues Angebot')}</button>
         </div>
@@ -3935,7 +3931,7 @@ ${classicFooterHtml(letterComp)}
         <div class="page-header">
           <div>
             <div class="page-title">${T('Ausgaben & Belege (Lokal)')}</div>
-            <div class="page-subtitle">${T('Erfasse Belege und Betriebsausgaben für die Steuererklärung.')}</div>
+            <div class="page-subtitle">${T('Erfassen Sie Belege und Betriebsausgaben für die Steuererklärung.')}</div>
           </div>
           <button class="btn btn-primary" onclick="showNewExpenseModal()">${T('+ Beleg erfassen')}</button>
         </div>
@@ -4450,7 +4446,7 @@ ${classicFooterHtml(letterComp)}
         } else {
           previewTableHtml = invalidInvoiceBanner + `
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 14px; font-size:12px; color:#1e40af; margin-bottom:10px;">
-              ℹ️ <b>${T('Kunden-Automatik aktiv:')}</b> ${T('Falls ein Rechnungsempfänger noch nicht in deiner Kundenliste existiert, legt Rechly ihn beim Import automatisch an.')}
+              ℹ️ <b>${T('Kunden-Automatik aktiv:')}</b> ${T('Falls ein Rechnungsempfänger noch nicht in Ihrer Kundenliste existiert, legt Rechly ihn beim Import automatisch an.')}
             </div>
             <table>
               <thead><tr><th>${T('Rechnungs-Nr.')}</th><th>${T('Datum')}</th><th>${T('Leistungszeitraum')}</th><th>${T('Kunde')}</th><th>${T('Netto')}</th><th>${T('MwSt.')}</th><th>${T('Brutto')}</th><th>${T('Status')}</th></tr></thead>
@@ -4499,7 +4495,7 @@ ${classicFooterHtml(letterComp)}
         <div class="page-header">
           <div>
             <div class="page-title">${T('Daten-Umzug & Komplett-Import')}</div>
-            <div class="page-subtitle">${T('Wechsle in wenigen Minuten von Lexware Office, sevdesk, FastBill, DATEV oder Rechly Web Cloud zu Rechly Desktop.')}</div>
+            <div class="page-subtitle">${T('Wechseln Sie in wenigen Minuten von Lexware Office, sevdesk, FastBill, DATEV oder Rechly Web Cloud zu Rechly Desktop.')}</div>
           </div>
         </div>
 
@@ -4509,10 +4505,10 @@ ${classicFooterHtml(letterComp)}
             <div>
               <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
                 <span class="badge" style="background:#dbeafe; color:#1d4ed8; font-weight:700;">${T('Web ⇄ Desktop')}</span>
-                <span style="font-weight:700; font-size:15px; color:#0f172a;">${T('100% Datenhoheit & Komplett-Backup')}</span>
+                <span style="font-weight:700; font-size:15px; color:#0f172a;">${T('Datenhoheit & Komplett-Backup')}</span>
               </div>
               <p style="font-size:13px; color:#475569; margin:0; max-width:720px; line-height:1.45;">
-                ${T('Sichere deinen gesamten Datenbestand (Firmendaten, Kunden, Produkte, Rechnungen, Angebote & Ausgaben) mit einem Klick oder ziehe nahtlos zwischen Rechly Cloud und der lokalen Rechly Desktop-App um.')}
+                ${T('Sichern Sie Ihren gesamten Datenbestand (Firmendaten, Kunden, Produkte, Rechnungen, Angebote & Ausgaben) mit einem Klick oder ziehen Sie zwischen Rechly Cloud und der lokalen Rechly Desktop-App um.')}
               </p>
             </div>
             <button class="btn btn-primary" onclick="exportFullRechlyBackupJson()">
@@ -4523,7 +4519,7 @@ ${classicFooterHtml(letterComp)}
 
         <!-- Step 1: Source System Selector -->
         <div class="card">
-          <div class="card-title">${T('🔄 1. Quelle wählen: Von welchem Programm möchtest du wechseln?')}</div>
+          <div class="card-title">${T('🔄 1. Quelle wählen: Von welchem Programm möchten Sie wechseln?')}</div>
           <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; margin-bottom:16px;">
             ${sources.map(source => {
               const active = migState.selectedSource === source.id;
@@ -4542,7 +4538,7 @@ ${classicFooterHtml(letterComp)}
 
           <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-              <b style="font-size:13px; color:#0f172a;">${T('So exportierst du deine Daten aus {0}:', [esc(activeGuide.name)])}</b>
+              <b style="font-size:13px; color:#0f172a;">${T('So exportieren Sie Ihre Daten aus {0}:', [esc(activeGuide.name)])}</b>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
                 <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('clients')">${T('⬇️ Muster Kunden.csv')}</button>
                 <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('products')">${T('⬇️ Muster Produkte.csv')}</button>
@@ -4584,7 +4580,7 @@ ${classicFooterHtml(letterComp)}
                 : T('CSV-, XRechnung- (.xml), ZUGFeRD- (.pdf) oder Backup-Dateien (.json) hierher ziehen')}
             </div>
             <div style="font-size:12px; color:#64748b; margin-bottom:12px;">
-              ${T('Du kannst mehrere Dateien gleichzeitig auswählen (z. B. Kunden.csv + Artikel.csv + Rechnungen.csv oder mehrere E-Rechnungen).')}
+              ${T('Sie können mehrere Dateien gleichzeitig auswählen (z. B. Kunden.csv + Artikel.csv + Rechnungen.csv oder mehrere E-Rechnungen).')}
             </div>
             <button class="btn btn-primary btn-sm" type="button">${T('Dateien auswählen')}</button>
           </div>
@@ -4669,7 +4665,7 @@ ${classicFooterHtml(letterComp)}
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
                 <div>
                   <div style="font-weight:700; font-size:15px;">${T('Live-Vorschau der erkannten Daten')}</div>
-                  <div style="font-size:12px; color:#64748b;">${T('Prüfe vor dem Import deine erkannten Kunden, Produkte, Rechnungen und Ausgaben.')}</div>
+                  <div style="font-size:12px; color:#64748b;">${T('Prüfen Sie vor dem Import die erkannten Kunden, Produkte, Rechnungen und Ausgaben.')}</div>
                 </div>
                 <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
                   <label style="font-size:12px; font-weight:600; display:flex; align-items:center; gap:6px; cursor:pointer;">
@@ -4981,10 +4977,10 @@ ${classicFooterHtml(letterComp)}
             <div class="settings-design-fields">
         <div class="card" id="settings-layout-card">
           <div class="card-title">${T('🎨 Rechnungs-Design & Druckvorlage')}</div>
-          <p class="settings-card-hint">${T('Wähle das Standard-Layout für Rechnungen, Druck und PDF-Exporte:')}</p>
+          <p class="settings-card-hint">${T('Wählen Sie das Standard-Layout für Rechnungen, Druck und PDF-Exporte:')}</p>
           <div class="settings-template-options">
             ${[
-              ['classic', T('🏛️ DIN 5008 Klassisch'), T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten GoBD-Fußzeile.')],
+              ['classic', T('🏛️ DIN 5008 Klassisch'), T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten-Fußzeile.')],
               ['modern', T('💎 Modern'), T('Stilvolle Akzentleiste, Adress- und Datenkarten, hervorgehobener Brutto-Block.')],
               ['minimal', T('✨ Minimal'), T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')],
             ].map(([value, title, text]) => `
@@ -5123,9 +5119,9 @@ ${classicFooterHtml(letterComp)}
         </div>
         <!-- Invoice Numbering Sequence & Format -->
         <div class="card" style="border: 1px solid #bfdbfe;">
-          <div class="card-title">${T('🔢 Rechnungsnummernkreis & Format (GoBD-konform)')}</div>
+          <div class="card-title">${T('🔢 Rechnungsnummernkreis & Format')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:14px;">
-            ${T('Lückenlose und einmalige Nummernvergabe gemäß GoBD und § 14 UStG. Passen Sie das Präfix, Datums-Platzhalter und den Zähler an.')}
+            ${T('Fortlaufende, einmalige Rechnungsnummern (§ 14 UStG). Passen Sie das Präfix, Datums-Platzhalter und den Zähler an.')}
           </p>
           <div class="form-grid">
             <div class="form-group">
@@ -5171,7 +5167,7 @@ ${classicFooterHtml(letterComp)}
         <div class="card" style="border: 1px solid #bfdbfe;">
           <div class="card-title">${T('🤖 KI-Modell & Anbieter wählen')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:16px;">
-            ${T('Wähle, welche künstliche Intelligenz für')} <b>${T('Text-zu-Rechnung')}</b> ${T('und Beleg-Assistenten genutzt wird.')}
+            ${T('Wählen Sie, welche künstliche Intelligenz für')} <b>${T('Text-zu-Rechnung')}</b> ${T('und Beleg-Assistenten genutzt wird.')}
           </p>
 
           <div class="ai-tabs">
@@ -5297,7 +5293,7 @@ ${classicFooterHtml(letterComp)}
         <div class="card" style="border: 1px solid #c7d2fe; background: linear-gradient(135deg, #eef2ff 0%, #ffffff 100%);">
           <div class="card-title">${T('🔄 Daten-Umzug & Komplett-Backup (Web ⇄ Desktop)')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:14px;">
-            ${T('Importiere Kunden, Produkte, Rechnungen und Ausgaben aus')} <b>${T('Lexware Office, sevdesk, FastBill, DATEV, XRechnung/ZUGFeRD')}</b> ${T('oder ziehe mit 1 Klick zwischen')} <b>${T('Rechly Cloud (Web)')}</b> ${T('und')} <b>Rechly Desktop</b> ${T('um.')}
+            ${T('Importieren Sie Kunden, Produkte, Rechnungen und Ausgaben aus')} <b>${T('Lexware Office, sevdesk, FastBill, DATEV, XRechnung/ZUGFeRD')}</b> ${T('oder ziehen Sie mit einem Klick zwischen')} <b>${T('Rechly Cloud (Web)')}</b> ${T('und')} <b>Rechly Desktop</b> ${T('um.')}
           </p>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
             <button class="btn btn-primary" onclick="showView('migration')">${T('🔄 Daten-Umzug & Import-Assistent öffnen')}</button>
@@ -6123,10 +6119,10 @@ ${classicFooterHtml(letterComp)}
 
     function renderOnbWelcome() {
       const features = [
-        ['📄', T('Rechnungen & Angebote'), T('GoBD-konforme Rechnungen erstellen, Angebote mit einem Klick umwandeln, Status verfolgen.')],
+        ['📄', T('Rechnungen & Angebote'), T('Rechnungen mit fortlaufenden Nummern erstellen, Angebote mit einem Klick umwandeln, Status verfolgen.')],
         ['🏛️', T('E-Rechnung & DATEV'), T('XRechnung 3.0, ZUGFeRD 2.3 (PDF/A-3) und DATEV-Buchungsstapel für Ihre Steuerberatung.')],
         ['🤖', T('KI-Schnellerfassung'), T('Rechnung als Satz eintippen, die KI füllt den Entwurf aus. Lokal mit Rechly-DE-3B oder per Cloud.')],
-        ['🔒', T('100% Offline'), T('Keine Anmeldung, kein Cloud-Server. Alle Daten bleiben in einer Datei auf diesem Gerät.')],
+        ['🔒', T('Lokal gespeichert'), T('Keine Anmeldung, kein Cloud-Server: Ihre Daten liegen in einer Datei auf diesem Gerät. Internet brauchen nur die optionale Cloud-KI und die Update-Prüfung.')],
       ];
       return `
         <div class="onb-title" style="display:flex; align-items:center; gap:12px;">
@@ -6325,7 +6321,7 @@ ${classicFooterHtml(letterComp)}
       const profile = onb.systemProfile;
       const cloudDisabled = !onb.cloudOptIn;
       const choices = [
-        ['ollama', T('🖥️ Lokale KI (Ollama)'), T('Empfohlen. Läuft direkt auf deinem Rechner. 100% DSGVO-konform, kein Datenabfluss.')],
+        ['ollama', T('🖥️ Lokale KI (Ollama)'), T('Empfohlen. Läuft direkt auf Ihrem Rechner, Rechnungstexte werden nicht an einen KI-Anbieter gesendet.')],
         ['openai', T('⚡ OpenAI'), T('Cloud. Benötigt einen API-Key.')],
         ['anthropic', T('🧠 Anthropic Claude'), T('Cloud. Benötigt einen API-Key.')],
       ];
@@ -6414,7 +6410,7 @@ ${classicFooterHtml(letterComp)}
                         <input type="radio" name="onb-tier-sel" ${isSelected ? 'checked' : ''} style="cursor:pointer;" onchange="onb.selectedTier = '${tier.id}'; renderOnboarding();">
                         <span>${esc(tier.name)}</span>
                       </div>
-                      ${isRecommended ? ('<span class="hw-badge-rec" style="margin-top:4px;">' + T('⭐ Empfohlen für dein Gerät') + '</span>') : ''}
+                      ${isRecommended ? ('<span class="hw-badge-rec" style="margin-top:4px;">' + T('⭐ Empfohlen für Ihr Gerät') + '</span>') : ''}
                     </div>
                     <span class="tier-badge-tag tag-${tier.id.replace('.', '')}">${tier.tag}</span>
                   </div>
@@ -6440,7 +6436,7 @@ ${classicFooterHtml(letterComp)}
           ${hwBanner}
           ${tierCards}
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
-            <span class="onb-hint">${T('Tipp: Du kannst das Modell auch später jederzeit unter „Einstellungen & KI“ mit 1 Klick wechseln oder nachladen.')}</span>
+            <span class="onb-hint">${T('Tipp: Sie können das Modell auch später jederzeit unter „Einstellungen & KI“ mit einem Klick wechseln oder nachladen.')}</span>
             <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onb.ollama = null; onbRefreshOllama();">${T('🔄 Erneut prüfen')}</button>
           </div>
         `;
@@ -6459,7 +6455,7 @@ ${classicFooterHtml(letterComp)}
 
       return `
         <div class="onb-title">${T('KI-Modell & Hardware')}</div>
-        <div class="onb-lead">${T('Wähle das passende KI-Modell für dein System. Dank der optimierten Rechly-Modellfamilie läuft die Rechnungs-KI direkt auf deinem Computer.')}</div>
+        <div class="onb-lead">${T('Wählen Sie das passende KI-Modell für Ihr System. Die Rechly-Modelle laufen direkt auf Ihrem Computer.')}</div>
         <div class="onb-choices">
           ${choices.map(([id, title, text]) => {
             const disabled = id !== 'ollama' && cloudDisabled;
