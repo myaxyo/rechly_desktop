@@ -457,6 +457,8 @@
       return n < 0 && formatted !== '0' ? `−${formatted}` : formatted;
     }
     const dateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.split('-').reverse().join('.') : '—';
+    /** Import previews: German date for ISO values, otherwise the text as read (escaped). */
+    const dateOrRaw = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? dateLabel(value) : esc(value || '—');
     function localToday() {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
@@ -1008,7 +1010,7 @@
         ? (isEditing ? T('Passen Sie Positionen, Gültigkeit und Konditionen des Angebots an.') : T('Kostenvoranschlag erstellen und nach Annahme mit einem Klick in eine Rechnung umwandeln.'))
         : (isEditing ? T('Passen Sie Positionen, Rechnungsdaten und Konditionen der bestehenden Rechnung an.') : T('Mit automatischer Berechnung und E-Rechnung-Unterstützung.'));
       const products = currentStore.products || [];
-      const productOptions = products.map(pr => `<option value="${esc(pr.id)}">${esc(pr.name)} – ${(pr.price || 0).toFixed(2)} € / ${esc(pr.unit_of_measure || T('Stück'))}</option>`).join('');
+      const productOptions = products.map(pr => `<option value="${esc(pr.id)}">${esc(pr.name)} – ${money(pr.price)} / ${esc(pr.unit_of_measure || T('Stück'))}</option>`).join('');
 
       const clients = currentStore.clients || [];
       const clientOptions = clients.map(c => `<option value="${c.id}" ${selectedClientId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -3611,7 +3613,7 @@ ${classicFooterHtml(letterComp)}
           </td>
           <td><b>${esc(p.name)}</b></td>
           <td>${esc(p.description || '-')}</td>
-          <td>${(p.price || 0).toFixed(2)} €</td>
+          <td>${money(p.price)}</td>
           <td>${p.tax_rate_percent}%</td>
           <td>${esc(p.unit_of_measure)}</td>
           <td>
@@ -3866,7 +3868,7 @@ ${classicFooterHtml(letterComp)}
             <td>${esc(client.name)}</td>
             <td>${dateLabel(o.issue_date)}</td>
             <td style="${expired ? 'color:#dc2626; font-weight:600;' : ''}" title="${expired ? T('Gültigkeit abgelaufen') : ''}">${dateLabel(o.valid_until)}</td>
-            <td><b>${(o.total_gross || 0).toFixed(2)} €</b></td>
+            <td><b>${money(o.total_gross)}</b></td>
             <td>${offerStatusSelect(o)}</td>
             <td>
               ${converted ? '' : `<button class="btn btn-secondary btn-sm" onclick="editOffer('${o.id}')">${T('✏️ Bearbeiten')}</button>`}
@@ -3929,8 +3931,8 @@ ${classicFooterHtml(letterComp)}
         <tr>
           <td><b>${esc(e.vendor_name || '-')}</b>${e.project_id ? `<span class="cell-sub">${esc(currentStore.business?.projects.find(p=>p.id===e.project_id)?.name || T('Projekt'))}</span>` : ''}</td>
           <td>${esc(e.category ? T(e.category) : '-')}</td>
-          <td>${esc(e.date || '-')}</td>
-          <td><b>${(e.amount_gross || 0).toFixed(2)} €</b></td>
+          <td>${dateLabel(e.date)}</td>
+          <td><b>${money(e.amount_gross)}</b></td>
           <td style="display:flex; gap:6px;">
             <button class="btn btn-secondary btn-sm" onclick="editExpense('${e.id}')">${T('✏️ Bearbeiten')}</button>
             <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteExpense('${e.id}')">✕</button>
@@ -4577,7 +4579,7 @@ ${classicFooterHtml(letterComp)}
                   <tr>
                     <td><b>${esc(r.name)}</b></td>
                     <td>${esc(r.description || '—')}</td>
-                    <td>${Number(r.price || 0).toFixed(2)} €</td>
+                    <td>${money(r.price)}</td>
                     <td>${esc(r.tax_rate_percent)} %</td>
                     <td>${esc(r.unit_of_measure)}</td>
                   </tr>
@@ -4609,12 +4611,12 @@ ${classicFooterHtml(letterComp)}
                 ${p.invoices.slice(0, 25).map(r => `
                   <tr>
                     <td><b>${esc(r.invoice_number)}</b></td>
-                    <td>${esc(r.issue_date)}</td>
+                    <td>${dateOrRaw(r.issue_date)}</td>
                     <td>${esc(formatServicePeriod(r.delivery_date, r.delivery_date_until) || '—')}</td>
                     <td>${esc(r.client_name)}</td>
-                    <td>${Number(r.subtotal || 0).toFixed(2)} €</td>
-                    <td>${Number(r.total_vat || 0).toFixed(2)} €</td>
-                    <td><b>${Number(r.total_gross || 0).toFixed(2)} €</b></td>
+                    <td>${money(r.subtotal)}</td>
+                    <td>${money(r.total_vat)}</td>
+                    <td><b>${money(r.total_gross)}</b></td>
                     <td><span class="badge" style="background:#e0f2fe; color:#0369a1;">${esc(r.status)}</span></td>
                   </tr>
                 `).join('')}
@@ -4632,12 +4634,12 @@ ${classicFooterHtml(letterComp)}
               <tbody>
                 ${p.expenses.slice(0, 25).map(r => `
                   <tr>
-                    <td>${esc(r.date)}</td>
+                    <td>${dateOrRaw(r.date)}</td>
                     <td><b>${esc(r.vendor_name)}</b></td>
                     <td>${esc(r.description)}</td>
                     <td><span class="badge" style="background:#f1f5f9; color:#334155;">${esc(r.category)}</span></td>
-                    <td>${Number(r.amount_net || 0).toFixed(2)} €</td>
-                    <td><b>${Number(r.amount_gross || 0).toFixed(2)} €</b></td>
+                    <td>${money(r.amount_net)}</td>
+                    <td><b>${money(r.amount_gross)}</b></td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -4952,14 +4954,14 @@ ${classicFooterHtml(letterComp)}
     function calcVat() {
       const net = parseDecimalInput(document.getElementById('calc-net').value) || 0;
       const vat = net * 0.19;
-      document.getElementById('calc-vat-res').innerHTML = `${T('19% MwSt:')} <b>${vat.toFixed(2)} €</b> ${T('| Brutto:')} <b>${(net + vat).toFixed(2)} €</b>`;
+      document.getElementById('calc-vat-res').innerHTML = `${T('19% MwSt:')} <b>${money(vat)}</b> ${T('| Brutto:')} <b>${money(net + vat)}</b>`;
     }
 
     function calcSkonto() {
       const gross = parseDecimalInput(document.getElementById('calc-skonto-gross').value) || 0;
       const pct = parseDecimalInput(document.getElementById('calc-skonto-pct').value) || 0;
       const discount = gross * (pct / 100);
-      document.getElementById('calc-skonto-res').innerHTML = `${T('Abzug:')} <b>${discount.toFixed(2)} €</b> ${T('| Zahlbetrag:')} <b>${(gross - discount).toFixed(2)} €</b>`;
+      document.getElementById('calc-skonto-res').innerHTML = `${T('Abzug:')} <b>${money(discount)}</b> ${T('| Zahlbetrag:')} <b>${money(gross - discount)}</b>`;
     }
 
     let currentSettingsLogo = null;
