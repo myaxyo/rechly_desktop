@@ -40,7 +40,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-intro-"));
                 client_id: "client-sample-1",
                 issue_date: "2026-12-04",
                 due_date: "2026-12-18",
-                status: "sent",
+                status: "draft", // drafts stay editable (issued invoices are locked)
                 items: [{ description: "Leistung", quantity: 1, price: 100, tax_rate_percent: 19 }],
             });
             currentStore = await window.rechly.getStore();

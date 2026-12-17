@@ -1713,5 +1713,18 @@
   "Einstellungen gespeichert.": "Settings saved.",
   "Der Schlusstext muss Text sein.": "The closing text must be text.",
   "Der Schlusstext darf maximal {0} Zeichen lang sein.": "The closing text can be at most {0} characters long.",
-  "Die Zahlungsbedingungen dürfen maximal {0} Zeichen lang sein.": "The payment terms can be at most {0} characters long."
+  "Die Zahlungsbedingungen dürfen maximal {0} Zeichen lang sein.": "The payment terms can be at most {0} characters long.",
+  "Rechnung {0} als {1} markieren? Danach bleibt sie unverändert und kann nicht mehr gelöscht werden. Fehler korrigieren Sie über eine Gutschrift.": "Mark invoice {0} as {1}? It then stays unchanged and can no longer be deleted. Correct mistakes with a credit note.",
+  "Rechnungsentwurf wirklich löschen?": "Delete this draft invoice?",
+  "↩️ Gutschrift erstellen": "↩️ Create credit note",
+  "Bitte einen Steuersatz von 0 bis 100 % mit höchstens zwei Nachkommastellen eingeben.": "Please enter a VAT rate from 0 to 100% with at most two decimals.",
+  "Versendete und bezahlte Rechnungen bleiben unverändert. Fehler korrigieren Sie über eine Gutschrift.": "Sent and paid invoices stay unchanged. Correct mistakes with a credit note.",
+  "Versendete und bezahlte Rechnungen werden aufbewahrt und können nicht gelöscht werden. Fehler korrigieren Sie über eine Gutschrift.": "Sent and paid invoices are kept and cannot be deleted. Correct mistakes with a credit note.",
+  "Eine versendete Rechnung kann nicht zurück in den Entwurf. Fehler korrigieren Sie über eine Gutschrift.": "A sent invoice cannot go back to draft. Correct mistakes with a credit note.",
+  "Ungültiger Steuersatz: erlaubt sind 0 bis 100 % mit höchstens zwei Nachkommastellen.": "Invalid VAT rate: 0 to 100% with at most two decimals is allowed.",
+  "7,8% (§ 24 UStG)": "7.8% (§ 24 UStG)",
+  "5,5% (§ 24 UStG)": "5.5% (§ 24 UStG)",
+  "Anderer Satz …": "Other rate …",
+  "z. B. 20": "e.g. 20",
+  "Anderer Steuersatz in %": "Other VAT rate in %"
 });

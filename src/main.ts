@@ -9,6 +9,7 @@ import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, do
 import { randomUUID } from "node:crypto";
 import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
+import { assertInvoiceDeletable, assertInvoiceUpdateAllowed, assertVatRate } from "./invoiceRules";
 import { normalizeDocumentOptions, dueDateFor, localIsoDate as localDocumentDate } from "./documentStyle";
 import { parseCountryCode, parseDeliveryLocations, parseIdentifier } from "./identifiers";
 import { invoicePaymentQr } from "./invoicePayment";
@@ -295,7 +296,7 @@ async function exportDatevHandler(): Promise<ExportResult> {
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: T("DATEV Buchungsstapel exportieren"),
-        defaultPath: T('EXTF_DATEV_Buchungen_{0}.csv', [new Date().toISOString().slice(0, 10)]),
+        defaultPath: T('EXTF_DATEV_Buchungen_{0}.csv', [localIsoDate()]),
         filters: [{ name: "CSV / DATEV", extensions: ["csv", "txt"] }],
     });
 
@@ -316,7 +317,7 @@ async function exportBackupHandler(password: string): Promise<ExportResult> {
         const active = profileManager.activeProfile();
         const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
             title: T('Sicherung der Firma „{0}“', [active.name]),
-            defaultPath: T('Rechly_Backup_{0}_{1}.rechly-backup', [companySlug(active.name), new Date().toISOString().slice(0, 10)]),
+            defaultPath: T('Rechly_Backup_{0}_{1}.rechly-backup', [companySlug(active.name), localIsoDate()]),
             filters: [{ name: T("Rechly Backup"), extensions: ["rechly-backup"] }],
         });
 
@@ -570,6 +571,7 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
     const invoices = store.get("invoices") || [];
     const idx = invoices.findIndex((i) => i.id === id);
     if (idx !== -1) {
+        assertInvoiceUpdateAllowed(invoices[idx], data);
         invoices[idx] = validateInvoice(
             stampPaymentDate(invoices[idx], { ...invoices[idx], ...data, id, updated_at: Date.now() }, localIsoDate()),
             invoices,
@@ -581,7 +583,10 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
     return null;
 });
 ipcMain.handle("invoices:delete", (_e, id: string) => {
-    store.transaction(draft => deleteInvoiceAndUnlink(draft, id));
+    store.transaction(draft => {
+        assertInvoiceDeletable(draft.invoices.find((i) => i.id === id));
+        deleteInvoiceAndUnlink(draft, id);
+    });
     return true;
 });
 
@@ -669,6 +674,7 @@ ipcMain.handle("clients:delete", (_e, id: string) => {
 ipcMain.handle("products:getAll", () => store.get("products") || []);
 ipcMain.handle("products:create", (_e, data: Draft<Product>) => {
     const products = store.get("products") || [];
+    assertVatRate(data?.tax_rate_percent);
     const newProduct: Product = {
         id: `prod-${Date.now()}`,
         ...data,
@@ -680,6 +686,7 @@ ipcMain.handle("products:create", (_e, data: Draft<Product>) => {
 ipcMain.handle("products:update", (_e, id: string, data: Draft<Product>) => {
     const products = store.get("products") || [];
     const idx = products.findIndex((p) => p.id === id);
+    assertVatRate(data?.tax_rate_percent);
     if (idx !== -1) {
         products[idx] = { ...products[idx], ...data };
         store.set("products", products);
@@ -770,6 +777,7 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
 ipcMain.handle("expenses:getAll", () => store.get("expenses") || []);
 ipcMain.handle("expenses:create", (_e, data: Draft<Expense>) => {
     const expenses = store.get("expenses") || [];
+    assertVatRate(data?.vat_rate);
     const newExpense: Expense = { ...data, id: `exp-${randomUUID()}` };
     validateProjectExpense(newExpense, store.getAll());
     expenses.unshift(newExpense);
@@ -779,6 +787,7 @@ ipcMain.handle("expenses:create", (_e, data: Draft<Expense>) => {
 ipcMain.handle("expenses:update", (_e, id: string, data: Draft<Expense>) => {
     const expenses = store.get("expenses") || [];
     const idx = expenses.findIndex((e) => e.id === id);
+    assertVatRate(data?.vat_rate);
     if (idx !== -1) {
         expenses[idx] = { ...expenses[idx], ...data, id };
         validateProjectExpense(expenses[idx], store.getAll());
@@ -1210,7 +1219,7 @@ ipcMain.handle(
 ipcMain.handle("migration:exportBackupJson", async (): Promise<ExportResult> => {
     if (!mainWindow) return { success: false };
     const bundle = createRechlyBackupBundle(store.getAll());
-    const dateStamp = new Date().toISOString().slice(0, 10);
+    const dateStamp = localIsoDate();
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: T("Rechly Komplett-Backup (.json) speichern"),

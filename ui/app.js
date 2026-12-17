@@ -345,17 +345,36 @@
       return INVOICE_STATUSES.some(s => s.value === status) ? status : 'draft';
     }
 
-    function invoiceStatusOptions(status) {
+    // Same rules as the web app: a draft can be issued (Offen) or marked paid; an issued
+    // invoice never goes back to draft. "Bezahlt" can be undone for a payment marked by mistake.
+    const INVOICE_STATUS_TRANSITIONS = { draft: ['sent', 'paid'], sent: ['paid'], paid: ['sent'] };
+    const LOCKED_INVOICE_HINT = 'Versendete und bezahlte Rechnungen bleiben unverändert. Fehler korrigieren Sie über eine Gutschrift.';
+
+    function isInvoiceLocked(inv) {
+      return Boolean(inv) && normalizeInvoiceStatus(inv.status) !== 'draft';
+    }
+
+    /** Options for a status select. With `fromStatus` only the allowed next statuses are offered. */
+    function invoiceStatusOptions(status, fromStatus) {
       const current = normalizeInvoiceStatus(status);
-      return INVOICE_STATUSES.map(s => `<option value="${s.value}" ${s.value === current ? 'selected' : ''}>${s.label}</option>`).join('');
+      const from = fromStatus === undefined ? null : normalizeInvoiceStatus(fromStatus);
+      return INVOICE_STATUSES
+        .filter(s => !from || s.value === from || INVOICE_STATUS_TRANSITIONS[from].includes(s.value))
+        .map(s => `<option value="${s.value}" ${s.value === current ? 'selected' : ''}>${s.label}</option>`).join('');
     }
 
     function invoiceStatusSelect(inv) {
       const current = normalizeInvoiceStatus(inv.status);
-      return `<select class="status-pill status-select status-${current}" title="${T('Status ändern')}" onchange="setInvoiceStatus('${inv.id}', this.value)">${invoiceStatusOptions(current)}</select>`;
+      return `<select class="status-pill status-select status-${current}" title="${isInvoiceLocked(inv) ? T(LOCKED_INVOICE_HINT) : T('Status ändern')}" onchange="setInvoiceStatus('${inv.id}', this.value)">${invoiceStatusOptions(current, current)}</select>`;
     }
 
     async function setInvoiceStatus(id, status) {
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      if (inv && normalizeInvoiceStatus(inv.status) === 'draft' && status !== 'draft'
+        && !confirm(T('Rechnung {0} als {1} markieren? Danach bleibt sie unverändert und kann nicht mehr gelöscht werden. Fehler korrigieren Sie über eine Gutschrift.', [inv.invoice_number || '', INVOICE_STATUSES.find(s => s.value === status)?.label || status]))) {
+        showView(currentView);
+        return;
+      }
       try {
         await window.rechly.updateInvoice(id, { status });
         currentStore = await window.rechly.getStore();
@@ -595,7 +614,7 @@
         due_date: today,
         delivery_date: source.delivery_date || '',
         delivery_date_until: source.delivery_date_until || '',
-        status: 'paid',
+        status: 'draft',
         notes: source.notes || '',
         payment_terms: DT('Gutschrift zu Rechnung {0}.', [source.invoice_number || '']),
         ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
@@ -824,7 +843,7 @@
       }
       const clientId = document.getElementById('inv-client')?.value || '';
       const clientName = (currentStore.clients || []).find(c => c.id === clientId)?.name || '';
-      const defaultName = clientName ? T('Vorlage für {0}', [clientName]) : T('Rechnungsvorlage {0}', [new Date().toISOString().slice(0, 10)]);
+      const defaultName = clientName ? T('Vorlage für {0}', [clientName]) : T('Rechnungsvorlage {0}', [localToday()]);
       const name = prompt(T('Name für diese Rechnungsvorlage:'), defaultName);
       if (!name || !name.trim()) return;
 
@@ -902,12 +921,18 @@
         <select aria-label="${T('Rechnungen sortieren')}" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest',T('Zuletzt erstellt')],['due',T('Fälligkeit aufsteigend')],['amount',T('Betrag absteigend')]].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}</p>
         <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${T('↩️ Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${T('📋 Duplizieren')}</button><button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button></div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${T('↩️ Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${T('📋 Duplizieren')}</button>${isInvoiceLocked(i) ? '' : `<button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button>`}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
         </tbody></table></div></div>`;
     }
 
     // ─── View 2: Create & Edit Invoice with Text-to-Invoice ───
     function editInvoice(id) {
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      if (isInvoiceLocked(inv)) {
+        // Issued invoices open read-only, with the way to correct them.
+        previewInvoice(id);
+        return;
+      }
       editingInvoiceId = id;
       showView('create-invoice');
     }
@@ -942,7 +967,8 @@
         : (prefill && typeof prefill.intro_text === 'string'
             ? prefill.intro_text
             : resolveDocumentIntroText(docType, undefined, currentStore.company));
-      const statusValue = inv ? inv.status : (prefill?.status || (isOffer ? 'draft' : 'sent'));
+      // New invoices start as drafts (like on the web): they stay editable until marked as sent.
+      const statusValue = inv ? inv.status : (prefill?.status || 'draft');
       const invDocType = !isOffer ? ((inv?.document_type || prefill?.document_type) === 'credit_note' ? 'credit_note' : 'invoice') : 'offer';
       const precedingNumValue = inv ? (inv.preceding_invoice_number || '') : (prefill?.preceding_invoice_number || '');
       const precedingDateValue = inv ? (inv.preceding_invoice_date || '') : (prefill?.preceding_invoice_date || '');
@@ -1074,7 +1100,7 @@
             ` : ''}
             <div class="form-group">
               <label>${T('Status')}</label>
-              <select id="inv-status">${isOffer ? offerStatusOptions(statusValue) : invoiceStatusOptions(statusValue)}</select>
+              <select id="inv-status">${isOffer ? offerStatusOptions(statusValue) : invoiceStatusOptions(statusValue, inv ? inv.status : undefined)}</select>
             </div>
             ${!isOffer ? `
             <div class="form-group">
@@ -1878,7 +1904,11 @@
     }
 
     async function deleteInvoice(id) {
-      if (confirm(T('Rechnung wirklich löschen?'))) {
+      if (isInvoiceLocked((currentStore.invoices || []).find(i => i.id === id))) {
+        showToast(T(LOCKED_INVOICE_HINT), 'warning');
+        return;
+      }
+      if (confirm(T('Rechnungsentwurf wirklich löschen?'))) {
         try {
           await window.rechly.deleteInvoice(id);
           currentStore = await window.rechly.getStore();
@@ -2924,6 +2954,7 @@
           <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
         </div>
 
+        ${kind !== 'offer' && isInvoiceLocked(inv) ? `<p class="no-print locked-invoice-note" role="note">🔒 ${T(LOCKED_INVOICE_HINT)}${inv.document_type !== 'credit_note' ? ` <button class="btn btn-secondary btn-sm" onclick="closePrintModal(); createCreditNoteFromInvoice('${inv.id}')">${T('↩️ Gutschrift erstellen')}</button>` : ''}</p>` : ''}
         ${paymentNotice}${templateHtml}
       `;
 
@@ -3356,7 +3387,7 @@
       document.getElementById('modal-product-desc').value = '';
       document.getElementById('modal-product-price').value = '100.00';
       document.getElementById('modal-product-unit').value = T('Stunde');
-      document.getElementById('modal-product-vat').value = '19';
+      setVatSelect('modal-product-vat', 19);
       document.getElementById('modal-product').style.display = 'flex';
     }
 
@@ -3370,7 +3401,7 @@
       document.getElementById('modal-product-desc').value = p.description || '';
       document.getElementById('modal-product-price').value = p.price !== undefined ? p.price : 0;
       document.getElementById('modal-product-unit').value = p.unit_of_measure || T('Stunde');
-      document.getElementById('modal-product-vat').value = p.tax_rate_percent !== undefined ? p.tax_rate_percent : 19;
+      setVatSelect('modal-product-vat', p.tax_rate_percent !== undefined ? p.tax_rate_percent : 19);
       document.getElementById('modal-product').style.display = 'flex';
     }
 
@@ -3381,7 +3412,8 @@
       const price = parseDecimalInput(document.getElementById('modal-product-price').value);
       if (!Number.isFinite(price) || price < 0) return showToast(T('Bitte geben Sie einen gültigen, nicht negativen Preis ein.'), 'error');
       const unit_of_measure = document.getElementById('modal-product-unit').value;
-      const tax_rate_percent = parseDecimalInput(document.getElementById('modal-product-vat').value) || 0;
+      const tax_rate_percent = readVatSelect('modal-product-vat');
+      if (tax_rate_percent === null) return showToast(T('Bitte einen Steuersatz von 0 bis 100 % mit höchstens zwei Nachkommastellen eingeben.'), 'error');
 
       const productData = { name, description, price, unit_of_measure, tax_rate_percent };
       try {
@@ -3455,7 +3487,7 @@
       const rows = offers.map(o => {
         const client = clients.find(c => c.id === o.client_id) || { name: T('Unbekannter Kunde') };
         const converted = o.status === 'converted';
-        const expired = !converted && o.valid_until && o.valid_until < new Date().toISOString().slice(0, 10);
+        const expired = !converted && o.valid_until && o.valid_until < localToday();
         return `
           <tr>
             <td><b>${esc(o.offer_number || o.id)}</b></td>
@@ -3557,14 +3589,61 @@
       select.value = projectId;
     }
 
+    // ─── VAT rate selects (products, expenses) ───
+    // Fixed German rates plus "Anderer Satz …" for any rate from 0 to 100 % (e.g. 20 for
+    // Austrian VAT), like on the web. A saved rate that is not in the list shows as custom,
+    // so opening and saving never changes it.
+    function parseCustomVatRate(input) {
+      const text = String(input ?? '').trim().replace(/\s*%$/, '').replace(',', '.');
+      if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return null;
+      const rate = Number(text);
+      return rate >= 0 && rate <= 100 ? rate : null;
+    }
+
+    function onVatSelectChange(selectId) {
+      const select = document.getElementById(selectId);
+      const custom = document.getElementById(selectId + '-custom');
+      if (!select || !custom) return;
+      const isCustom = select.value === 'custom';
+      custom.hidden = !isCustom;
+      custom.removeAttribute('aria-invalid');
+      if (isCustom) custom.focus();
+    }
+
+    function setVatSelect(selectId, rate) {
+      const select = document.getElementById(selectId);
+      const custom = document.getElementById(selectId + '-custom');
+      const value = Number(rate);
+      const listed = Array.from(select.options).find(o => o.value !== 'custom' && Number(o.value) === value);
+      select.value = listed ? listed.value : 'custom';
+      if (custom) {
+        custom.value = listed ? '' : String(Number.isFinite(value) ? value : '').replace('.', ',');
+        custom.hidden = Boolean(listed);
+        custom.removeAttribute('aria-invalid');
+      }
+    }
+
+    /** The chosen rate, or null (with the field marked) when "Anderer Satz" holds no valid rate. */
+    function readVatSelect(selectId) {
+      const select = document.getElementById(selectId);
+      if (select.value !== 'custom') return Number(select.value);
+      const custom = document.getElementById(selectId + '-custom');
+      const rate = parseCustomVatRate(custom?.value);
+      if (rate === null && custom) {
+        custom.setAttribute('aria-invalid', 'true');
+        custom.focus();
+      }
+      return rate;
+    }
+
     function showNewExpenseModal() {
       editingExpenseId = null;
       const title = document.getElementById('modal-expense-title');
       if (title) title.textContent = T('Ausgabe / Beleg erfassen');
       document.getElementById('modal-exp-vendor').value = '';
       document.getElementById('modal-exp-amount').value = '';
-      document.getElementById('modal-exp-vat').value = '19';
-      document.getElementById('modal-exp-date').value = new Date().toISOString().slice(0, 10);
+      setVatSelect('modal-exp-vat', 19);
+      document.getElementById('modal-exp-date').value = localToday();
       document.getElementById('modal-exp-cat').value = 'Software & Hosting';
       setExpenseProject();
       document.getElementById('modal-exp-description').value = '';
@@ -3579,7 +3658,7 @@
       if (title) title.textContent = T('Beleg bearbeiten');
       document.getElementById('modal-exp-vendor').value = e.vendor_name || '';
       document.getElementById('modal-exp-amount').value = e.amount_gross !== undefined ? e.amount_gross : '';
-      document.getElementById('modal-exp-vat').value = e.vat_rate !== undefined ? e.vat_rate : 19;
+      setVatSelect('modal-exp-vat', e.vat_rate !== undefined ? e.vat_rate : 19);
       document.getElementById('modal-exp-date').value = e.date || '';
       document.getElementById('modal-exp-cat').value = e.category || 'Sonstiges';
       setExpenseProject(e.project_id || '');
@@ -3593,8 +3672,9 @@
       if (!vendor_name) return alert(T('Bitte Lieferant angeben.'));
       const amount_gross = parseDecimalInput(document.getElementById('modal-exp-amount').value);
       if (!Number.isFinite(amount_gross) || amount_gross < 0) return showToast(T('Bitte einen gültigen Bruttobetrag angeben.'), 'error');
-      const vat_rate = Number(document.getElementById('modal-exp-vat').value);
-      const date = document.getElementById('modal-exp-date').value || new Date().toISOString().slice(0, 10);
+      const vat_rate = readVatSelect('modal-exp-vat');
+      if (vat_rate === null) return showToast(T('Bitte einen Steuersatz von 0 bis 100 % mit höchstens zwei Nachkommastellen eingeben.'), 'error');
+      const date = document.getElementById('modal-exp-date').value || localToday();
       const category = document.getElementById('modal-exp-cat').value;
 
       const project_id = document.getElementById('modal-exp-project').value;

@@ -5,6 +5,7 @@
 
 import type { Client, Company, Invoice, PartyIdentifier } from "./types";
 import { parseEInvoiceData, parseIdentifier } from "./identifiers";
+import { localIsoDate } from "./localDate";
 
 function escapeXml(unsafe: string | number | null | undefined): string {
     if (!unsafe) return "";
@@ -72,13 +73,13 @@ function generateCiiInvoiceXml(
     client: Partial<Client>,
     profile: CiiProfile
 ): string {
-    const issueDate = (invoice.issue_date || new Date().toISOString())
+    const issueDate = (invoice.issue_date || localIsoDate())
         .slice(0, 10)
         .replace(/-/g, "");
     const dueDate = invoice.due_date
         ? invoice.due_date.slice(0, 10).replace(/-/g, "")
         : "";
-    const deliveryDate = (invoice.delivery_date || invoice.issue_date || new Date().toISOString())
+    const deliveryDate = (invoice.delivery_date || invoice.issue_date || localIsoDate())
         .slice(0, 10)
         .replace(/-/g, "");
     const deliveryDateUntil = invoice.delivery_date_until
@@ -456,7 +457,7 @@ export function generateZugferdXML(
  * Generates DATEV-compliant ASCII / CSV export for German tax advisors
  */
 export function generateDatevExport(invoices: Invoice[], company: Company): string {
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const today = localIsoDate().replace(/-/g, "");
     
     // Header record (DATEV Format EXTF 700)
     const header = [

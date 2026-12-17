@@ -34,6 +34,7 @@ import type {
 import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 import { normalizeItemLongDescription } from "./invoiceValidation";
 import { isReadableAccent, normalizeHexColor, normalizePaymentDays } from "./documentStyle";
+import { localIsoDate, localIsoDateInDays } from "./localDate";
 
 export type MigrationEntityType =
     | "clients"
@@ -1236,7 +1237,7 @@ export function parseFlexibleDate(
     raw: string | null | undefined,
     fallback?: string,
 ): string {
-    const defaultDate = fallback || new Date().toISOString().slice(0, 10);
+    const defaultDate = fallback || localIsoDate();
     if (!raw) return defaultDate;
     const str = String(raw).trim().split(" ")[0].split("T")[0];
     if (!str) return defaultDate;
@@ -1287,7 +1288,7 @@ export function parseFlexibleDate(
 export function addDaysToIsoDate(isoDate: string, days: number): string {
     const d = new Date(`${isoDate}T12:00:00Z`);
     if (Number.isNaN(d.getTime())) {
-        return new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
+        return localIsoDateInDays(days);
     }
     d.setUTCDate(d.getUTCDate() + days);
     return d.toISOString().slice(0, 10);
