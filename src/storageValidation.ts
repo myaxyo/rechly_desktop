@@ -226,6 +226,7 @@ export function validateStore(raw: unknown): StoreData {
           "contract_ref",
           "buyer_reference",
           "document_type",
+          "price_mode",
           "preceding_invoice_number",
           "preceding_invoice_date",
           "body",
@@ -298,6 +299,9 @@ export function validateStore(raw: unknown): StoreData {
         } catch (err) {
           fail(err instanceof Error ? err.message : T("E-Rechnungsdaten ungültig."));
         }
+      }
+      if ((name === "invoices" || name === "offers") && r.price_mode !== undefined && r.price_mode !== "net" && r.price_mode !== "gross") {
+        fail(T("Preiseingabe ungültig."));
       }
       if (name === "invoices") {
         if (r.dunning_notices !== undefined && r.dunning_notices !== null) {

@@ -29,6 +29,7 @@ import type {
     DunningNotice,
     Offer,
     PartyIdentifier,
+    PriceMode,
     Product,
     StoreData,
 } from "./types";
@@ -37,6 +38,7 @@ import { normalizeItemLongDescription } from "./invoiceValidation";
 import { isReadableAccent, normalizeHexColor, normalizePaymentDays } from "./documentStyle";
 import { localIsoDate, localIsoDateInDays } from "./localDate";
 import { validateDunningNotices } from "./dunning";
+import { lineAmounts } from "./priceMode";
 
 export type MigrationEntityType =
     | "clients"
@@ -309,6 +311,8 @@ export interface NormalizedMigrationInvoice {
     prepayments?: InvoicePrepayment[];
     /** Payment reminders (Rechly backups only). */
     dunning_notices?: DunningNotice[];
+    /** "gross" when prices were entered including VAT (Rechly backups only). */
+    price_mode?: PriceMode;
     items: NormalizedMigrationInvoiceItem[];
 }
 
@@ -359,6 +363,7 @@ export interface RechlyBackupBundle {
         project_ref?: string;
         contract_ref?: string;
         buyer_reference?: string;
+        price_mode?: PriceMode;
         items: NormalizedMigrationInvoiceItem[];
     }>;
     expenses: NormalizedMigrationExpense[];
@@ -2958,8 +2963,24 @@ export function generateSampleCsvTemplate(
 // ─── Rechly Backup Export & Import for Local Desktop SQLite Store ────────────
 
 const round2 = (n: number): number => Math.round((n + Number.EPSILON) * 100) / 100;
+
+/** Net, VAT and gross of one backup line; gross-mode lines keep the gross the user entered. */
+function backupItemAmounts(qty: number, price: number, rate: number, discount: number, priceMode: unknown): { subtotal: number; taxAmount: number; total: number } {
+    if (priceMode === "gross") {
+        const line = lineAmounts({ quantity: qty, price, tax_rate_percent: rate, discount_percent: discount }, "gross");
+        const total = line.gross ?? line.net;
+        return { subtotal: line.net, taxAmount: round2(total - line.net), total };
+    }
+    const subtotal = round2(qty * price * (1 - discount / 100));
+    const taxAmount = round2(subtotal * (rate / 100));
+    return { subtotal, taxAmount, total: round2(subtotal + taxAmount) };
+}
 const finiteNum = (n: unknown, fallback = 0): number =>
     typeof n === "number" && Number.isFinite(n) ? round2(n) : parseFlexibleNumber(n as any, fallback);
+
+/** Item price: gross-entry prices are stored net with full precision, so the typed gross price comes back exactly. */
+const itemPrice = (n: unknown, priceMode: unknown): number =>
+    priceMode === "gross" && typeof n === "number" && Number.isFinite(n) ? n : finiteNum(n, 0);
 
 /**
  * Exports the entire Desktop store as a portable `RechlyBackupBundle`
@@ -3047,12 +3068,10 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
         const client = inv.client_id ? clientsById.get(inv.client_id) : undefined;
         const items: NormalizedMigrationInvoiceItem[] = (inv.items || []).map((it) => {
             const qty = finiteNum(it.quantity, 1);
-            const price = finiteNum(it.price, 0);
+            const price = itemPrice(it.price, inv.price_mode);
             const rate = finiteNum(it.tax_rate_percent, 19);
             const discount = finiteNum(it.discount_percent, 0);
-            const subtotal = round2(qty * price * (1 - discount / 100));
-            const taxAmount = round2(subtotal * (rate / 100));
-            const total = round2(subtotal + taxAmount);
+            const { subtotal, taxAmount, total } = backupItemAmounts(qty, price, rate, discount, inv.price_mode);
             return {
                 description: String(it.description || "Position"),
                 quantity: qty,
@@ -3101,6 +3120,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.preceding_invoice_date ? { preceding_invoice_date: inv.preceding_invoice_date } : {}),
             ...(inv.prepayments?.length ? { prepayments: inv.prepayments } : {}),
             ...(inv.dunning_notices?.length ? { dunning_notices: inv.dunning_notices } : {}),
+            ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
         };
     });
@@ -3109,12 +3129,10 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
         const client = off.client_id ? clientsById.get(off.client_id) : undefined;
         const items: NormalizedMigrationInvoiceItem[] = (off.items || []).map((it) => {
             const qty = finiteNum(it.quantity, 1);
-            const price = finiteNum(it.price, 0);
+            const price = itemPrice(it.price, off.price_mode);
             const rate = finiteNum(it.tax_rate_percent, 19);
             const discount = finiteNum(it.discount_percent, 0);
-            const subtotal = round2(qty * price * (1 - discount / 100));
-            const taxAmount = round2(subtotal * (rate / 100));
-            const total = round2(subtotal + taxAmount);
+            const { subtotal, taxAmount, total } = backupItemAmounts(qty, price, rate, discount, off.price_mode);
             return {
                 description: String(it.description || "Position"),
                 quantity: qty,
@@ -3149,6 +3167,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(off.project_ref ? { project_ref: off.project_ref } : {}),
             ...(off.contract_ref ? { contract_ref: off.contract_ref } : {}),
             ...(off.buyer_reference ? { buyer_reference: off.buyer_reference } : {}),
+            ...(off.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
         };
     });
@@ -3539,12 +3558,12 @@ export function executeMigrationImport(
 
         const items: InvoiceItem[] = rawItems.map((it) => {
             const rawQty = finiteNum(it.quantity, 1);
-            const rawPrice = finiteNum(it.price, 0);
+            const rawPrice = itemPrice(it.price, inv.price_mode);
             const qty = rawQty === 0 ? 1 : Math.abs(rawQty);
             const price = rawQty < 0 && rawPrice > 0 ? -rawPrice : rawPrice;
             const tax = Math.min(100, Math.max(0, finiteNum(it.tax_rate_percent, 19)));
             const discount = Math.min(100, Math.max(0, finiteNum(it.discount_percent, 0)));
-            const total = round2(qty * price * (1 - discount / 100));
+            const total = lineAmounts({ quantity: qty, price, tax_rate_percent: tax, discount_percent: discount }, inv.price_mode).net;
             return {
                 description: String(it.description || "Position").trim(),
                 quantity: qty,
@@ -3606,6 +3625,7 @@ export function executeMigrationImport(
                     return {};
                 }
             })(),
+            ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
             subtotal: finiteNum(inv.subtotal, 0),
             total_vat: finiteNum(inv.total_vat, 0),
@@ -3649,7 +3669,7 @@ export function executeMigrationImport(
         const items: InvoiceItem[] = (Array.isArray(off.items) ? off.items : []).map(
             (it) => {
                 const rawQty = finiteNum(it.quantity, 1);
-                const rawPrice = finiteNum(it.price, 0);
+                const rawPrice = itemPrice(it.price, off.price_mode);
                 const qty = rawQty === 0 ? 1 : Math.abs(rawQty);
                 const price = rawQty < 0 && rawPrice > 0 ? -rawPrice : rawPrice;
                 const tax = Math.min(100, Math.max(0, finiteNum(it.tax_rate_percent, 19)));
@@ -3657,7 +3677,7 @@ export function executeMigrationImport(
                     100,
                     Math.max(0, finiteNum(it.discount_percent, 0)),
                 );
-                const total = round2(qty * price * (1 - discount / 100));
+                const total = lineAmounts({ quantity: qty, price, tax_rate_percent: tax, discount_percent: discount }, off.price_mode).net;
                 return {
                     description: String(it.description || "Position").trim(),
                     quantity: qty,
@@ -3680,6 +3700,7 @@ export function executeMigrationImport(
             valid_until: validUntil,
             client_id: clientId,
             status: String(off.status || "draft"),
+            ...(off.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
             subtotal: finiteNum(off.subtotal, 0),
             total_vat: finiteNum(off.total_vat, 0),

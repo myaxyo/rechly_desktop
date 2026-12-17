@@ -72,6 +72,9 @@ export interface InvoiceItem {
 
 export type InvoiceDocumentType = "invoice" | "credit_note";
 
+/** How prices were entered: "gross" = including VAT. Absent means net (the default). */
+export type PriceMode = "net" | "gross";
+
 export interface InvoicePrepayment {
     date: string;
     amount: number;
@@ -117,6 +120,8 @@ export interface Invoice {
     contract_ref?: string;
     buyer_reference?: string;
     e_invoice?: EInvoiceData;
+    /** Only stored as "gross"; item prices stay net in both modes. */
+    price_mode?: PriceMode;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;
@@ -174,6 +179,8 @@ export interface Offer {
     valid_until?: string;
     client_id?: string | null;
     status?: string;
+    /** Only stored as "gross"; item prices stay net in both modes. */
+    price_mode?: PriceMode;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;

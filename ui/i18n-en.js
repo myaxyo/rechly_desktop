@@ -1768,5 +1768,13 @@
   "Mahngebühr (€)": "Reminder fee (€)",
   "Zusatztext (optional)": "Additional text (optional)",
   "Erscheint im Schreiben unter der Tabelle.": "Appears in the letter below the table.",
-  "Erstellen & anzeigen": "Create & show"
+  "Erstellen & anzeigen": "Create & show",
+  "Preiseingabe": "Price entry",
+  "Preise:": "Prices:",
+  "Einzelpreis brutto (€)": "Unit price incl. VAT (€)",
+  "Sie geben Endpreise inklusive MwSt. ein. Netto und MwSt. werden daraus berechnet; die E-Rechnung (XRechnung/ZUGFeRD) enthält weiterhin Nettobeträge.": "You enter final prices including VAT. Net amounts and VAT are calculated from them; the e-invoice (XRechnung/ZUGFeRD) still contains net amounts.",
+  "Preis brutto": "Price incl. VAT",
+  "Gesamt brutto": "Total incl. VAT",
+  "Ungültige Preiseingabe (netto oder brutto).": "Invalid price entry (net or gross).",
+  "Preiseingabe ungültig.": "Price entry invalid."
 });

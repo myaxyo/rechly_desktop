@@ -763,6 +763,7 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
         issue_date: issueDate,
         due_date: dueDateFor(issueDate, offer.payment_terms, company),
         status: "draft",
+        ...(offer.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
         items: offer.items || [],
         subtotal: offer.subtotal || 0,
         total_vat: offer.total_vat || 0,

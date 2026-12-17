@@ -2,6 +2,7 @@ import type { Invoice, InvoiceItem, InvoicePrepayment, Offer } from './types';
 import { normalizeIntroText } from './introText';
 import { parseEInvoiceData } from './identifiers';
 import { T } from "./i18n";
+import { documentTotals, lineAmounts, normalizePriceMode } from "./priceMode";
 
 const cents = (n: number): number => {
     const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
@@ -80,13 +81,13 @@ export interface ValidatedItemsSummary {
  */
 export function validateDocumentItems(
     rawItems: InvoiceItem[] | undefined,
-    options: { allowNegativeTotal?: boolean; documentLabel?: string } = {},
+    options: { allowNegativeTotal?: boolean; documentLabel?: string; priceMode?: unknown } = {},
 ): ValidatedItemsSummary {
+    const priceMode = normalizePriceMode(options.priceMode);
     if (!Array.isArray(rawItems) || !rawItems.length) {
         throw new Error(T('Mindestens eine Position ist erforderlich.'));
     }
 
-    const groups = new Map<number, number>();
     const items = rawItems.map((item: InvoiceItem) => {
         const tax = item.tax_rate_percent ?? 0;
         const discount = item.discount_percent ?? 0;
@@ -130,12 +131,15 @@ export function validateDocumentItems(
             price = price === 0 ? 0 : -price;
         }
 
-        const total = cents(quantity * price * (1 - discount / 100));
-        if (!Number.isSafeInteger(Math.round(Math.abs(total) * 100))) {
+        // Net mode: cents(quantity × price × (1 − discount)). Gross mode: the net part of the gross line total.
+        const line = lineAmounts({ quantity, price, tax_rate_percent: tax, discount_percent: discount }, priceMode);
+        const total = line.net;
+        if (
+            !Number.isSafeInteger(Math.round(Math.abs(total) * 100)) ||
+            (line.gross !== null && !Number.isSafeInteger(Math.round(Math.abs(line.gross) * 100)))
+        ) {
             throw new Error(T('Der Positionsbetrag ist zu groß.'));
         }
-
-        groups.set(tax, cents((groups.get(tax) ?? 0) + total));
 
         const cleanedItem: InvoiceItem = {
             ...item,
@@ -157,13 +161,11 @@ export function validateDocumentItems(
         return cleanedItem;
     });
 
-    let subtotal = 0;
-    let vat = 0;
-    for (const [rate, net] of groups) {
-        subtotal = cents(subtotal + net);
-        vat = cents(vat + cents((net * rate) / 100));
-    }
-    const gross = cents(subtotal + vat);
+    // Net mode: VAT = cents(Σ net × rate) per rate. Gross mode: VAT = Σ gross − Σ net per rate.
+    const totals = documentTotals(items, priceMode);
+    const subtotal = totals.subtotal;
+    const vat = totals.total_vat;
+    const gross = totals.total_gross;
 
     if (!Number.isSafeInteger(Math.round(Math.abs(gross) * 100))) {
         throw new Error(T('Der Rechnungsbetrag ist zu groß.'));
@@ -258,9 +260,14 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
         throw new Error(T('Das Datum der Bezugsrechnung ist ungültig.'));
     }
 
+    if (invoice.price_mode !== undefined && invoice.price_mode !== null && invoice.price_mode !== 'net' && invoice.price_mode !== 'gross') {
+        throw new Error(T('Ungültige Preiseingabe (netto oder brutto).'));
+    }
+    const priceMode = normalizePriceMode(invoice.price_mode);
     const { items, subtotal, total_vat, total_gross } = validateDocumentItems(invoice.items, {
         allowNegativeTotal: false,
         documentLabel: documentType === 'credit_note' ? T('einer Gutschrift') : T('einer Rechnung'),
+        priceMode,
     });
 
     const prepayments = validatePrepayments(invoice.prepayments, total_gross);
@@ -274,6 +281,8 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
         total_vat,
         total_gross,
     };
+    if (priceMode === 'gross') cleanedInvoice.price_mode = 'gross';
+    else delete cleanedInvoice.price_mode;
     if (documentType === 'credit_note') cleanedInvoice.document_type = 'credit_note';
     else if (invoice.document_type === 'invoice') cleanedInvoice.document_type = 'invoice';
     else delete cleanedInvoice.document_type;
@@ -337,9 +346,14 @@ export function validateOffer(offer: Offer, existing: Offer[], clientIds: string
         throw new Error(T('Ungültiger Angebotsstatus.'));
     }
 
+    if (offer.price_mode !== undefined && offer.price_mode !== null && offer.price_mode !== 'net' && offer.price_mode !== 'gross') {
+        throw new Error(T('Ungültige Preiseingabe (netto oder brutto).'));
+    }
+    const priceMode = normalizePriceMode(offer.price_mode);
     const { items, subtotal, total_vat, total_gross } = validateDocumentItems(offer.items, {
         allowNegativeTotal: false,
         documentLabel: T('eines Angebots'),
+        priceMode,
     });
 
     const introText = normalizeIntroText(offer.intro_text);
@@ -351,6 +365,8 @@ export function validateOffer(offer: Offer, existing: Offer[], clientIds: string
         total_vat,
         total_gross,
     };
+    if (priceMode === 'gross') cleanedOffer.price_mode = 'gross';
+    else delete cleanedOffer.price_mode;
     if (introText !== undefined) cleanedOffer.intro_text = introText;
     else delete cleanedOffer.intro_text;
     applyNormalizedReferences(cleanedOffer, offer);

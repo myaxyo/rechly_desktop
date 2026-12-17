@@ -71,6 +71,8 @@
     let editingOfferId = null;
     let invoiceDraftPrefill = null;
     let editorDocType = 'invoice';
+    /** Price entry of the open editor: 'net' (default) or 'gross' (prices incl. VAT, as on the web). */
+    let editorPriceMode = 'net';
     let editingClientId = null;
     let editingProductId = null;
     let editingExpenseId = null;
@@ -622,6 +624,7 @@
         ...(source.project_ref ? { project_ref: source.project_ref } : {}),
         ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
           ...(it.long_description ? { long_description: it.long_description } : {}),
@@ -672,6 +675,7 @@
         ...(source.project_ref ? { project_ref: source.project_ref } : {}),
         ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
           ...(it.long_description ? { long_description: it.long_description } : {}),
@@ -853,7 +857,7 @@
         const longDesc = (tr.querySelector('.item-long-desc')?.value || '').replace(/\r\n?/g, '\n').trim();
         const qty = parseDecimalInput(tr.querySelector('.item-qty')?.value) || 1;
         const unit = tr.querySelector('.item-unit')?.value.trim() || T('Stück');
-        const price = parseDecimalInput(tr.querySelector('.item-price')?.value) || 0;
+        const price = Number(readRowNetPrice(tr)) || 0;
         const vat = parseDecimalInput(tr.querySelector('.item-vat')?.value) || 0;
         const dDate = tr.querySelector('.item-delivery-date')?.value?.trim();
         const dUntil = tr.querySelector('.item-delivery-until')?.value?.trim();
@@ -944,6 +948,12 @@
       const isEditing = Boolean(editingId);
       const inv = isEditing ? ((isOffer ? currentStore.offers : currentStore.invoices) || []).find(d => d.id === editingId) : null;
       const prefill = !isEditing && !isOffer ? invoiceDraftPrefill : null;
+      // Existing documents and copies keep their price entry; new ones use the last choice.
+      editorPriceMode = currentStore.company?.is_small_business
+        ? 'net'
+        : inv
+          ? RechlyPrice.normalizePriceMode(inv.price_mode)
+          : (prefill && prefill.price_mode !== undefined ? RechlyPrice.normalizePriceMode(prefill.price_mode) : preferredPriceMode());
       const docLabel = isOffer ? T('Angebot') : T('Rechnung');
       const backView = isOffer ? 'offers' : 'invoices';
       const year = new Date().getFullYear();
@@ -1198,8 +1208,11 @@
             </div>
           </details>` : ''}
 
-          <div style="display:flex; justify-content:space-between; align-items:center; margin: 20px 0 10px 0;">
-            <div style="font-weight:700; font-size:14px;">${isOffer ? T('Angebotspositionen') : T('Rechnungspositionen')}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin: 20px 0 10px 0;">
+            <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+              <div style="font-weight:700; font-size:14px;">${isOffer ? T('Angebotspositionen') : T('Rechnungspositionen')}</div>
+              ${priceModeToggleHtml()}
+            </div>
             ${!isOffer ? `
             <div style="display:flex; gap:8px; align-items:center;">
               <select id="inv-template-picker" onchange="applyInvoiceTemplate(this.value); this.value='';" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
@@ -1216,7 +1229,7 @@
                 <th style="width:43%">${T('Beschreibung')}</th>
                 <th>${T('Menge')}</th>
                 <th>${T('Einheit')}</th>
-                <th>${T('Einzelpreis (€)')}</th>
+                <th id="inv-price-header">${editorPriceMode === 'gross' ? T('Einzelpreis brutto (€)') : T('Einzelpreis (€)')}</th>
                 <th>${T('MwSt %')}</th>
                 <th>${T('Aktion')}</th>
               </tr>
@@ -1225,6 +1238,7 @@
               ${initialItemRows}
             </tbody>
           </table>
+          <p id="price-mode-hint" class="price-mode-hint"${editorPriceMode === 'gross' ? '' : ' hidden'}>${T('Sie geben Endpreise inklusive MwSt. ein. Netto und MwSt. werden daraus berechnet; die E-Rechnung (XRechnung/ZUGFeRD) enthält weiterhin Nettobeträge.')}</p>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="addInvoiceItemRow()">${T('+ Freie Position')}</button>
@@ -1319,11 +1333,81 @@
       });
     }
 
+    const PRICE_MODE_PREF_KEY = 'rechly.priceMode';
+    /** Last price entry the user picked for new documents (net by default). */
+    function preferredPriceMode() {
+      try {
+        return localStorage.getItem(PRICE_MODE_PREF_KEY) === 'gross' ? 'gross' : 'net';
+      } catch {
+        return 'net';
+      }
+    }
+    function storePreferredPriceMode(mode) {
+      try {
+        localStorage.setItem(PRICE_MODE_PREF_KEY, mode);
+      } catch {
+        // Storage disabled: the choice still applies to this document.
+      }
+    }
+    /** Net/gross switch above the positions (hidden for § 19 UStG, which has no VAT). */
+    function priceModeToggleHtml() {
+      if (currentStore.company?.is_small_business) return '';
+      const button = (mode, label) => `<button type="button" data-price-mode="${mode}" aria-pressed="${editorPriceMode === mode}" class="${editorPriceMode === mode ? 'active' : ''}" onclick="setEditorPriceMode('${mode}')">${label}</button>`;
+      return `<div class="price-mode-toggle" role="group" aria-label="${T('Preiseingabe')}">
+                <span class="price-mode-label">${T('Preise:')}</span>
+                ${button('net', T('Netto'))}${button('gross', T('Brutto'))}
+              </div>`;
+    }
+    /** Unit price for the price field: net as stored, or the gross unit price in gross entry. */
+    function editorDisplayPrice(netPrice, rate) {
+      if (netPrice === '' || netPrice === null || netPrice === undefined) return '';
+      const net = Number(netPrice);
+      if (!Number.isFinite(net)) return netPrice;
+      return editorPriceMode === 'gross' ? RechlyPrice.round4(RechlyPrice.grossUnitPrice(net, Number(rate) || 0)) : netPrice;
+    }
+    /** Net unit price of a row: the typed price, or its net part in gross entry. Invalid input is returned as typed. */
+    function readRowNetPrice(tr, raw = tr.querySelector('.item-price')?.value) {
+      const typed = parseDecimalInput(raw);
+      if (!Number.isFinite(typed)) return raw;
+      if (editorPriceMode !== 'gross') return typed;
+      const rate = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+      return RechlyPrice.netUnitPriceFromGross(typed, Number.isFinite(rate) ? rate : 0);
+    }
+    /** Switch between net and gross entry; typed prices are converted (rounded to cents). */
+    function setEditorPriceMode(mode) {
+      const next = RechlyPrice.normalizePriceMode(mode);
+      storePreferredPriceMode(next);
+      if (next === editorPriceMode) return;
+      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+        const input = tr.querySelector('.item-price');
+        const price = parseDecimalInput(input?.value);
+        if (!input || !Number.isFinite(price)) return;
+        const rateRaw = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+        const rate = Number.isFinite(rateRaw) ? rateRaw : 0;
+        const converted = next === 'gross'
+          ? RechlyPrice.cents(RechlyPrice.grossUnitPrice(price, rate))
+          : RechlyPrice.cents(RechlyPrice.netUnitPriceFromGross(price, rate));
+        input.value = String(converted);
+      });
+      editorPriceMode = next;
+      document.querySelectorAll('.price-mode-toggle [data-price-mode]').forEach(btn => {
+        const on = btn.dataset.priceMode === next;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+      const header = document.getElementById('inv-price-header');
+      if (header) header.textContent = next === 'gross' ? T('Einzelpreis brutto (€)') : T('Einzelpreis (€)');
+      const hint = document.getElementById('price-mode-hint');
+      if (hint) hint.hidden = next !== 'gross';
+      calculateTotals();
+    }
+
     function buildInvoiceItemRowHtml(item = {}, isPlaceholder = false) {
       const qty = item.quantity !== undefined ? item.quantity : 1;
       const unit = item.unit_of_measure !== undefined ? item.unit_of_measure : T('Stunde');
-      const price = item.price !== undefined ? item.price : 0;
       const vat = item.tax_rate_percent !== undefined ? item.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19);
+      // Items always carry net prices; gross entry shows (and reads back) the gross unit price.
+      const price = editorDisplayPrice(item.price !== undefined ? item.price : 0, vat);
       const dDate = item.delivery_date || '';
       const dUntil = item.delivery_date_until || '';
       const isDiscount = Boolean(item.is_discount);
@@ -1366,7 +1450,7 @@
         long_description: tr.querySelector('.item-long-desc')?.value ?? '',
         quantity: tr.querySelector('.item-qty')?.value ?? 1,
         unit_of_measure: tr.querySelector('.item-unit')?.value ?? T('Stunde'),
-        price: tr.querySelector('.item-price')?.value ?? 0,
+        price: readRowNetPrice(tr, tr.querySelector('.item-price')?.value ?? 0),
         tax_rate_percent: tr.querySelector('.item-vat')?.value ?? 0,
         is_discount: tr.dataset.discount === '1',
         delivery_date: tr.querySelector('.item-delivery-date')?.value ?? '',
@@ -1502,7 +1586,7 @@
       // Replace the untouched example row of a new document instead of adding below it.
       const placeholder = document.querySelector('#inv-items-body tr[data-placeholder="1"]');
       if (placeholder && placeholder.querySelector('.item-desc').value === T('Beratung und Konzeption')
-          && placeholder.querySelector('.item-price').value === '110' && placeholder.querySelector('.item-qty').value === '1') {
+          && Math.abs(Number(readRowNetPrice(placeholder)) - 110) < 1e-6 && placeholder.querySelector('.item-qty').value === '1') {
         placeholder.remove();
       }
       const vat = product.tax_rate_percent !== undefined ? product.tax_rate_percent : 19;
@@ -1577,24 +1661,21 @@
         const r = Math.round((n + Number.EPSILON) * 100) / 100;
         return r === 0 ? 0 : r;
       };
-      const groups = new Map();
-      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+      const items = [...document.querySelectorAll('#inv-items-body tr')].map(tr => {
         const qtyRaw = parseDecimalInput(tr.querySelector('.item-qty')?.value);
-        const priceRaw = parseDecimalInput(tr.querySelector('.item-price')?.value);
+        const priceRaw = Number(readRowNetPrice(tr));
         const vatRaw = parseDecimalInput(tr.querySelector('.item-vat')?.value);
-        const qty = Number.isFinite(qtyRaw) ? qtyRaw : 0;
-        const price = Number.isFinite(priceRaw) ? priceRaw : 0;
-        const vat = Number.isFinite(vatRaw) ? vatRaw : 0;
-        const net = roundCents(qty * price);
-        groups.set(vat, roundCents((groups.get(vat) || 0) + net));
+        return {
+          quantity: Number.isFinite(qtyRaw) ? qtyRaw : 0,
+          price: Number.isFinite(priceRaw) ? priceRaw : 0,
+          tax_rate_percent: Number.isFinite(vatRaw) ? vatRaw : 0,
+        };
       });
-      let subtotal = 0;
-      let totalVat = 0;
-      for (const [rate, net] of groups) {
-        subtotal = roundCents(subtotal + net);
-        totalVat = roundCents(totalVat + roundCents((net * rate) / 100));
-      }
-      const gross = roundCents(subtotal + totalVat);
+      // Same math as the main process: net prices → VAT per rate; gross prices → gross totals as typed.
+      const totals = RechlyPrice.documentTotals(items, editorPriceMode);
+      const subtotal = totals.subtotal;
+      const totalVat = totals.total_vat;
+      const gross = totals.total_gross;
       const prepayments = readPrepaymentsFromDom();
       const totalPrepaid = roundCents(prepayments.reduce((acc, p) => acc + (Number.isFinite(p.amount) && p.amount > 0 ? roundCents(p.amount) : 0), 0));
       const duePayable = roundCents(gross - totalPrepaid);
@@ -1753,7 +1834,7 @@
           const desc = tr.querySelector('.item-desc').value.trim();
           const longDesc = (tr.querySelector('.item-long-desc')?.value || '').replace(/\r\n?/g, '\n').trim();
           let qty = parseDecimalInput(tr.querySelector('.item-qty').value);
-          let price = parseDecimalInput(tr.querySelector('.item-price').value);
+          let price = Number(readRowNetPrice(tr));
           const vat = parseDecimalInput(tr.querySelector('.item-vat').value) || 0;
           const unit = tr.querySelector('.item-unit').value.trim() || T('Stück');
           const itDDate = tr.querySelector('.item-delivery-date')?.value?.trim();
@@ -1846,6 +1927,7 @@
           ...(introText !== undefined ? { intro_text: introText } : {}),
           ...refPatch,
           e_invoice: invoiceEInvoice || null,
+          price_mode: editorPriceMode,
           items,
           subtotal: totals.subtotal,
           total_vat: totals.totalVat,
@@ -1864,6 +1946,7 @@
             payment_terms: invoiceData.payment_terms,
             ...(introText !== undefined ? { intro_text: introText } : {}),
             ...refPatch,
+            price_mode: editorPriceMode,
             items,
             subtotal: totals.subtotal,
             total_vat: totals.totalVat,
@@ -2481,8 +2564,8 @@ ${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_id
                         <th style="padding: 7px 6px; text-align: center; width: 32px;">${DT('Pos.')}</th>
                         <th style="padding: 7px 6px; text-align: left;">${DT('Bezeichnung / Beschreibung')}</th>
                         <th style="padding: 7px 6px; text-align: right; width: 80px;">${DT('Menge')}</th>
-                        <th style="padding: 7px 6px; text-align: right; width: 95px;">${DT('Einzelpreis')}</th>
-                        <th style="padding: 7px 6px; text-align: right; width: 100px;">${DT('Gesamt Netto')}</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 95px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt Netto').unit}</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 100px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt Netto').total}</th>
                       </tr>
                     </thead>
                     <tbody style="font-size: 9.5pt;">
@@ -2623,8 +2706,8 @@ ${classicFooterHtml(comp)}        </div>
                 <th style="padding: 10px 12px; text-align: center; width: 35px;">#</th>
                 <th style="padding: 10px 12px; text-align: left;">${DT('Bezeichnung & Leistung')}</th>
                 <th style="padding: 10px 12px; text-align: right; width: 80px;">${DT('Menge')}</th>
-                <th style="padding: 10px 12px; text-align: right; width: 100px;">${DT('Einzelpreis')}</th>
-                <th style="padding: 10px 12px; text-align: right; width: 110px;">${DT('Gesamt')}</th>
+                <th style="padding: 10px 12px; text-align: right; width: 100px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt').unit}</th>
+                <th style="padding: 10px 12px; text-align: right; width: 110px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt').total}</th>
               </tr>
             </thead>
             <tbody style="font-size: 9.5pt;">
@@ -2746,8 +2829,8 @@ ${classicFooterHtml(comp)}        </div>
                 <th style="padding: 10px 0; text-align: left; width: 30px;">#</th>
                 <th style="padding: 10px 0; text-align: left;">${DT('Position')}</th>
                 <th style="padding: 10px 0; text-align: right; width: 70px;">${DT('Menge')}</th>
-                <th style="padding: 10px 0; text-align: right; width: 95px;">${DT('Preis')}</th>
-                <th style="padding: 10px 0; text-align: right; width: 105px;">${DT('Betrag')}</th>
+                <th style="padding: 10px 0; text-align: right; width: 95px;">${documentPriceHeaders(inv, comp, 'Preis', 'Betrag').unit}</th>
+                <th style="padding: 10px 0; text-align: right; width: 105px;">${documentPriceHeaders(inv, comp, 'Preis', 'Betrag').total}</th>
               </tr>
             </thead>
             <tbody style="font-size: 9.5pt;">
@@ -2818,12 +2901,37 @@ ${classicFooterHtml(comp)}        </div>
       const lower = translated.toLowerCase();
       return Math.abs(Number(quantity)) !== 1 && EN_UNIT_PLURALS[lower] ? EN_UNIT_PLURALS[lower] : lower;
     }
-    function invoicePositionAmount(item) {
+    /** 'gross' when the document's prices were entered incl. VAT (never for § 19 UStG). */
+    function documentPriceMode(inv, comp) {
+      return comp?.is_small_business ? 'net' : RechlyPrice.normalizePriceMode(inv?.price_mode);
+    }
+    /** Line amount as printed: net, or the gross line total for gross price entry. */
+    function invoicePositionAmount(item, priceMode = 'net') {
+      if (priceMode === 'gross') return RechlyPrice.lineAmounts(item, 'gross').gross;
       return (item.quantity || 0) * (item.price || 0) * (1 - (item.discount_percent || 0) / 100);
+    }
+    /** Unit price as printed: net, or the gross unit price for gross price entry. */
+    function invoicePositionUnitPrice(item, priceMode = 'net') {
+      if (priceMode === 'gross') return RechlyPrice.grossUnitPrice(item.price || 0, item.tax_rate_percent ?? 0);
+      return item.price || 0;
+    }
+    /** Price column headers: unit price and line total, marked "brutto" for gross price entry. */
+    function documentPriceHeaders(inv, comp, netUnit, netTotal) {
+      return documentPriceMode(inv, comp) === 'gross'
+        ? { unit: DT('Preis brutto'), total: DT('Gesamt brutto') }
+        : { unit: DT(netUnit), total: DT(netTotal) };
     }
     /** Net amount and VAT per rate, computed like validateDocumentItems (sorted by rate). */
     function documentVatGroups(inv, comp) {
       if (comp?.is_small_business) return [];
+      if (documentPriceMode(inv, comp) === 'gross') {
+        // Gross entry: VAT per rate = gross − net of that rate, as stored.
+        const list = RechlyPrice.documentTotals(inv?.items || [], 'gross').groups
+          .map(g => ({ rate: g.rate, net: g.net, vat: g.vat }))
+          .sort((a, b) => a.rate - b.rate);
+        if (list.length === 1) list[0].vat = Number(inv.total_vat) || 0;
+        return list;
+      }
       const groups = new Map();
       for (const it of inv?.items || []) {
         const rawRate = Number(it.tax_rate_percent ?? 0);
@@ -2859,6 +2967,7 @@ ${classicFooterHtml(comp)}        </div>
       const currentTpl = comp.invoice_template || 'classic';
       // One VAT rate: say it once in the totals. Mixed rates: keep the per-line note.
       const showLineVat = documentVatGroups(inv, comp).length > 1;
+      const priceMode = documentPriceMode(inv, comp);
 
       let templateHtml = '';
       if (currentTpl === 'modern') {
@@ -2867,8 +2976,8 @@ ${classicFooterHtml(comp)}        </div>
             <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 12px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
             <td style="padding: 10px 12px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
-            <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
-            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it))}</td>
+            <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(invoicePositionUnitPrice(it, priceMode))}</td>
+            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it, priceMode))}</td>
           </tr>
         `).join('');
         templateHtml = getModernInvoiceHtml(inv, comp, client, modernItems);
@@ -2878,8 +2987,8 @@ ${classicFooterHtml(comp)}        </div>
             <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
             <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp, showLineVat)}</td>
             <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(it.price || 0)}</td>
-            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it))}</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(invoicePositionUnitPrice(it, priceMode))}</td>
+            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it, priceMode))}</td>
           </tr>
         `).join('');
         templateHtml = getMinimalInvoiceHtml(inv, comp, client, minimalItems);
@@ -2890,8 +2999,8 @@ ${classicFooterHtml(comp)}        </div>
             <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
             <td style="padding: 10px 6px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
             <td style="padding: 10px 6px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
-            <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
-            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it))}</td>
+            <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(invoicePositionUnitPrice(it, priceMode))}</td>
+            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it, priceMode))}</td>
           </tr>
         `).join('');
         templateHtml = getClassicInvoiceHtml(inv, comp, client, classicItems);
