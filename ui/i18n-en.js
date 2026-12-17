@@ -1841,5 +1841,8 @@
   "{0} Rechnungen von {1} bis {2}": "{0} invoices from {1} to {2}",
   "{0} Rechnungen": "{0} invoices",
   "Darunter 1 Entwurf. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.": "Including 1 draft. Check drafts before handing the file to your tax adviser.",
-  "Darunter {0} Entwürfe. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.": "Including {0} drafts. Check drafts before handing the file to your tax adviser."
+  "Darunter {0} Entwürfe. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.": "Including {0} drafts. Check drafts before handing the file to your tax adviser.",
+  "{0} Eintrag · auf diesem Gerät": "{0} entry · on this device",
+  "{0} abrechenbarer Eintrag · netto": "{0} billable entry · net",
+  "{0} Eintrag ausgewählt · {1} netto": "{0} entry selected · {1} net"
 });

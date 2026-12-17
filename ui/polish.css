@@ -274,3 +274,13 @@ textarea.line-input {
   color: #b45309;
   font-weight: 600;
 }
+
+/* Business Cockpit: one hero with the main entry points. */
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.hero-actions .btn {
+  margin-right: 0;
+}
