@@ -62,13 +62,16 @@ const api = {
     saveCompany: (data: Company) => ipcRenderer.invoke("company:save", data),
 
     // Invoices
-    getInvoicePaymentQr: (id: string): Promise<string | null> => ipcRenderer.invoke("invoice:paymentQr", id),
+    getInvoicePaymentQr: (id: string, noticeNumber?: string): Promise<string | null> =>
+        ipcRenderer.invoke("invoice:paymentQr", id, noticeNumber),
     getNextInvoiceNumber: (): Promise<string> => ipcRenderer.invoke("invoices:getNextNumber"),
     getInvoices: () => ipcRenderer.invoke("invoices:getAll"),
     createInvoice: (data: Draft<Invoice>) => ipcRenderer.invoke("invoices:create", data),
     updateInvoice: (id: string, data: Draft<Invoice>) =>
         ipcRenderer.invoke("invoices:update", id, data),
     deleteInvoice: (id: string) => ipcRenderer.invoke("invoices:delete", id),
+    createDunningNotice: (id: string, input: { fee?: number; notes?: string }) =>
+        ipcRenderer.invoke("invoices:createDunningNotice", id, input),
 
     // Invoice Templates
     getInvoiceTemplates: (): Promise<InvoiceTemplate[]> => ipcRenderer.invoke("invoiceTemplates:getAll"),
@@ -139,7 +142,7 @@ const api = {
     setCloudAiOptIn: (allowed: boolean) => ipcRenderer.invoke("onboarding:setCloudOptIn", allowed),
 
     // Native Export Dialogs
-    exportPdf: (invoiceId: string) => ipcRenderer.invoke("export:pdf", invoiceId),
+    exportPdf: (invoiceId: string, noticeNumber?: string) => ipcRenderer.invoke("export:pdf", invoiceId, noticeNumber),
     exportZugferd: (invoiceId: string) => ipcRenderer.invoke("export:zugferd", invoiceId),
     exportXRechnung: (invoiceId: string) => ipcRenderer.invoke("export:xrechnung", invoiceId),
     exportDatev: () => ipcRenderer.invoke("export:datev"),

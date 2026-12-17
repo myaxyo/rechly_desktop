@@ -3,6 +3,7 @@ import { getDefaultStore } from "./storeDefaults";
 import { MAX_INTRO_TEXT_LENGTH } from "./introText";
 import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 import { T } from "./i18n";
+import { validateDunningNotices } from "./dunning";
 
 export const collectionNames = [
   "invoices",
@@ -299,6 +300,13 @@ export function validateStore(raw: unknown): StoreData {
         }
       }
       if (name === "invoices") {
+        if (r.dunning_notices !== undefined && r.dunning_notices !== null) {
+          try {
+            r.dunning_notices = validateDunningNotices(r.dunning_notices);
+          } catch (err) {
+            fail(err instanceof Error ? err.message : T("Ungültige Mahnung."));
+          }
+        }
         if (r.document_type !== undefined && r.document_type !== "invoice" && r.document_type !== "credit_note") {
           fail(T("Dokumenttyp ungültig."));
         }

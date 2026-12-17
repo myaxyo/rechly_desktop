@@ -9,10 +9,11 @@ import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, do
 import { randomUUID } from "node:crypto";
 import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
+import { createDunningNotice } from "./dunning";
 import { assertInvoiceDeletable, assertInvoiceUpdateAllowed, assertVatRate } from "./invoiceRules";
 import { normalizeDocumentOptions, dueDateFor, localIsoDate as localDocumentDate } from "./documentStyle";
 import { parseCountryCode, parseDeliveryLocations, parseIdentifier } from "./identifiers";
-import { invoicePaymentQr } from "./invoicePayment";
+import { invoicePaymentQr, dunningPaymentQr } from "./invoicePayment";
 import {
     app,
     Notification,
@@ -582,6 +583,16 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
     }
     return null;
 });
+ipcMain.handle("invoices:createDunningNotice", (_e, id: unknown, input: unknown) => {
+    if (typeof id !== "string") throw new Error(T("Ungültige Rechnung."));
+    const invoices = store.get("invoices") || [];
+    const idx = invoices.findIndex((i) => i.id === id);
+    if (idx === -1) throw new Error(T("Rechnung nicht gefunden."));
+    const notice = createDunningNotice(invoices[idx], invoices, (input && typeof input === "object" ? input : {}) as { fee?: unknown; notes?: unknown }, localIsoDate());
+    invoices[idx] = { ...invoices[idx], dunning_notices: [...(invoices[idx].dunning_notices || []), notice], updated_at: Date.now() };
+    store.set("invoices", invoices);
+    return notice;
+});
 ipcMain.handle("invoices:delete", (_e, id: string) => {
     store.transaction(draft => {
         assertInvoiceDeletable(draft.invoices.find((i) => i.id === id));
@@ -904,10 +915,15 @@ ipcMain.handle("i18n:set", (_e, patch: unknown) => {
 });
 
 // Native Exports
-ipcMain.handle("invoice:paymentQr", async (_e, invoiceId: unknown) => {
+ipcMain.handle("invoice:paymentQr", async (_e, invoiceId: unknown, noticeNumber?: unknown) => {
     if (typeof invoiceId !== "string") throw new Error(T("Ungültige Rechnung."));
     const invoice = (store.get("invoices") || []).find(row => row.id === invoiceId);
     if (!invoice) throw new Error(T("Rechnung nicht gefunden."));
+    if (typeof noticeNumber === "string") {
+        const notice = (invoice.dunning_notices || []).find(n => n.notice_number === noticeNumber);
+        if (!notice) throw new Error(T("Mahnung nicht gefunden."));
+        return dunningPaymentQr(invoice, store.get("company") || {}, notice);
+    }
     return invoicePaymentQr(invoice, store.get("company") || {});
 });
 async function renderMainWindowPdfBuffer(): Promise<Buffer> {
@@ -927,16 +943,19 @@ async function renderMainWindowPdfBuffer(): Promise<Buffer> {
     }
 }
 
-ipcMain.handle("export:pdf", async (_e, invoiceId: string): Promise<ExportResult> => {
+ipcMain.handle("export:pdf", async (_e, invoiceId: string, noticeNumber?: unknown): Promise<ExportResult> => {
     if (!mainWindow) return { success: false };
     const inv = (store.get("invoices") || []).find((i) => i.id === invoiceId);
     const offer = inv ? undefined : (store.get("offers") || []).find((o) => o.id === invoiceId);
-    const filename = offer
+    const notice = inv && typeof noticeNumber === "string" ? (inv.dunning_notices || []).find((n) => n.notice_number === noticeNumber) : undefined;
+    const filename = notice
+        ? `${notice.notice_number}_${inv?.invoice_number || DT("Rechnung")}.pdf`.replace(/[\\/:*?"<>|]/g, "-")
+        : offer
         ? DT('Angebot_{0}.pdf', [offer.offer_number || offer.id])
         : `${inv?.invoice_number || DT("Rechnung")}.pdf`;
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: offer ? T("Angebot als PDF speichern") : T("Rechnung als PDF speichern"),
+        title: notice ? T("Mahnung als PDF speichern") : offer ? T("Angebot als PDF speichern") : T("Rechnung als PDF speichern"),
         defaultPath: filename,
         filters: [{ name: "PDF", extensions: ["pdf"] }],
     });

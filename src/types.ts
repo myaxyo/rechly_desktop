@@ -79,6 +79,18 @@ export interface InvoicePrepayment {
     invoice_number?: string;
 }
 
+/** A payment reminder letter for an overdue invoice (1 = Zahlungserinnerung, 2 = 1. Mahnung, 3 = 2. Mahnung). */
+export interface DunningNotice {
+    level: number;
+    /** MA-YYYY-NNN, counted per company. */
+    notice_number: string;
+    issue_date: string;
+    /** Mahngebühr in EUR, added to the open amount on the letter. */
+    fee: number;
+    days_overdue: number;
+    notes?: string;
+}
+
 export interface Invoice {
     project_id?: string;
     id: string;
@@ -86,6 +98,8 @@ export interface Invoice {
     preceding_invoice_number?: string;
     preceding_invoice_date?: string;
     prepayments?: InvoicePrepayment[];
+    /** Payment reminders sent for this invoice, oldest first. Optional; absent on most invoices. */
+    dunning_notices?: DunningNotice[];
     invoice_number?: string;
     client_id?: string | null;
     issue_date?: string;

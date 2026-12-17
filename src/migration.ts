@@ -26,6 +26,7 @@ import type {
     InvoiceDocumentType,
     InvoiceItem,
     InvoicePrepayment,
+    DunningNotice,
     Offer,
     PartyIdentifier,
     Product,
@@ -35,6 +36,7 @@ import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./id
 import { normalizeItemLongDescription } from "./invoiceValidation";
 import { isReadableAccent, normalizeHexColor, normalizePaymentDays } from "./documentStyle";
 import { localIsoDate, localIsoDateInDays } from "./localDate";
+import { validateDunningNotices } from "./dunning";
 
 export type MigrationEntityType =
     | "clients"
@@ -305,6 +307,8 @@ export interface NormalizedMigrationInvoice {
     preceding_invoice_number?: string;
     preceding_invoice_date?: string;
     prepayments?: InvoicePrepayment[];
+    /** Payment reminders (Rechly backups only). */
+    dunning_notices?: DunningNotice[];
     items: NormalizedMigrationInvoiceItem[];
 }
 
@@ -3096,6 +3100,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.preceding_invoice_number ? { preceding_invoice_number: inv.preceding_invoice_number } : {}),
             ...(inv.preceding_invoice_date ? { preceding_invoice_date: inv.preceding_invoice_date } : {}),
             ...(inv.prepayments?.length ? { prepayments: inv.prepayments } : {}),
+            ...(inv.dunning_notices?.length ? { dunning_notices: inv.dunning_notices } : {}),
             items,
         };
     });
@@ -3592,6 +3597,14 @@ export function executeMigrationImport(
                         ...(typeof p.invoice_number === "string" && p.invoice_number.trim() ? { invoice_number: p.invoice_number.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
                     }));
                 return valid.length ? { prepayments: valid } : {};
+            })(),
+            ...(() => {
+                try {
+                    const notices = validateDunningNotices(inv.dunning_notices);
+                    return notices?.length ? { dunning_notices: notices } : {};
+                } catch {
+                    return {};
+                }
             })(),
             items,
             subtotal: finiteNum(inv.subtotal, 0),

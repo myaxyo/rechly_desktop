@@ -336,3 +336,20 @@
 /* "Anderer Satz …" VAT input under the rate select (products, expenses). */
 .vat-custom-input { margin-top: 6px; max-width: 140px; }
 .vat-custom-input[aria-invalid="true"] { border-color: #dc2626; }
+
+/* Mahnwesen: reminders listed above the invoice preview, last level under the status. */
+.dunning-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #7c2d12;
+  font-size: 13px;
+}
+.dunning-chip { display: inline-flex; align-items: center; gap: 8px; }
+.cell-sub.dunning-level { color: #c2410c; }

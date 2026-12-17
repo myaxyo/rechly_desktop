@@ -921,7 +921,7 @@
         <select aria-label="${T('Rechnungen sortieren')}" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest',T('Zuletzt erstellt')],['due',T('Fälligkeit aufsteigend')],['amount',T('Betrag absteigend')]].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}</p>
         <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${T('↩️ Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${T('📋 Duplizieren')}</button>${isInvoiceLocked(i) ? '' : `<button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button>`}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${dunningActionButton(i)}<button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${T('↩️ Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${T('📋 Duplizieren')}</button>${isInvoiceLocked(i) ? '' : `<button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button>`}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
         </tbody></table></div></div>`;
     }
 
@@ -2327,6 +2327,67 @@
       return text ? `<p class="document-closing-text" style="${style}">${formatIntroHtml(text)}</p>` : '';
     }
 
+    /** DIN 5008 letterhead band (company name, legal form, logo); shared by invoices and payment reminders. */
+    function classicLetterheadHtml(comp, sellerIdentifier = comp.seller_identifier) {
+      const logoStyle = getTemplateLogoStyle('classic', comp.logo_size);
+      const sellerIdText = formatPartyIdentifierPlain(sellerIdentifier);
+      const letterheadSubline = [esc(headerLegalForm(comp) || (String(comp.legal_form ?? '').trim() ? '' : DT('Unternehmen'))), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ');
+      return `                  <!-- DIN 5008 Form B Top Letterhead Band (32mm; +13mm page top = 45mm address window top, same as the screen padding) -->
+                  <div class="din5008-letterhead">
+                    <div>
+                      <div class="template-company-name" style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.1;">${esc(comp.name || DT('Meine Firma'))}</div>
+                      ${letterheadSubline ? `<div class="template-company-subline" style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${letterheadSubline}</div>` : ''}
+                    </div>
+                    ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="${DT('Firmenlogo')}" style="${logoStyle}"></div>` : ''}
+                  </div>
+`;
+    }
+
+    /** Lines of the tallest DIN 5008 footer column, for the space kept free above it. */
+    function classicFooterLines(comp) {
+      const footerContacts = companyFooterContacts(comp, { includeEmail: true });
+      const bank2 = secondBankAccount(comp);
+      return Math.max(
+        3 + footerContacts.length,
+        1 + [comp.vat_id, comp.tax_number, comp.legal_form].filter(Boolean).length,
+        4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
+      );
+    }
+
+    /** DIN 5008 three-column footer pinned to every printed page; shared by invoices and payment reminders. */
+    function classicFooterHtml(comp) {
+      const footerContacts = companyFooterContacts(comp, { includeEmail: true });
+      const bank2 = secondBankAccount(comp);
+      return `          <!-- DIN 3-Column GoBD Footer (pinned to page bottom on every printed page) -->
+          <div class="print-footer-section din5008-footer">
+            <div>
+              <b style="color: #334155;">${esc(comp.name || DT('Meine Firma'))}</b><br>
+              ${esc(comp.address_line1 || '')}<br>
+              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}${footerContacts.length ? '<br>' : ''}
+              ${footerContacts.join('<br>')}
+            </div>
+            <div>
+              <b style="color: #334155;">${DT('Steuer- & Unternehmensangaben')}</b><br>
+              ${comp.vat_id ? `${DT('USt-IdNr.:')} ${esc(comp.vat_id)}<br>` : ''}
+              ${comp.tax_number ? `${DT('Steuernr.:')} ${esc(comp.tax_number)}<br>` : ''}
+              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}
+            </div>
+            <div>
+              <b style="color: #334155;">${DT('Bankverbindung')}</b><br>
+              ${DT('Bank:')} ${esc(comp.bank_name || '-')}<br>
+              IBAN: ${esc(comp.bank_iban || '-')}<br>
+              BIC: ${esc(comp.bank_bic || '-')}${bank2 ? `
+              <div class="din5008-footer-bank2" style="margin-top: 1mm;">
+                ${bank2.name ? `${DT('Bank: {0}', [esc(bank2.name)])}<br>` : ''}
+                IBAN: ${esc(bank2.iban)}${bank2.bic ? `<br>
+                BIC: ${esc(bank2.bic)}` : ''}
+              </div>` : ''}
+            </div>
+            ${rechlyCreditLine(comp)}
+          </div>
+`;
+    }
+
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
       const returnAddressParts = [
         comp.name || DT('Meine Firma'),
@@ -2340,35 +2401,17 @@
       const introText = resolveDocumentIntroText(activePreviewKind, inv.intro_text, comp);
       const paymentTermsText = esc(docBuiltinText(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'));
       const invNum = esc(inv.invoice_number || '');
-      const logoStyle = getTemplateLogoStyle('classic', comp.logo_size);
-      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
       const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
       const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
-      const letterheadSubline = [esc(headerLegalForm(comp) || (String(comp.legal_form ?? '').trim() ? '' : DT('Unternehmen'))), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ');
-      const footerContacts = companyFooterContacts(comp, { includeEmail: true });
-      const bank2 = secondBankAccount(comp);
-      const footerLines = Math.max(
-        3 + footerContacts.length,
-        1 + [comp.vat_id, comp.tax_number, comp.legal_form].filter(Boolean).length,
-        4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
-      );
       return `
-        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(footerLines) + rechlyCreditSpaceMm(comp)}mm;"${rechlyCreditAttr(comp)}>
+        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(comp)) + rechlyCreditSpaceMm(comp)}mm;"${rechlyCreditAttr(comp)}>
           <table class="din5008-page-frame">
             <tbody>
               <tr>
                 <td>
-                  <!-- DIN 5008 Form B Top Letterhead Band (32mm; +13mm page top = 45mm address window top, same as the screen padding) -->
-                  <div class="din5008-letterhead">
-                    <div>
-                      <div class="template-company-name" style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.1;">${esc(comp.name || DT('Meine Firma'))}</div>
-                      ${letterheadSubline ? `<div class="template-company-subline" style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${letterheadSubline}</div>` : ''}
-                    </div>
-                    ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="${DT('Firmenlogo')}" style="${logoStyle}"></div>` : ''}
-                  </div>
-
+${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_identifier)}
                   <!-- DIN 5008 Form B Header: Left Address Window (85x45mm @ 25mm left, 45mm top) & Right Info Block (@ 125mm left) -->
                   <div class="din5008-header-row">
                     <div class="din5008-address-zone">
@@ -2493,34 +2536,7 @@
             </tfoot>
           </table>
 
-          <!-- DIN 3-Column GoBD Footer (pinned to page bottom on every printed page) -->
-          <div class="print-footer-section din5008-footer">
-            <div>
-              <b style="color: #334155;">${esc(comp.name || DT('Meine Firma'))}</b><br>
-              ${esc(comp.address_line1 || '')}<br>
-              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}${footerContacts.length ? '<br>' : ''}
-              ${footerContacts.join('<br>')}
-            </div>
-            <div>
-              <b style="color: #334155;">${DT('Steuer- & Unternehmensangaben')}</b><br>
-              ${comp.vat_id ? `${DT('USt-IdNr.:')} ${esc(comp.vat_id)}<br>` : ''}
-              ${comp.tax_number ? `${DT('Steuernr.:')} ${esc(comp.tax_number)}<br>` : ''}
-              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}
-            </div>
-            <div>
-              <b style="color: #334155;">${DT('Bankverbindung')}</b><br>
-              ${DT('Bank:')} ${esc(comp.bank_name || '-')}<br>
-              IBAN: ${esc(comp.bank_iban || '-')}<br>
-              BIC: ${esc(comp.bank_bic || '-')}${bank2 ? `
-              <div class="din5008-footer-bank2" style="margin-top: 1mm;">
-                ${bank2.name ? `${DT('Bank: {0}', [esc(bank2.name)])}<br>` : ''}
-                IBAN: ${esc(bank2.iban)}${bank2.bic ? `<br>
-                BIC: ${esc(bank2.bic)}` : ''}
-              </div>` : ''}
-            </div>
-            ${rechlyCreditLine(comp)}
-          </div>
-        </div>
+${classicFooterHtml(comp)}        </div>
       `;
     }
 
@@ -2885,6 +2901,7 @@
     }
 
     async function previewDocument(kind, id) {
+      if (kind === 'dunning') return previewDunningLetter(id, activePreviewNotice);
       const version = ++paymentPreviewVersion;
       activePreviewInvoiceId = id;
       activePreviewKind = kind;
@@ -2954,7 +2971,7 @@
           <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
         </div>
 
-        ${kind !== 'offer' && isInvoiceLocked(inv) ? `<p class="no-print locked-invoice-note" role="note">🔒 ${T(LOCKED_INVOICE_HINT)}${inv.document_type !== 'credit_note' ? ` <button class="btn btn-secondary btn-sm" onclick="closePrintModal(); createCreditNoteFromInvoice('${inv.id}')">${T('↩️ Gutschrift erstellen')}</button>` : ''}</p>` : ''}
+        ${kind === 'invoice' ? dunningPreviewNote(inv) : ''}${kind !== 'offer' && isInvoiceLocked(inv) ? `<p class="no-print locked-invoice-note" role="note">🔒 ${T(LOCKED_INVOICE_HINT)}${inv.document_type !== 'credit_note' ? ` <button class="btn btn-secondary btn-sm" onclick="closePrintModal(); createCreditNoteFromInvoice('${inv.id}')">${T('↩️ Gutschrift erstellen')}</button>` : ''}</p>` : ''}
         ${paymentNotice}${templateHtml}
       `;
 
@@ -3010,6 +3027,245 @@
         return;
       }
       window.location.reload();
+    }
+
+    // ─── Mahnwesen (payment reminders), as on the web ───
+    // Up to three letters per overdue invoice: Zahlungserinnerung, 1. Mahnung, 2. Mahnung.
+    // They are stored with the invoice (dunning_notices) and printed as DIN 5008 letters.
+    const DUNNING_TITLES = { 1: 'Zahlungserinnerung', 2: '1. Mahnung', 3: '2. Mahnung' };
+    const DUNNING_BODIES = {
+      1: 'sicherlich ist es Ihrer Aufmerksamkeit entgangen, dass die unten aufgeführte Rechnung noch offen ist. Wir bitten Sie, den Betrag innerhalb von 14 Tagen zu begleichen. Sollte sich Ihre Zahlung mit diesem Schreiben überschnitten haben, betrachten Sie diese Erinnerung bitte als gegenstandslos.',
+      2: 'trotz unserer Zahlungserinnerung konnten wir bislang keinen Zahlungseingang zur unten aufgeführten Rechnung feststellen. Wir fordern Sie hiermit auf, den offenen Betrag zuzüglich Mahngebühr innerhalb von 10 Tagen zu begleichen.',
+      3: 'leider ist die unten aufgeführte Rechnung trotz mehrfacher Aufforderung weiterhin offen. Wir fordern Sie letztmalig auf, den Gesamtbetrag innerhalb von 7 Tagen zu begleichen. Nach Ablauf dieser Frist behalten wir uns rechtliche Schritte sowie die Berechnung von Verzugszinsen gemäß § 288 BGB vor.',
+    };
+    const DUNNING_DEFAULT_FEES = { 1: 0, 2: 5, 3: 10 };
+    let dunningInvoiceId = null;
+    let activePreviewNotice = null;
+
+    function dunningLevel(inv) {
+      return (inv?.dunning_notices || []).reduce((max, n) => Math.max(max, Number(n.level) || 0), 0);
+    }
+    function canDun(inv) {
+      return Boolean(inv) && isOverdue(inv) && dunningLevel(inv) < 3;
+    }
+    function dunningDaysOverdue(inv) {
+      const due = Date.parse(`${inv?.due_date}T00:00:00Z`);
+      const today = Date.parse(`${localToday()}T00:00:00Z`);
+      return Number.isNaN(due) ? 0 : Math.max(0, Math.round((today - due) / 86400000));
+    }
+    /** Small line under the status: the last reminder sent. */
+    function dunningStatusLine(inv) {
+      const level = dunningLevel(inv);
+      return level ? `<span class="cell-sub dunning-level">📨 ${T(DUNNING_TITLES[level])}</span>` : '';
+    }
+    function dunningActionButton(inv) {
+      if (!canDun(inv)) return '';
+      const next = dunningLevel(inv) + 1;
+      return `<button class="btn btn-secondary btn-sm" title="${T('{0} zu dieser Rechnung erstellen', [T(DUNNING_TITLES[next])])}" onclick="openDunningModal('${inv.id}')">📨 ${T(DUNNING_TITLES[next])}</button>`;
+    }
+
+    function openDunningModal(id) {
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      if (!canDun(inv)) {
+        showToast(T('Mahnungen gibt es nur für offene, überfällige Rechnungen.'), 'warning');
+        return;
+      }
+      dunningInvoiceId = id;
+      const next = dunningLevel(inv) + 1;
+      document.getElementById('modal-dunning-title').textContent = T('{0} erstellen', [T(DUNNING_TITLES[next])]);
+      document.getElementById('modal-dunning-info').textContent = T('Rechnung {0}, {1} Tage überfällig, offen: {2}. Das Schreiben bekommt eine fortlaufende Nummer. Die Mahngebühr wird zum offenen Betrag addiert, auch im GiroCode.', [inv.invoice_number || '', dunningDaysOverdue(inv), money(invoiceDuePayable(inv))]);
+      document.getElementById('modal-dunning-fee').value = String(DUNNING_DEFAULT_FEES[next]).replace('.', ',');
+      document.getElementById('modal-dunning-notes').value = '';
+      document.getElementById('modal-dunning-save').disabled = false;
+      document.getElementById('modal-dunning').style.display = 'flex';
+      document.getElementById('modal-dunning-fee').focus();
+    }
+
+    async function submitDunningNotice() {
+      const id = dunningInvoiceId;
+      const feeText = document.getElementById('modal-dunning-fee').value.trim();
+      const fee = feeText ? parseDecimalInput(feeText) : 0;
+      if (!Number.isFinite(fee) || fee < 0 || fee > 1000) {
+        document.getElementById('modal-dunning-fee').focus();
+        return showToast(T('Mahngebühr: Bitte einen Betrag von 0 bis {0} € eingeben.', [1000]), 'error');
+      }
+      const notes = document.getElementById('modal-dunning-notes').value;
+      const save = document.getElementById('modal-dunning-save');
+      save.disabled = true;
+      try {
+        const notice = await window.rechly.createDunningNotice(id, { fee, notes });
+        currentStore = await window.rechly.getStore();
+        closeModal('modal-dunning');
+        showToast(T('{0} {1} erstellt.', [T(DUNNING_TITLES[notice.level]), notice.notice_number]));
+        if (currentView === 'invoices' || currentView === 'dashboard') showView(currentView);
+        await previewDunningLetter(id, notice.notice_number);
+      } catch (err) {
+        showToast(err?.message || T('Mahnung konnte nicht erstellt werden.'), 'error');
+      } finally {
+        save.disabled = false;
+      }
+    }
+
+    /** DIN 5008 letter for one notice, in the document language. */
+    function getDunningLetterHtml(inv, notice, comp, client) {
+      const letterComp = { ...comp, show_rechly_credit: false };
+      const level = Number(notice.level) || 1;
+      const title = DT(DUNNING_TITLES[level] || DUNNING_TITLES[1]);
+      const open = invoiceDuePayable(inv);
+      const fee = Number(notice.fee) || 0;
+      const total = pdfRoundCents(open + fee);
+      const foreignCountry = formatForeignCountry(client.country);
+      const returnAddressRaw = [comp.name || DT('Meine Firma'), comp.address_line1 || '', `${comp.postal_code || ''} ${comp.city || ''}`.trim()].filter(Boolean).join(' • ');
+      const info = [
+        [DT('Mahnungs-Nr.'), esc(notice.notice_number), true],
+        [DT('Datum'), esc(dateLabel(notice.issue_date))],
+        [DT('Rechnungs-Nr.'), esc(inv.invoice_number || '')],
+        [DT('Rechnungsdatum'), esc(dateLabel(inv.issue_date))],
+      ];
+      const cell = 'padding: 6px; border-bottom: 1px solid #e2e8f0;';
+      return `
+        <div class="din5008-document dunning-letter" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(letterComp))}mm;">
+          <table class="din5008-page-frame">
+            <tbody>
+              <tr>
+                <td>
+${classicLetterheadHtml(letterComp)}
+                  <div class="din5008-header-row">
+                    <div class="din5008-address-zone">
+                      <div class="din5008-return-address${returnAddressRaw.length > 62 ? ' compact' : ''}">${esc(returnAddressRaw)}</div>
+                      <div style="font-size: 10.5pt; color: #0f172a; line-height: 1.4;">
+                        <b>${esc(client.name || DT('Kunde'))}</b><br>
+                        ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
+                        ${esc(client.address_line1 || '')}<br>
+                        ${client.address_line2 ? `${esc(client.address_line2)}<br>` : ''}
+                        ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                        ${foreignCountry ? `<br>${esc(foreignCountry)}` : ''}
+                      </div>
+                    </div>
+                    <div class="din5008-info-block">
+                      <table class="din5008-info-table" style="width: 100%; font-size: 8.5pt; border-collapse: collapse; table-layout: fixed;">
+                        <colgroup><col style="width: 27mm;"><col></colgroup>
+                        ${info.map(([label, value, strong]) => `<tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${label}:</td>
+                          <td style="${strong ? 'font-weight: 700; ' : ''}text-align: right; padding: 2px 0; vertical-align: top; overflow-wrap: anywhere;">${value}</td>
+                        </tr>`).join('')}
+                      </table>
+                    </div>
+                  </div>
+
+                  <h1 style="font-size: 15pt; font-weight: 800; color: ${docTitleColor(comp, '#0f172a')}; margin: 0 0 14px 0;">${title}</h1>
+                  <div style="font-size: 10pt; color: #1e293b; line-height: 1.5;">
+                    <p style="margin: 0 0 10px 0;">${DT('Sehr geehrte Damen und Herren,')}</p>
+                    <p style="margin: 0 0 14px 0;">${DT(DUNNING_BODIES[level] || DUNNING_BODIES[1])}</p>
+                  </div>
+
+                  <table class="dunning-table" style="width: 100%; border-collapse: collapse; font-size: 9.5pt; margin-bottom: 16px; break-inside: avoid;">
+                    <thead>
+                      <tr style="border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a; background: #f8fafc; font-size: 9pt;">
+                        <th style="padding: 7px 6px; text-align: left;">${DT('Rechnung')}</th>
+                        <th style="padding: 7px 6px; text-align: left;">${DT('Rechnungsdatum')}</th>
+                        <th style="padding: 7px 6px; text-align: left;">${DT('Fällig seit')}</th>
+                        <th style="padding: 7px 6px; text-align: right;">${DT('Betrag')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td style="${cell}">${esc(inv.invoice_number || '')}</td>
+                        <td style="${cell}">${esc(dateLabel(inv.issue_date))}</td>
+                        <td style="${cell}">${esc(dateLabel(inv.due_date))} (${DT('{0} Tage', [Number(notice.days_overdue) || 0])})</td>
+                        <td style="${cell} text-align: right;">${formatPdfAmount(open)}</td>
+                      </tr>
+                      ${fee > 0 ? `<tr>
+                        <td style="${cell}" colspan="3">${DT('Mahngebühr')}</td>
+                        <td style="${cell} text-align: right;">${formatPdfAmount(fee)}</td>
+                      </tr>` : ''}
+                      <tr style="font-weight: 800; font-size: 10.5pt;">
+                        <td style="padding: 7px 6px; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a;" colspan="3">${DT('Offener Gesamtbetrag')}</td>
+                        <td style="padding: 7px 6px; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; text-align: right;">${formatPdfAmount(total)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <div class="din5008-payment-box" style="margin-bottom: 16px; background: #f8fafc; border-left: 3px solid ${docAccent(comp)}; padding: 10px 12px; font-size: 9pt; color: #334155; break-inside: avoid;">
+                    ${DT('Bitte überweisen Sie den offenen Gesamtbetrag unter Angabe der Rechnungsnummer')} <b>${esc(inv.invoice_number || '')}</b> ${DT('auf das unten genannte Konto.')}
+                  </div>
+                  ${notice.notes ? `<p style="font-size: 10pt; color: #1e293b; margin: 0 0 14px 0;">${formatIntroHtml(notice.notes)}</p>` : ''}
+                  <div class="print-qr-anchor"></div>
+                  <p style="font-size: 10pt; color: #1e293b; margin: 0 0 18px 0; break-inside: avoid;">${DT('Mit freundlichen Grüßen')}<br>${esc(comp.name || '')}</p>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td><div class="din5008-footer-spacer"></div></td>
+              </tr>
+            </tfoot>
+          </table>
+${classicFooterHtml(letterComp)}
+        </div>
+      `;
+    }
+
+    async function previewDunningLetter(id, noticeNumber) {
+      const version = ++paymentPreviewVersion;
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      const notice = (inv?.dunning_notices || []).find(n => n.notice_number === noticeNumber);
+      if (!inv || !notice) {
+        showToast(T('Mahnung nicht gefunden.'), 'error');
+        return;
+      }
+      activePreviewInvoiceId = id;
+      activePreviewKind = 'dunning';
+      activePreviewNotice = noticeNumber;
+      const comp = currentStore.company || {};
+      const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || {};
+      let html = getDunningLetterHtml(inv, notice, comp, client);
+      let paymentNotice = '';
+      if (comp.show_payment_qr) {
+        try {
+          const qr = await window.rechly.getInvoicePaymentQr(id, noticeNumber);
+          if (qr) html = html.replace('<div class="print-qr-anchor"></div>', `<section class="invoice-payment-qr" style="display:flex;align-items:center;gap:18px;break-inside:avoid;margin:4px 0 18px"><img src="${qr}" width="120" height="120" alt="${DT('GiroCode für die Überweisung')}"><div style="font-size:10pt"><b>${DT('Einfach per Banking-App bezahlen')}</b><p>${DT('GiroCode scannen und Überweisungsdaten prüfen.')}</p></div></section>`);
+          else paymentNotice = '<p class="no-print" role="status">' + T('Kein GiroCode: Bitte Kontoinhaber, IBAN, BIC, Betrag und Rechnungsnummer in den Einstellungen bzw. der Rechnung prüfen.') + '</p>';
+        } catch {
+          paymentNotice = '<p class="no-print" role="alert">' + T('Der GiroCode konnte nicht erstellt werden. Schließen Sie die Vorschau und versuchen Sie es erneut.') + '</p>';
+        }
+      }
+      if (version !== paymentPreviewVersion) return;
+      const docLang = RechlyI18n.documentLanguage || 'de';
+      document.getElementById('print-sheet-content').innerHTML = `
+        <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="window.print()">${T('🖨️ Jetzt Drucken (A4)')}</button>
+            <button class="btn btn-secondary" onclick="exportDunningPdf('${inv.id}', '${esc(noticeNumber)}')">${T('Als PDF speichern')}</button>
+            <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${T('Zur Rechnung {0}', [esc(inv.invoice_number || '')])}</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;" role="group" aria-label="${T('Dokumentsprache')}">
+            <span style="font-size:12px; font-weight:600; color:#475569;">${T('🌐 Dokumentsprache:')}</span>
+            <button class="btn btn-sm ${docLang === 'de' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'de'}" onclick="setDocumentLanguage('de')">Deutsch</button>
+            <button class="btn btn-sm ${docLang === 'en' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'en'}" onclick="setDocumentLanguage('en')">English</button>
+          </div>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
+        </div>
+        ${paymentNotice}${html}
+      `;
+      document.getElementById('print-modal').style.display = 'flex';
+    }
+
+    async function exportDunningPdf(id, noticeNumber) {
+      try {
+        const res = await window.rechly.exportPdf(id, noticeNumber);
+        if (res?.success) showToast(T('PDF gespeichert.'));
+      } catch (err) {
+        showToast(err?.message || T('PDF-Export fehlgeschlagen.'), 'error');
+      }
+    }
+
+    /** Reminders of an invoice, listed above its preview. */
+    function dunningPreviewNote(inv) {
+      const notices = inv?.dunning_notices || [];
+      if (!notices.length && !canDun(inv)) return '';
+      const items = notices.map(n => `<span class="dunning-chip">${T(DUNNING_TITLES[n.level] || DUNNING_TITLES[1])} ${esc(n.notice_number)} · ${esc(dateLabel(n.issue_date))} <button class="btn btn-secondary btn-sm" onclick="previewDunningLetter('${inv.id}', '${esc(n.notice_number)}')">${T('Anzeigen')}</button></span>`).join('');
+      return `<div class="no-print dunning-note" role="note"><b>📨 ${T('Mahnwesen')}</b>${items || `<span>${T('Diese Rechnung ist überfällig ({0} Tage).', [dunningDaysOverdue(inv)])}</span>`}${dunningActionButton(inv)}</div>`;
     }
 
     function closePrintModal() {

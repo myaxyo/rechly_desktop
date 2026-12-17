@@ -287,6 +287,33 @@
     </div>
   </div>
 
+  <!-- Payment reminder (Mahnung) Modal -->
+  <div class="modal-backdrop" id="modal-dunning" role="dialog" aria-modal="true" aria-labelledby="modal-dunning-title">
+    <div class="modal-card" style="max-width: 540px;">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-dunning-title">Zahlungserinnerung erstellen</div>
+        <button class="btn btn-secondary btn-sm" aria-label="Schließen" onclick="closeModal('modal-dunning')">✕</button>
+      </div>
+      <div class="modal-body">
+        <p id="modal-dunning-info" style="font-size: 13px; color: #475569; margin: 0 0 14px;"></p>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="modal-dunning-fee">Mahngebühr (€)</label>
+            <input type="text" inputmode="decimal" id="modal-dunning-fee" placeholder="0,00">
+          </div>
+          <div class="form-group" style="grid-column: span 2;">
+            <label for="modal-dunning-notes">Zusatztext (optional)</label>
+            <textarea id="modal-dunning-notes" rows="3" maxlength="1000" placeholder="Erscheint im Schreiben unter der Tabelle."></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('modal-dunning')">Abbrechen</button>
+        <button class="btn btn-primary" id="modal-dunning-save" onclick="submitDunningNotice()">Erstellen &amp; anzeigen</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Expense Creation Modal -->
   <div class="modal-backdrop" id="modal-expense">
     <div class="modal-card">
