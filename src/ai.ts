@@ -279,6 +279,9 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Erklärungen oder Ma
             prompt,
             stream: false,
             format: "json",
+            // Thinking models (e.g. rechly-v4) otherwise answer with an empty `response`;
+            // models without thinking ignore the flag.
+            think: false,
         }
     );
 

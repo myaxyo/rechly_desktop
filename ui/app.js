@@ -4289,25 +4289,31 @@ ${classicFooterHtml(letterComp)}
         </div>
         <div class="card">
           <p style="margin-bottom:16px; color:#475569; font-size:13px; line-height:1.6;">
-            ${T('Exportiert alle gespeicherten Rechnungen im offiziellen')} <b>${T('DATEV EXTF Format 700 (Buchungsstapel CSV)')}</b>${T('. Die Datei kann von Steuerkanzleien direkt in')} <i>${T('DATEV Rechnungswesen / Kanzlei-Rechnungswesen')}</i> ${T('eingelesen werden.')}
+            ${T('Exportiert alle ausgestellten Rechnungen und Gutschriften (ohne Entwürfe) im offiziellen')} <b>${T('DATEV EXTF Format 700 (Buchungsstapel CSV)')}</b>${T('. Die Datei kann von Steuerkanzleien direkt in')} <i>${T('DATEV Rechnungswesen / Kanzlei-Rechnungswesen')}</i> ${T('eingelesen werden.')}
           </p>
           ${datevSummaryHtml(currentStore.invoices || [])}
-          <button class="btn btn-primary" onclick="window.rechly.exportDatev()"${(currentStore.invoices || []).length ? '' : ' disabled'}>${icon('folder') + T('DATEV Buchungsstapel exportieren…')}</button>
+          <button class="btn btn-primary" onclick="window.rechly.exportDatev()"${(currentStore.invoices || []).some(i => normalizeInvoiceStatus(i.status) !== 'draft') ? '' : ' disabled'}>${icon('folder') + T('DATEV Buchungsstapel exportieren…')}</button>
         </div>
       `;
     }
 
-    /** What the DATEV export will contain: count, issue-date range and drafts among them. */
+    /** What the DATEV export will contain: issued invoices only (drafts are left out), with their issue-date range. */
     function datevSummaryHtml(invoices) {
-      if (!invoices.length) return `<p class="datev-summary">${T('Noch keine Rechnungen für den Export.')}</p>`;
-      const dates = invoices.map(i => String(i.issue_date || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
-      const drafts = invoices.filter(i => normalizeInvoiceStatus(i.status) === 'draft').length;
-      const range = dates.length
-        ? T('{0} Rechnungen von {1} bis {2}', [invoices.length, dateLabel(dates[0]), dateLabel(dates[dates.length - 1])])
-        : T('{0} Rechnungen', [invoices.length]);
+      const issued = invoices.filter(i => normalizeInvoiceStatus(i.status) !== 'draft');
+      const drafts = invoices.length - issued.length;
       const draftNote = drafts
-        ? ` <span class="datev-drafts">${icon('alert')}${drafts === 1 ? T('Darunter 1 Entwurf. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.') : T('Darunter {0} Entwürfe. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.', [drafts])}</span>`
+        ? ` <span class="datev-drafts">${icon('alert')}${drafts === 1 ? T('1 Entwurf ist nicht enthalten. Stellen Sie ihn zuerst aus, wenn er in die Buchhaltung gehört.') : T('{0} Entwürfe sind nicht enthalten. Stellen Sie sie zuerst aus, wenn sie in die Buchhaltung gehören.', [drafts])}</span>`
         : '';
+      if (!issued.length) {
+        const empty = drafts ? T('Noch keine ausgestellten Rechnungen für den Export.') : T('Noch keine Rechnungen für den Export.');
+        return `<p class="datev-summary">${empty}${draftNote}</p>`;
+      }
+      const dates = issued.map(i => String(i.issue_date || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+      let range;
+      if (issued.length === 1) range = dates.length ? T('1 Rechnung vom {0}', [dateLabel(dates[0])]) : T('1 Rechnung');
+      else range = dates.length
+        ? T('{0} Rechnungen von {1} bis {2}', [issued.length, dateLabel(dates[0]), dateLabel(dates[dates.length - 1])])
+        : T('{0} Rechnungen', [issued.length]);
       return `<p class="datev-summary"><b>${range}</b>${draftNote}</p>`;
     }
 

@@ -98,8 +98,29 @@ describe("Clearer list pages", () => {
         { id: "i3", invoice_number: "RE-3", status: "draft", issue_date: "2026-12-01", total_gross: 100 },
       ];
     });
-    assert.match(text, /3 Rechnungen von 04\.03\.2026 bis 01\.12\.2026/);
-    assert.match(text, /1 Entwurf/);
+    assert.match(text, /2 Rechnungen von 04\.03\.2026 bis 30\.11\.2026/);
+    assert.match(text, /1 Entwurf ist nicht enthalten/);
+    assert.match(text, /ausgestellten Rechnungen und Gutschriften \(ohne Entwürfe\)/);
+  });
+
+  it("DATEV page with only drafts offers no export", () => {
+    const html = renderHtml("renderDatevView", (d) => {
+      d.invoices = [
+        { id: "i1", invoice_number: "RE-1", status: "draft", issue_date: "2026-12-01", total_gross: 100 },
+        { id: "i2", invoice_number: "RE-2", issue_date: "2026-12-02", total_gross: 100 },
+      ];
+    });
+    assert.match(textOf(html), /Noch keine ausgestellten Rechnungen für den Export\./);
+    assert.match(textOf(html), /2 Entwürfe sind nicht enthalten/);
+    assert.match(html, /exportDatev\(\)"[^>]*disabled|disabled[^>]*exportDatev/);
+  });
+
+  it("DATEV page with one issued invoice uses the singular", () => {
+    const text = render("renderDatevView", (d) => {
+      d.invoices = [{ id: "i1", invoice_number: "RE-1", status: "paid", issue_date: "2026-05-06", total_gross: 100 }];
+    });
+    assert.match(text, /1 Rechnung vom 06\.05\.2026/);
+    assert.doesNotMatch(text, /nicht enthalten/);
   });
 
   it("DATEV page with no invoices says so and offers no export", () => {
