@@ -41,6 +41,7 @@ const mockClient = {
 const mockInvoice = {
     id: "inv-1",
     invoice_number: "RE-2026-001",
+    status: "sent",
     issue_date: "2026-11-06",
     due_date: "2026-11-20",
     delivery_date: "2026-11-06",
@@ -144,6 +145,20 @@ test('generateDatevExport outputs valid EXTF 700 header and SKR03 transaction ro
     assert.ok(csv.includes('"Musterberater GmbH"'));
     assert.ok(csv.includes('1190,00;"S";"EUR";10000;8400;'));
     assert.ok(csv.includes('"RE-2026-001"'));
+});
+
+test('generateDatevExport leaves drafts out (a missing status counts as draft)', () => {
+    const csv = generateDatevExport([
+        mockInvoice,
+        { ...mockInvoice, id: 'inv-2', invoice_number: 'RE-2026-002', status: 'paid' },
+        { ...mockInvoice, id: 'inv-3', invoice_number: 'RE-2026-003', status: 'draft' },
+        { ...mockInvoice, id: 'inv-4', invoice_number: 'RE-2026-004', status: undefined },
+    ], mockCompany);
+    assert.ok(csv.includes('"RE-2026-001"'));
+    assert.ok(csv.includes('"RE-2026-002"'));
+    assert.ok(!csv.includes('RE-2026-003'));
+    assert.ok(!csv.includes('RE-2026-004'));
+    assert.equal(csv.trim().split(/\r?\n/).length, 4);
 });
 
 test('discounted prices, explicit zero VAT and mixed rates agree with line totals', () => {

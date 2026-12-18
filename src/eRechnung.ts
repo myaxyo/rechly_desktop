@@ -7,6 +7,7 @@ import type { Client, Company, Invoice, PartyIdentifier } from "./types";
 import { parseEInvoiceData, parseIdentifier } from "./identifiers";
 import { localIsoDate } from "./localDate";
 import { lineAmounts, normalizePriceMode } from "./priceMode";
+import { isInvoiceLocked } from "./invoiceRules";
 
 function escapeXml(unsafe: string | number | null | undefined): string {
     if (!unsafe) return "";
@@ -470,6 +471,7 @@ export function generateZugferdXML(
 /**
  * Generates DATEV-compliant ASCII / CSV export for German tax advisors
  */
+/** DATEV booking batch of issued invoices and credit notes. Drafts are not invoices yet and are left out. */
 export function generateDatevExport(invoices: Invoice[], company: Company): string {
     const today = localIsoDate().replace(/-/g, "");
     
@@ -495,7 +497,7 @@ export function generateDatevExport(invoices: Invoice[], company: Company): stri
         "Festschreibung"
     ].map(c => `"${c}"`).join(";");
 
-    const rows = invoices.map(inv => {
+    const rows = invoices.filter(inv => isInvoiceLocked(inv)).map(inv => {
         const amount = (inv.total_gross || 0).toFixed(2).replace(".", ",");
         const date = (inv.issue_date || "").slice(0, 10).replace(/-/g, "").slice(4); // MMDD
         const invNum = (inv.invoice_number || "").slice(0, 36);
