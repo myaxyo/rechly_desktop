@@ -172,8 +172,8 @@ describe("Feature 2: Editable Service Period (Leistungszeitraum)", () => {
     const uiHtml = readLoadedUiSource();
     assert.ok(uiHtml.includes('id="inv-delivery-date"'), 'loaded UI must have inv-delivery-date input');
     assert.ok(uiHtml.includes('id="inv-delivery-until"'), 'loaded UI must have inv-delivery-until input');
-    assert.ok(uiHtml.includes('class="item-delivery-date"'), 'loaded UI must have item-delivery-date in line rows');
-    assert.ok(uiHtml.includes('class="item-delivery-until"'), 'loaded UI must have item-delivery-until in line rows');
+    assert.match(uiHtml, /class="item-delivery-date(?: [\w-]+)*"/, 'loaded UI must have item-delivery-date in line rows');
+    assert.match(uiHtml, /class="item-delivery-until(?: [\w-]+)*"/, 'loaded UI must have item-delivery-until in line rows');
     assert.ok(uiHtml.includes('formatServicePeriod'), 'loaded UI must have formatServicePeriod helper');
   });
 });

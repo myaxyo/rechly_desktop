@@ -32,6 +32,8 @@ export interface Company {
     is_small_business?: boolean;
     invoice_template?: string;
     show_payment_qr?: boolean;
+    /** Small "Erstellt mit Rechly · rechly.de" line on printed documents/PDFs; on unless false. */
+    show_rechly_credit?: boolean;
     logo_base64?: string;
     logo_size?: "small" | "medium" | "large";
     invoice_number_pattern?: string;
@@ -41,6 +43,13 @@ export interface Company {
     nextInvoiceNumber?: number;
     intro_text_invoice?: string;
     intro_text_offer?: string;
+    /** Closing texts printed after the totals ("Mit freundlichen Grüßen"); none on credit notes. */
+    closing_text_invoice?: string;
+    closing_text_offer?: string;
+    /** Accent colour of printed documents (#rrggbb, readable on white); default blue when unset. */
+    accent_color?: string;
+    /** Payment term in days for new invoices (0–365); else read from payment_terms_default, else 14. */
+    payment_days?: number;
     seller_identifier?: PartyIdentifier;
 }
 
@@ -63,11 +72,26 @@ export interface InvoiceItem {
 
 export type InvoiceDocumentType = "invoice" | "credit_note";
 
+/** How prices were entered: "gross" = including VAT. Absent means net (the default). */
+export type PriceMode = "net" | "gross";
+
 export interface InvoicePrepayment {
     date: string;
     amount: number;
     reference?: string;
     invoice_number?: string;
+}
+
+/** A payment reminder letter for an overdue invoice (1 = Zahlungserinnerung, 2 = 1. Mahnung, 3 = 2. Mahnung). */
+export interface DunningNotice {
+    level: number;
+    /** MA-YYYY-NNN, counted per company. */
+    notice_number: string;
+    issue_date: string;
+    /** Mahngebühr in EUR, added to the open amount on the letter. */
+    fee: number;
+    days_overdue: number;
+    notes?: string;
 }
 
 export interface Invoice {
@@ -77,6 +101,8 @@ export interface Invoice {
     preceding_invoice_number?: string;
     preceding_invoice_date?: string;
     prepayments?: InvoicePrepayment[];
+    /** Payment reminders sent for this invoice, oldest first. Optional; absent on most invoices. */
+    dunning_notices?: DunningNotice[];
     invoice_number?: string;
     client_id?: string | null;
     issue_date?: string;
@@ -94,6 +120,8 @@ export interface Invoice {
     contract_ref?: string;
     buyer_reference?: string;
     e_invoice?: EInvoiceData;
+    /** Only stored as "gross"; item prices stay net in both modes. */
+    price_mode?: PriceMode;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;
@@ -151,6 +179,8 @@ export interface Offer {
     valid_until?: string;
     client_id?: string | null;
     status?: string;
+    /** Only stored as "gross"; item prices stay net in both modes. */
+    price_mode?: PriceMode;
     items?: InvoiceItem[];
     subtotal?: number;
     total_vat?: number;

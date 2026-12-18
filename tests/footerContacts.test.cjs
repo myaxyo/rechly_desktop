@@ -81,7 +81,11 @@ describe("A4: footer contents", () => {
       assert.doesNotMatch(html, /footer-contacts|footer-bank2/, "no extra footer lines");
       if (template === "classic") {
         assert.match(footer, /rechnung@muster-design\.example/);
-        assert.match(html, /--din5008-footer-space: 24mm;/, "default footer space unchanged");
+        // 24 mm as before, plus 4 mm for the Rechly credit line (the bottom page margin
+        // shrinks by the same 4 mm, see rechlyCredit.test.cjs).
+        assert.match(html, /--din5008-footer-space: 28mm;/, "default footer space unchanged");
+        const withoutCredit = await ui.renderDocument({ doc: invoice, company: { ...baseCompany, show_rechly_credit: false }, clients: [client], template });
+        assert.match(withoutCredit, /--din5008-footer-space: 24mm;/, "without the credit exactly as before");
       }
     });
   }
@@ -96,7 +100,8 @@ describe("A4: footer contents", () => {
   it("settings offer the new fields and validate the second IBAN with the existing helper", () => {
     const ui = readLoadedUiSource();
     for (const id of ["set-fax", "set-website", "set-iban2", "set-bic2", "set-bank2"]) assert.ok(ui.includes(`id="${id}"`), id);
-    assert.match(ui, /updatedComp\.bank2_iban && !isValidIban\(updatedComp\.bank2_iban\)/);
+    // The check lives in settingsValidationError(comp) since the settings got tabs.
+    assert.match(ui, /comp\.bank2_iban && !isValidIban\(comp\.bank2_iban\)/);
   });
 });
 

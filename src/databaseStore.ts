@@ -12,6 +12,7 @@ import {
   syncDirectory,
 } from "./backupCrypto";
 import { T } from "./i18n";
+import { localIsoDate } from "./localDate";
 
 export interface SecretCodec {
   encrypt(value: string): string;
@@ -104,7 +105,7 @@ export class DatabaseStore {
     }
     // Local snapshots aid mistake recovery. They do not replace off-device backups.
     if (existing || this.migrated) {
-      const today = new Date().toISOString().slice(0, 10);
+      const today = localIsoDate();
       const daily = path.join(this.backupDirectory, `daily-${today}.sqlite`);
       if (!fs.existsSync(daily))
         try {

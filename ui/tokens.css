@@ -41,3 +41,24 @@
   --success: var(--rechly-success);
   --warning: var(--rechly-warning);
 }
+
+/* Dark appearance (same values as web globals.css .dark). Screen only: documents print light. */
+@media screen {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --rechly-primary: #7ea2f8;
+    --rechly-primary-hover: #9db8fa;
+    --rechly-primary-foreground: #10151c;
+    --rechly-ink: #e5e7eb;
+    --rechly-muted: #9aa7ba;
+    --rechly-line: #263145;
+    --rechly-input: #263145;
+    --rechly-bg: #10151c;
+    --rechly-surface: #161c26;
+    --rechly-destructive: #f87171;
+    --rechly-success: #4ade80;
+    --rechly-warning: #fbbf24;
+    --rechly-ring: #7ea2f8;
+    --rechly-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.35), 0 2px 4px -2px rgba(0, 0, 0, 0.3);
+  }
+}

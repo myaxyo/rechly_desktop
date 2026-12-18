@@ -49,7 +49,7 @@ describe("A8: adding a saved product to a line", () => {
   });
   it("the editor row has an editable, escaped description textarea that is read and saved", () => {
     const html = ctx.buildInvoiceItemRowHtml({ description: "Akkuschrauber", long_description: multiLine });
-    assert.match(html, /<textarea class="item-long-desc" rows="2"[^>]*>EAN 4006381333931\nTeile-Nr\. &lt;A-17&gt; &amp; Zubehör<\/textarea>/);
+    assert.match(html, /<textarea class="item-long-desc(?: [\w-]+)*" rows="2"[^>]*>EAN 4006381333931\nTeile-Nr\. &lt;A-17&gt; &amp; Zubehör<\/textarea>/);
     const ui = readLoadedUiSource();
     assert.match(ui, /long_description: tr\.querySelector\('\.item-long-desc'\)/, "readInvoiceItemRow reads the description");
     assert.match(ui, /if \(longDesc\) itObj\.long_description = longDesc;/, "saveNewInvoice stores the description");

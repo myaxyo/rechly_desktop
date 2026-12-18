@@ -31,7 +31,7 @@ window.CompaniesUI = (() => {
     }
     modal.innerHTML = `<div class="modal-card" role="dialog" aria-modal="true" aria-label="${esc(title)}">
       <div class="modal-header"><div class="modal-title">${esc(title)}</div>
-      <button class="btn btn-secondary btn-sm" data-close aria-label="${T('Schließen')}">✕</button></div>
+      <button class="btn btn-secondary btn-sm btn-icon" data-close aria-label="${T('Schließen')}">${window.RechlyIcons ? window.RechlyIcons.icon('x') : '×'}</button></div>
       <div class="modal-body">${body}</div>
       <div class="modal-footer">${footer}</div></div>`;
     modal.querySelector("[data-close]").onclick = () => hide(id);

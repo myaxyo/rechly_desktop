@@ -530,7 +530,7 @@
     /* ─── Forms & Inputs ─── */
     .form-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 16px;
       margin-bottom: 16px;
     }
@@ -1044,6 +1044,30 @@
       grid-template-columns: 1fr 1fr 1fr;
       gap: 6mm;
     }
+    .din5008-document[data-rechly-credit] .din5008-footer {
+      bottom: 6mm;
+      row-gap: 1.4mm;
+    }
+    /* "Erstellt mit Rechly" line: last row of the pinned footer, centred.
+       Quieter than every footer text: smallest size, light grey. The footer
+       spacer reserves its height (RECHLY_CREDIT_SPACE_MM in app.js), so it
+       never overlaps the content; see @page din5008-credit for page breaks. */
+    .rechly-credit {
+      flex-basis: 100%;
+      grid-column: 1 / -1;
+      /* 1.4 mm gap + one 7.2 pt line = 3.94 mm, inside the 4 mm reserved for it. */
+      margin-top: 1.4mm;
+      font-size: 6pt;
+      line-height: 1.2;
+      font-weight: 400;
+      color: #a1a1aa;
+      text-align: center;
+      white-space: nowrap;
+    }
+    /* In the DIN 5008 grid the row gap (1.4 mm, see above) is the spacing. */
+    .din5008-footer > .rechly-credit {
+      margin-top: 0;
+    }
     /* Modern & Minimal: footer pinned to the page bottom, same approach as DIN 5008 Klassisch.
        The tfoot spacer repeats on every printed page and keeps content clear of the footer. */
     .pinned-footer-document {
@@ -1085,6 +1109,18 @@
     @page din5008 {
       size: A4 portrait;
       margin: 13mm 20mm 10mm 25mm;
+    }
+
+    /* Documents with the "Erstellt mit Rechly" line: the footer grows 4 mm
+       (RECHLY_CREDIT_SPACE_MM in app.js) and the bottom page margin shrinks by
+       the same 4 mm, so the content area and every page break stay unchanged. */
+    @page din5008-credit {
+      size: A4 portrait;
+      margin: 13mm 20mm 6mm 25mm;
+    }
+    @page pinned-credit {
+      size: A4 portrait;
+      margin: 15mm 15mm 16mm 15mm;
     }
 
     @media print {
@@ -1132,6 +1168,13 @@
         border: none !important;
         background: transparent !important;
         color: #000000 !important;
+      }
+
+      .din5008-document[data-rechly-credit] {
+        page: din5008-credit;
+      }
+      .pinned-footer-document[data-rechly-credit] {
+        page: pinned-credit;
       }
 
       .din5008-document {

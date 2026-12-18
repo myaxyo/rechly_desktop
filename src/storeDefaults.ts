@@ -1,4 +1,5 @@
 import type { StoreData } from "./types";
+import { localIsoDate, localIsoDateInDays } from "./localDate";
 
 export const getDefaultStore = (): StoreData => ({
     version: 1,
@@ -28,8 +29,8 @@ export const getDefaultStore = (): StoreData => ({
             id: "inv-sample-1",
             invoice_number: "RE-2026-001",
             client_id: "client-sample-1",
-            issue_date: new Date().toISOString().slice(0, 10),
-            due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+            issue_date: localIsoDate(),
+            due_date: localIsoDateInDays(14),
             status: "sent",
             notes: "Vielen Dank für Ihren Auftrag und die angenehme Zusammenarbeit.",
             payment_terms: "Zahlbar innerhalb von 14 Tagen ohne Abzug.",
@@ -113,7 +114,7 @@ export const getDefaultStore = (): StoreData => ({
             category: "Telefon & Internet",
             amount_gross: 49.9,
             vat_rate: 19,
-            date: new Date().toISOString().slice(0, 10),
+            date: localIsoDate(),
             description: "Büro-Internetanschluss",
         },
     ],

@@ -14,9 +14,19 @@
   <link rel="stylesheet" href="calendar.css">
   <link rel="stylesheet" href="compliance.css">
   <link rel="stylesheet" href="companies.css">
+  <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="polish.css">
+  <link rel="stylesheet" href="dark-generated.css">
+  <link rel="stylesheet" href="dark.css">
+  <script src="icons.js"></script>
+  <script src="rowMenu.js"></script>
   <script src="i18n-en.js"></script>
   <script src="i18n.js"></script>
+  <script src="appearance.js"></script>
   <script src="decimal.js"></script>
+  <script src="documentStyle.js"></script>
+  <script src="priceMode.js"></script>
+  <script src="taxReports.js"></script>
   <script src="business.js"></script>
   <script src="calendar.js"></script>
   <script src="shell.js"></script>
@@ -35,13 +45,22 @@
         ⚪ Lade KI...
       </span>
       <span id="update-indicator" class="badge update-pill" style="display:none;" onclick="openUpdateModal()" title="Neues Update verfügbar">
-        🚀 Update verfügbar
+        Update verfügbar
       </span>
     </div>
 
     <div class="titlebar-right">
       <input type="text" class="quick-search" id="global-search" aria-label="Rechnungen durchsuchen" placeholder="Rechnung oder Kunde suchen …" oninput="handleGlobalSearch(this.value)">
-      <button class="btn btn-primary btn-sm" onclick="createNewInvoice()">➕ Neue Rechnung (⌘N)</button>
+      <div class="appearance-switch">
+        <button type="button" class="appearance-btn" id="appearance-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="appearance-menu" aria-label="Darstellung" title="Darstellung" onclick="RechlyAppearance.toggleMenu()"></button>
+        <div class="appearance-menu" id="appearance-menu" role="menu" aria-label="Darstellung" hidden>
+          <div class="appearance-menu-title">Darstellung</div>
+          <button type="button" role="menuitemradio" data-appearance="light" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>Hell</button>
+          <button type="button" role="menuitemradio" data-appearance="dark" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>Dunkel</button>
+          <button type="button" role="menuitemradio" data-appearance="system" aria-checked="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>System</button>
+        </div>
+      </div>
+      <button class="btn btn-primary btn-sm" onclick="createNewInvoice()">+ Neue Rechnung (⌘N)</button>
     </div>
   </div>
 
@@ -49,7 +68,7 @@
   <div class="app-body">
     <!-- Sidebar -->
     <div class="sidebar">
-      <div class="sidebar-header" onclick="showView('settings')">
+      <div class="sidebar-header" onclick="openSettingsTab('company')">
         <div style="display:flex; align-items:center; gap:10px;">
           <img id="sidebar-company-logo" src="" alt="Logo" style="display:none; width:34px; height:34px; border-radius:6px; object-fit:contain; background:#ffffff; border:1px solid rgba(255,255,255,0.15); flex-shrink:0;">
           <div style="overflow:hidden;">
@@ -62,52 +81,55 @@
       <div id="company-switcher"></div>
 
       <div class="nav-group-title">Arbeitsplatz</div>
-      <div class="nav-item" id="nav-business" onclick="showView('business')"><div class="nav-left"><span class="icon">◈</span> Business Cockpit</div></div>
-      <div class="nav-item" id="nav-calendar" onclick="showView('calendar')"><div class="nav-left"><span class="icon">▦</span> Mein Kalender</div></div>
-      <div class="nav-item" id="nav-documents" onclick="showView('documents')"><div class="nav-left"><span class="icon">▤</span> Dokumente</div></div>
-      <div class="nav-item" id="nav-projects" onclick="showView('projects')"><div class="nav-left"><span class="icon">▧</span> Projekte</div></div>
-      <div class="nav-item" id="nav-tasks" onclick="showView('tasks')"><div class="nav-left"><span class="icon">☑</span> Aufgaben</div></div>
-      <div class="nav-item" id="nav-worklog" onclick="showView('worklog')"><div class="nav-left"><span class="icon">◷</span> Zeiten & Abrechnung</div></div>
-      <div class="nav-item" id="nav-reports" onclick="showView('reports')"><div class="nav-left"><span class="icon">▥</span> Projektcontrolling</div></div>
+      <div class="nav-item" id="nav-business" onclick="showView('business')"><div class="nav-left"><span class="icon"></span> Business Cockpit</div></div>
+      <div class="nav-item" id="nav-calendar" onclick="showView('calendar')"><div class="nav-left"><span class="icon"></span> Mein Kalender</div></div>
+      <div class="nav-item" id="nav-documents" onclick="showView('documents')"><div class="nav-left"><span class="icon"></span> Dokumente</div></div>
+      <div class="nav-item" id="nav-projects" onclick="showView('projects')"><div class="nav-left"><span class="icon"></span> Projekte</div></div>
+      <div class="nav-item" id="nav-tasks" onclick="showView('tasks')"><div class="nav-left"><span class="icon"></span> Aufgaben</div></div>
+      <div class="nav-item" id="nav-worklog" onclick="showView('worklog')"><div class="nav-left"><span class="icon"></span> Zeiten & Abrechnung</div></div>
+      <div class="nav-item" id="nav-reports" onclick="showView('reports')"><div class="nav-left"><span class="icon"></span> Projektcontrolling</div></div>
       <div class="nav-group-title">Finanzen & Kunden</div>
       <div class="nav-item active" id="nav-dashboard" onclick="showView('dashboard')">
-        <div class="nav-left"><span class="icon">🏠</span> Übersicht</div>
+        <div class="nav-left"><span class="icon"></span> Übersicht</div>
       </div>
       <div class="nav-item" id="nav-invoices" onclick="showView('invoices')">
-        <div class="nav-left"><span class="icon">📄</span> Rechnungen</div>
+        <div class="nav-left"><span class="icon"></span> Rechnungen</div>
         <span class="nav-badge" id="badge-invoices">0</span>
       </div>
       <div class="nav-item" id="nav-offers" onclick="showView('offers')">
-        <div class="nav-left"><span class="icon">📝</span> Angebote</div>
+        <div class="nav-left"><span class="icon"></span> Angebote</div>
         <span class="nav-badge" id="badge-offers">0</span>
       </div>
       <div class="nav-item" id="nav-clients" onclick="showView('clients')">
-        <div class="nav-left"><span class="icon">👥</span> Kunden</div>
+        <div class="nav-left"><span class="icon"></span> Kunden</div>
         <span class="nav-badge" id="badge-clients">0</span>
       </div>
       <div class="nav-item" id="nav-products" onclick="showView('products')">
-        <div class="nav-left"><span class="icon">📦</span> Leistungen & Artikel</div>
+        <div class="nav-left"><span class="icon"></span> Leistungen & Artikel</div>
         <span class="nav-badge" id="badge-products">0</span>
       </div>
       <div class="nav-item" id="nav-expenses" onclick="showView('expenses')">
-        <div class="nav-left"><span class="icon">🧾</span> Ausgaben & Belege</div>
+        <div class="nav-left"><span class="icon"></span> Ausgaben & Belege</div>
         <span class="nav-badge" id="badge-expenses">0</span>
       </div>
 
       <div class="nav-group-title">Steuer & Werkzeuge</div>
+      <div class="nav-item" id="nav-tax" onclick="showView('tax')">
+        <div class="nav-left"><span class="icon"></span> Steuerauswertung</div>
+      </div>
       <div class="nav-item" id="nav-datev" onclick="showView('datev')">
-        <div class="nav-left"><span class="icon">🏛️</span> DATEV Export</div>
+        <div class="nav-left"><span class="icon"></span> DATEV Export</div>
       </div>
       <div class="nav-item" id="nav-migration" onclick="showView('migration')">
-        <div class="nav-left"><span class="icon">🔄</span> Daten-Umzug & Import</div>
+        <div class="nav-left"><span class="icon"></span> Daten-Umzug & Import</div>
       </div>
       <div class="nav-item" id="nav-tools" onclick="showView('tools')">
-        <div class="nav-left"><span class="icon">🧮</span> Offline Rechner</div>
+        <div class="nav-left"><span class="icon"></span> Offline Rechner</div>
       </div>
 
       <div class="nav-group-title">System</div>
       <div class="nav-item" id="nav-settings" onclick="showView('settings')">
-        <div class="nav-left"><span class="icon">⚙️</span> Einstellungen & KI</div>
+        <div class="nav-left"><span class="icon"></span> Einstellungen & KI</div>
       </div>
 
       <div class="sidebar-footer">
@@ -131,8 +153,8 @@
   <div class="modal-backdrop" id="modal-update" style="display:none;">
     <div class="modal-card" style="max-width: 520px;">
       <div class="modal-header">
-        <div class="modal-title" id="update-modal-title">🚀 Neues Update verfügbar</div>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('modal-update')">✕</button>
+        <div class="modal-title" id="update-modal-title">Neues Update verfügbar</div>
+        <button class="btn btn-secondary btn-sm btn-icon" onclick="closeModal('modal-update')" aria-label="Schließen"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="modal-body">
         <div id="update-modal-info" style="font-size: 13px; line-height: 1.5; color: var(--text-color);"></div>
@@ -159,7 +181,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <div class="modal-title" id="modal-client-title">Neuen Kunden anlegen</div>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('modal-client')">✕</button>
+        <button class="btn btn-secondary btn-sm btn-icon" onclick="closeModal('modal-client')" aria-label="Schließen"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="form-grid">
@@ -238,7 +260,7 @@
     <div class="modal-card">
       <div class="modal-header">
         <div class="modal-title" id="modal-product-title">Neues Produkt / Dienstleistung</div>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('modal-product')">✕</button>
+        <button class="btn btn-secondary btn-sm btn-icon" onclick="closeModal('modal-product')" aria-label="Schließen"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="form-grid">
@@ -266,11 +288,15 @@
           </div>
           <div class="form-group">
             <label>MwSt-Satz (%)</label>
-            <select id="modal-product-vat">
+            <select id="modal-product-vat" onchange="onVatSelectChange('modal-product-vat')">
               <option value="19">19% (Regelsatz)</option>
               <option value="7">7% (Ermäßigt)</option>
+              <option value="7.8">7,8% (§ 24 UStG)</option>
+              <option value="5.5">5,5% (§ 24 UStG)</option>
               <option value="0">0% (Steuerfrei / Kleinunternehmer)</option>
+              <option value="custom">Anderer Satz …</option>
             </select>
+            <input type="text" inputmode="decimal" id="modal-product-vat-custom" class="vat-custom-input" placeholder="z. B. 20" aria-label="Anderer Steuersatz in %" hidden>
           </div>
         </div>
       </div>
@@ -281,12 +307,39 @@
     </div>
   </div>
 
+  <!-- Payment reminder (Mahnung) Modal -->
+  <div class="modal-backdrop" id="modal-dunning" role="dialog" aria-modal="true" aria-labelledby="modal-dunning-title">
+    <div class="modal-card" style="max-width: 540px;">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-dunning-title">Zahlungserinnerung erstellen</div>
+        <button class="btn btn-secondary btn-sm btn-icon" aria-label="Schließen" onclick="closeModal('modal-dunning')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <p id="modal-dunning-info" style="font-size: 13px; color: #475569; margin: 0 0 14px;"></p>
+        <div class="form-grid">
+          <div class="form-group">
+            <label for="modal-dunning-fee">Mahngebühr (€)</label>
+            <input type="text" inputmode="decimal" id="modal-dunning-fee" placeholder="0,00">
+          </div>
+          <div class="form-group" style="grid-column: span 2;">
+            <label for="modal-dunning-notes">Zusatztext (optional)</label>
+            <textarea id="modal-dunning-notes" rows="3" maxlength="1000" placeholder="Erscheint im Schreiben unter der Tabelle."></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('modal-dunning')">Abbrechen</button>
+        <button class="btn btn-primary" id="modal-dunning-save" onclick="submitDunningNotice()">Erstellen &amp; anzeigen</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Expense Creation Modal -->
   <div class="modal-backdrop" id="modal-expense">
     <div class="modal-card">
       <div class="modal-header">
         <div class="modal-title" id="modal-expense-title">Ausgabe / Beleg erfassen</div>
-        <button class="btn btn-secondary btn-sm" onclick="closeModal('modal-expense')">✕</button>
+        <button class="btn btn-secondary btn-sm btn-icon" onclick="closeModal('modal-expense')" aria-label="Schließen"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
       </div>
       <div class="modal-body">
         <div class="form-grid">
@@ -300,11 +353,15 @@
           </div>
           <div class="form-group">
             <label>MwSt-Satz (%)</label>
-            <select id="modal-exp-vat">
+            <select id="modal-exp-vat" onchange="onVatSelectChange('modal-exp-vat')">
               <option value="19">19%</option>
               <option value="7">7%</option>
+              <option value="7.8">7,8% (§ 24 UStG)</option>
+              <option value="5.5">5,5% (§ 24 UStG)</option>
               <option value="0">0%</option>
+              <option value="custom">Anderer Satz …</option>
             </select>
+            <input type="text" inputmode="decimal" id="modal-exp-vat-custom" class="vat-custom-input" placeholder="z. B. 20" aria-label="Anderer Steuersatz in %" hidden>
           </div>
           <div class="form-group">
             <label>Datum</label>
@@ -357,7 +414,7 @@
   </div>
 
   <!-- Toast Notification -->
-  <div id="toast" role="status" aria-live="polite" aria-atomic="true">✅ Vorgang abgeschlossen</div>
+  <div id="toast" role="status" aria-live="polite" aria-atomic="true">Vorgang abgeschlossen</div>
 
   <script src="app.js"></script>
 

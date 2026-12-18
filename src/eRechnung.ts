@@ -1,10 +1,12 @@
 /**
  * Rechly Desktop Offline E-Rechnung & DATEV Engine
- * 100% On-Device XML and CSV Generation without any external dependencies.
+ * On-device XML and CSV generation without external services.
  */
 
 import type { Client, Company, Invoice, PartyIdentifier } from "./types";
 import { parseEInvoiceData, parseIdentifier } from "./identifiers";
+import { localIsoDate } from "./localDate";
+import { lineAmounts, normalizePriceMode } from "./priceMode";
 
 function escapeXml(unsafe: string | number | null | undefined): string {
     if (!unsafe) return "";
@@ -72,13 +74,13 @@ function generateCiiInvoiceXml(
     client: Partial<Client>,
     profile: CiiProfile
 ): string {
-    const issueDate = (invoice.issue_date || new Date().toISOString())
+    const issueDate = (invoice.issue_date || localIsoDate())
         .slice(0, 10)
         .replace(/-/g, "");
     const dueDate = invoice.due_date
         ? invoice.due_date.slice(0, 10).replace(/-/g, "")
         : "";
-    const deliveryDate = (invoice.delivery_date || invoice.issue_date || new Date().toISOString())
+    const deliveryDate = (invoice.delivery_date || invoice.issue_date || localIsoDate())
         .slice(0, 10)
         .replace(/-/g, "");
     const deliveryDateUntil = invoice.delivery_date_until
@@ -123,6 +125,9 @@ function generateCiiInvoiceXml(
         return r === 0 ? 0 : r;
     };
 
+    // Gross price entry (price_mode "gross"): the gross line totals are authoritative, the XML
+    // carries their net part per line and the VAT per rate is Σ gross − Σ net (as stored).
+    const isGrossMode = !company.is_small_business && normalizePriceMode(invoice.price_mode) === "gross";
     const rawItems = invoice.items || [];
     const preparedItems = rawItems.map((item) => {
         let qty = Number(item.quantity) || 0;
@@ -132,11 +137,19 @@ function generateCiiInvoiceXml(
             price = -price;
         }
         const discountPct = item.discount_percent ?? 0;
-        const unitNet = price * (1 - discountPct / 100);
-        const lineNet = round(qty * unitNet);
         const vatRate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
         const vatCategory = company.is_small_business ? "E" : (vatRate === 0 ? "Z" : "S");
-        return { item, qty, price, unitNet, lineNet, vatRate, vatCategory };
+        if (isGrossMode) {
+            const line = lineAmounts({ quantity: qty, price, tax_rate_percent: vatRate, discount_percent: discountPct }, "gross");
+            const lineNet = line.net;
+            const lineGross = line.gross ?? lineNet;
+            // Net unit price that gives exactly the line net (BilledQuantity × ChargeAmount = LineTotalAmount).
+            const unitNet = qty ? lineNet / qty : 0;
+            return { item, qty, price, unitNet, lineNet, lineGross, vatRate, vatCategory };
+        }
+        const unitNet = price * (1 - discountPct / 100);
+        const lineNet = round(qty * unitNet);
+        return { item, qty, price, unitNet, lineNet, lineGross: 0, vatRate, vatCategory };
     });
 
     const hasRegularLine = preparedItems.some((p) => !(p.item.is_discount && p.lineNet < 0));
@@ -147,20 +160,22 @@ function generateCiiInvoiceXml(
         ? preparedItems.filter((p) => !(Boolean(p.item.is_discount) && p.lineNet < 0))
         : preparedItems;
 
-    const groups = new Map<number, { net: number; tax: number; category: string }>();
+    const groups = new Map<number, { net: number; gross: number; tax: number; category: string }>();
     for (const entry of lineEntries) {
-        const group = groups.get(entry.vatRate) || { net: 0, tax: 0, category: entry.vatCategory };
+        const group = groups.get(entry.vatRate) || { net: 0, gross: 0, tax: 0, category: entry.vatCategory };
         group.net = round(group.net + entry.lineNet);
+        group.gross = round(group.gross + entry.lineGross);
         groups.set(entry.vatRate, group);
     }
     for (const allowance of docAllowances) {
-        const group = groups.get(allowance.vatRate) || { net: 0, tax: 0, category: allowance.vatCategory };
+        const group = groups.get(allowance.vatRate) || { net: 0, gross: 0, tax: 0, category: allowance.vatCategory };
         // allowance.lineNet is negative, reducing the VAT basis amount (BT-116) for this tax rate.
         group.net = round(group.net + allowance.lineNet);
+        group.gross = round(group.gross + allowance.lineGross);
         groups.set(allowance.vatRate, group);
     }
     for (const [rate, group] of groups) {
-        group.tax = round((group.net * rate) / 100);
+        group.tax = isGrossMode ? round(group.gross - group.net) : round((group.net * rate) / 100);
     }
 
     const lineTotalSum = round(lineEntries.reduce((acc, e) => acc + e.lineNet, 0));
@@ -456,7 +471,7 @@ export function generateZugferdXML(
  * Generates DATEV-compliant ASCII / CSV export for German tax advisors
  */
 export function generateDatevExport(invoices: Invoice[], company: Company): string {
-    const today = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    const today = localIsoDate().replace(/-/g, "");
     
     // Header record (DATEV Format EXTF 700)
     const header = [

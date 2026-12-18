@@ -1,0 +1,90 @@
+/*
+ * Appearance switch (titlebar) and hand-written dark-mode exceptions.
+ * Most dark colours come from dark-generated.css (npm run build:dark-css).
+ * Screen only: printed documents and PDF exports never change.
+ */
+
+.appearance-switch { position: relative; -webkit-app-region: no-drag; }
+.appearance-btn {
+  width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer;
+}
+.appearance-btn:hover { color: var(--text); background: var(--primary-light); }
+.appearance-btn svg, .appearance-menu svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+.appearance-menu {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 300; min-width: 170px; padding: 6px;
+  background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+}
+.appearance-menu[hidden] { display: none; }
+.appearance-menu-title { padding: 6px 10px 8px; font-size: 11px; font-weight: 650; color: var(--text-muted); }
+.appearance-menu [role="menuitemradio"] {
+  display: flex; width: 100%; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: 6px;
+  background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.appearance-menu [role="menuitemradio"]:hover, .appearance-menu [role="menuitemradio"]:focus-visible { background: var(--primary-light); outline: none; }
+.appearance-menu [role="menuitemradio"][aria-checked="true"] { color: var(--primary); font-weight: 650; }
+.appearance-menu [role="menuitemradio"][aria-checked="true"]::after { content: "✓"; margin-left: auto; }
+
+@media screen {
+  /* Desktop palette (workspace.css green) on the web's dark surfaces. */
+  html[data-theme="dark"] {
+    --bg-main: #10151c;
+    --bg-surface: #161c26;
+    --primary: #8fcfb5;
+    --primary-hover: #a9dcc6;
+    --primary-light: #1b2c29;
+    --border: #263145;
+    --text: #e5e7eb;
+    --text-muted: #9aa7ba;
+    --success-light: #10261c;
+    --danger-light: #2b1619;
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.4);
+    --shadow-hover: 0 10px 15px -3px rgba(0, 0, 0, 0.45), 0 4px 6px -4px rgba(0, 0, 0, 0.4);
+  }
+  /* Light green fills carry dark text, like the web's primary buttons. */
+  html[data-theme="dark"] .btn-primary { color: #0f1a17; }
+  html[data-theme="dark"] .sidebar { background: #121f1d; border-color: #22332e; }
+  html[data-theme="dark"] .appearance-menu { box-shadow: 0 12px 28px rgba(0, 0, 0, 0.5); }
+  /* Documents stay on white paper: the light values again inside the print sheet and the preview. */
+  html[data-theme="dark"] .print-sheet,
+  html[data-theme="dark"] .settings-preview-scaler {
+    color-scheme: light;
+    --rechly-primary: #2855d9;
+    --rechly-primary-hover: #1f46c2;
+    --rechly-primary-foreground: #ffffff;
+    --rechly-ink: #152438;
+    --rechly-muted: #526174;
+    --rechly-line: #e3e9f1;
+    --rechly-input: #dbe3ee;
+    --rechly-bg: #f5f7fa;
+    --rechly-surface: #ffffff;
+    --rechly-destructive: #dc2626;
+    --rechly-success: #15803d;
+    --rechly-warning: #d97706;
+    --rechly-ring: #2855d9;
+    --rechly-shadow: 0 4px 6px -1px rgba(21, 36, 56, 0.06), 0 2px 4px -2px rgba(21, 36, 56, 0.05);
+    --bg-main: #f5f6f8;
+    --bg-surface: #ffffff;
+    --primary: #315e53;
+    --primary-hover: #244a41;
+    --primary-light: #edf5f1;
+    --border: #e5e8eb;
+    --border-focus: #2855d9;
+    --text: #202b33;
+    --text-muted: #6b7780;
+    --danger: #dc2626;
+    --success: #15803d;
+    --warning: #d97706;
+    --success-light: #ecfdf5;
+    --danger-light: #fef2f2;
+    --shadow: 0 4px 6px -1px rgba(21, 36, 56, 0.06), 0 2px 4px -2px rgba(21, 36, 56, 0.05);
+    --shadow-sm: 0 1px 2px 0 rgba(0, 0, 0, 0.05);
+    --shadow-hover: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+  }
+  html[data-theme="dark"] .print-sheet .btn-primary { color: #ffffff; }
+}
+
+/* DATEV draft hint (ui/polish.css uses a darker amber for contrast on white). */
+html[data-theme="dark"] .datev-drafts {
+  color: var(--warning);
+}

@@ -14,7 +14,9 @@ document.addEventListener('DOMContentLoaded', () => {
     clients:'M16 21v-3a4 4 0 00-4-4H6a4 4 0 00-4 4v3 M9 10a4 4 0 100-8 4 4 0 000 8 M18 8a3 3 0 010 6 M22 21v-3a4 4 0 00-3-4',
     products:'M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 5 9-5 M12 12v9',
     expenses:'M3 6h18v14H3z M3 10h18 M15 15h3',
+    tax:'M19 5L5 19 M7 4.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5 M17 14.5a2.5 2.5 0 100 5 2.5 2.5 0 000-5',
     datev:'M4 21h16 M6 21V9 M12 21V9 M18 21V9 M3 9h18L12 3z',
+    migration:'M21 12a9 9 0 00-15.5-6.2L3 8 M3 3v5h5 M3 12a9 9 0 0015.5 6.2L21 16 M21 21v-5h-5',
     tools:'M5 3h14v18H5z M8 6h8v4H8z M8 14h2 M14 14h2 M8 18h2 M14 18h2',
     settings:'M12 8a4 4 0 100 8 4 4 0 000-8 M12 2v3 M12 19v3 M2 12h3 M19 12h3 M5 5l2 2 M17 17l2 2 M5 19l2-2 M17 7l2-2'
   };
