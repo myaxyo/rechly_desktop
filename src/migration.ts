@@ -304,6 +304,10 @@ export interface NormalizedMigrationInvoice {
     project_ref?: string;
     contract_ref?: string;
     buyer_reference?: string;
+    /** Lieferschein-Nr. (BT-16, Rechly backups only). */
+    delivery_note_ref?: string;
+    /** § 13b UStG reverse charge (Rechly backups only). */
+    reverse_charge?: boolean;
     e_invoice?: EInvoiceData;
     document_type?: InvoiceDocumentType;
     preceding_invoice_number?: string;
@@ -2996,6 +3000,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
         ? {
               name: storeData.company.name || "",
               legal_form: storeData.company.legal_form || "",
+              ...(storeData.company.managing_directors?.trim() ? { managing_directors: storeData.company.managing_directors.trim() } : {}),
               address_line1: storeData.company.address_line1 || "",
               postal_code: storeData.company.postal_code || "",
               city: storeData.company.city || "",
@@ -3027,6 +3032,8 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               ...(storeData.company.closing_text_offer ? { closing_text_offer: storeData.company.closing_text_offer } : {}),
               ...(storeData.company.accent_color ? { accent_color: storeData.company.accent_color } : {}),
               ...(typeof storeData.company.payment_days === "number" ? { payment_days: storeData.company.payment_days } : {}),
+              ...(storeData.company.pdf_font_size === "compact" || storeData.company.pdf_font_size === "large" ? { pdf_font_size: storeData.company.pdf_font_size } : {}),
+              ...(storeData.company.show_return_address_line === false ? { show_return_address_line: false } : {}),
               ...(storeData.company.seller_identifier ? { seller_identifier: storeData.company.seller_identifier, e_invoice: { seller_identifier: storeData.company.seller_identifier } } : {}),
           }
         : null;
@@ -3114,6 +3121,8 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.project_ref ? { project_ref: inv.project_ref } : {}),
             ...(inv.contract_ref ? { contract_ref: inv.contract_ref } : {}),
             ...(inv.buyer_reference ? { buyer_reference: inv.buyer_reference } : {}),
+            ...(inv.delivery_note_ref ? { delivery_note_ref: inv.delivery_note_ref } : {}),
+            ...(inv.reverse_charge === true ? { reverse_charge: true } : {}),
             ...(inv.e_invoice && Object.keys(inv.e_invoice).length ? { e_invoice: inv.e_invoice } : {}),
             ...(inv.document_type === "credit_note" ? { document_type: "credit_note" as const } : {}),
             ...(inv.preceding_invoice_number ? { preceding_invoice_number: inv.preceding_invoice_number } : {}),
@@ -3273,6 +3282,7 @@ export function executeMigrationImport(
                 ...nextStore.company,
                 name: String(comp.name || ""),
                 legal_form: String(comp.legal_form || nextStore.company?.legal_form || ""),
+                ...(typeof comp.managing_directors === "string" && comp.managing_directors.trim() ? { managing_directors: comp.managing_directors.replace(/[\x00-\x1F\x7F]/g, " ").trim().slice(0, 255) } : {}),
                 address_line1: String(comp.address_line1 || ""),
                 postal_code: String(comp.postal_code || ""),
                 city: String(comp.city || ""),
@@ -3300,6 +3310,8 @@ export function executeMigrationImport(
                 ),
                 show_payment_qr: comp.show_payment_qr !== undefined ? Boolean(comp.show_payment_qr) : Boolean(nextStore.company?.show_payment_qr),
                 ...(typeof comp.show_rechly_credit === "boolean" ? { show_rechly_credit: comp.show_rechly_credit } : {}),
+                ...(comp.pdf_font_size === "compact" || comp.pdf_font_size === "large" ? { pdf_font_size: comp.pdf_font_size } : {}),
+                ...(comp.show_return_address_line === false ? { show_return_address_line: false } : {}),
                 ...(comp.invoice_number_pattern ? { invoice_number_pattern: String(comp.invoice_number_pattern) } : (nextStore.company?.invoice_number_pattern ? { invoice_number_pattern: nextStore.company.invoice_number_pattern } : {})),
                 ...(typeof comp.next_invoice_number === "number" ? { next_invoice_number: comp.next_invoice_number } : (typeof nextStore.company?.next_invoice_number === "number" ? { next_invoice_number: nextStore.company.next_invoice_number } : {})),
                 ...(typeof comp.intro_text_invoice === "string" ? { intro_text_invoice: comp.intro_text_invoice.replace(/\r\n?/g, "\n").trim().slice(0, 1000) } : (typeof nextStore.company?.intro_text_invoice === "string" ? { intro_text_invoice: nextStore.company.intro_text_invoice } : {})),
@@ -3594,6 +3606,8 @@ export function executeMigrationImport(
             ...(typeof inv.project_ref === "string" && inv.project_ref.trim() ? { project_ref: inv.project_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
             ...(typeof inv.contract_ref === "string" && inv.contract_ref.trim() ? { contract_ref: inv.contract_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
             ...(typeof inv.buyer_reference === "string" && inv.buyer_reference.trim() ? { buyer_reference: inv.buyer_reference.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(typeof inv.delivery_note_ref === "string" && inv.delivery_note_ref.trim() ? { delivery_note_ref: inv.delivery_note_ref.replace(/[\x00-\x1F\x7F]/g, "").trim().slice(0, 200) } : {}),
+            ...(inv.reverse_charge === true && !nextStore.company?.is_small_business ? { reverse_charge: true } : {}),
             ...(() => {
                 try {
                     const parsed = parseEInvoiceData(inv.e_invoice);

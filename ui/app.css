@@ -1016,6 +1016,25 @@
       font-size: 6.5pt;
       line-height: 1.2;
     }
+    /* Return-address line switched off (Rechnungsdesign): keep its space so the
+       recipient stays exactly where a window envelope shows it. */
+    .din5008-return-address-spacer {
+      min-height: 5mm;
+      padding-bottom: 1.5mm;
+      margin-bottom: 3mm;
+      border-bottom: 1px solid transparent;
+    }
+    /* Text size of printed documents (Rechnungsdesign: Kompakt / Groß). "Normal"
+       adds no attribute, so those documents print exactly as before. The DIN 5008
+       letterhead band, address window and info block keep their geometry; the
+       sender name and the body below the address window are scaled. Pinned
+       footers are never scaled, so the space kept free for them stays right. */
+    .din5008-document[data-doc-text="compact"] .template-company-name { zoom: 0.8; }
+    .din5008-document[data-doc-text="large"] .template-company-name { zoom: 1.12; }
+    .din5008-document[data-doc-text="compact"] .din5008-page-frame > tbody > tr > td > :not(.din5008-letterhead):not(.din5008-header-row) { zoom: 0.9; }
+    .din5008-document[data-doc-text="large"] .din5008-page-frame > tbody > tr > td > :not(.din5008-letterhead):not(.din5008-header-row) { zoom: 1.1; }
+    .pinned-footer-document[data-doc-text="compact"] .pinned-page-frame > tbody > tr > td > * { zoom: 0.9; }
+    .pinned-footer-document[data-doc-text="large"] .pinned-page-frame > tbody > tr > td > * { zoom: 1.1; }
     .din5008-info-block {
       margin-left: 15mm;
       width: 65mm;

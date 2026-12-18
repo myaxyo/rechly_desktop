@@ -11,6 +11,8 @@ export type { DeliveryLocation, EInvoiceData, PartyIdentifier };
 export interface Company {
     name?: string;
     legal_form?: string;
+    /** Managing director(s) of a GmbH/UG etc. (§ 35a GmbHG), printed in the footer; same field name as Rechly Web. */
+    managing_directors?: string;
     address_line1?: string;
     postal_code?: string;
     city?: string;
@@ -50,8 +52,14 @@ export interface Company {
     accent_color?: string;
     /** Payment term in days for new invoices (0–365); else read from payment_terms_default, else 14. */
     payment_days?: number;
+    /** Text size of printed documents; absent means "normal". */
+    pdf_font_size?: PdfFontSize;
+    /** DIN 5008 return-address line above the recipient (window envelopes); shown unless false. */
+    show_return_address_line?: boolean;
     seller_identifier?: PartyIdentifier;
 }
+
+export type PdfFontSize = "compact" | "normal" | "large";
 
 export interface InvoiceItem {
     id?: string;
@@ -119,6 +127,10 @@ export interface Invoice {
     project_ref?: string;
     contract_ref?: string;
     buyer_reference?: string;
+    /** Delivery note number (Lieferschein-Nr., EN 16931 BT-16 despatch advice reference). */
+    delivery_note_ref?: string;
+    /** § 13b UStG: the recipient owes the VAT (reverse charge, category AE). Only stored as true; never with § 19. */
+    reverse_charge?: boolean;
     e_invoice?: EInvoiceData;
     /** Only stored as "gross"; item prices stay net in both modes. */
     price_mode?: PriceMode;

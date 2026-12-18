@@ -21,14 +21,14 @@ const rowOf = (inv) => actions(ui.run('invoiceRowActions(__input)', inv));
 test('draft invoice: PDF and Bearbeiten, the rest in the menu incl. Löschen', () => {
     const { visible, menu } = rowOf(invoice());
     assert.deepEqual(visible, ['PDF', 'Bearbeiten']);
-    assert.deepEqual(menu, ['ZUGFeRD (PDF)', 'XRechnung (XML)', 'Gutschrift', 'Duplizieren', 'Löschen']);
+    assert.deepEqual(menu, ['Per E-Mail senden', 'ZUGFeRD (PDF)', 'XRechnung (XML)', 'Gutschrift', 'Duplizieren', 'Löschen']);
 });
 
 test('open invoice: one click to mark it paid, no Löschen (locked)', () => {
     const { visible, menu, html } = rowOf(invoice({ status: 'sent' }));
     assert.deepEqual(visible, ['PDF', 'Als bezahlt']);
     assert.match(html, /setInvoiceStatus\('inv-1', 'paid'\)/);
-    assert.deepEqual(menu, ['ZUGFeRD (PDF)', 'XRechnung (XML)', 'Gutschrift', 'Duplizieren']);
+    assert.deepEqual(menu, ['Per E-Mail senden', 'ZUGFeRD (PDF)', 'XRechnung (XML)', 'Gutschrift', 'Duplizieren']);
 });
 
 test('overdue invoice: the payment reminder is visible, Als bezahlt moves to the menu', () => {
@@ -36,13 +36,13 @@ test('overdue invoice: the payment reminder is visible, Als bezahlt moves to the
     assert.equal(visible.length, 2);
     assert.equal(visible[0], 'PDF');
     assert.equal(visible[1], 'Zahlungserinnerung');
-    assert.deepEqual(menu, ['Als bezahlt', 'ZUGFeRD (PDF)', 'XRechnung (XML)', 'Gutschrift', 'Duplizieren']);
+    assert.deepEqual(menu, ['Als bezahlt', 'Per E-Mail senden', 'ZUGFeRD (PDF)', 'XRechnung (XML)', 'Gutschrift', 'Duplizieren']);
 });
 
 test('paid invoice: Gutschrift is visible', () => {
     const { visible, menu } = rowOf(invoice({ status: 'paid' }));
     assert.deepEqual(visible, ['PDF', 'Gutschrift']);
-    assert.deepEqual(menu, ['ZUGFeRD (PDF)', 'XRechnung (XML)', 'Duplizieren']);
+    assert.deepEqual(menu, ['Per E-Mail senden', 'ZUGFeRD (PDF)', 'XRechnung (XML)', 'Duplizieren']);
 });
 
 test('credit note: never offers a credit note of a credit note or a payment reminder', () => {

@@ -638,6 +638,10 @@
   border-bottom: 1px solid hsl(212.7 26.8% 26.6%);
 }
 
+:where(html[data-theme="dark"]) .din5008-return-address-spacer:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  border-bottom: 1px solid transparent;
+}
+
 :where(html[data-theme="dark"]) .din5008-info-block:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
   background: hsl(218 24% 13.1%);
   border: 1px solid hsl(214.3 30% 24%);

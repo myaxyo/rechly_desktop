@@ -39,6 +39,15 @@
       label: T("Käufer-Kennung (Leitweg-ID / USt-IdNr.)"),
       severity: input.hasBuyerLeitwegOrVat ? "pass" : "warn",
     });
+    if (input.reverseCharge) {
+      // § 13b UStG: the PDF needs the notice (printed automatically); the e-invoice also
+      // needs the buyer's USt-IdNr. (EN 16931 BR-AE-2), otherwise the export is refused.
+      checks.push({
+        id: "reverse-charge-buyer-vat",
+        label: T("§ 13b UStG: USt-IdNr. des Kunden (für die E-Rechnung, BR-AE-2)"),
+        severity: present(input.buyerVatId) ? "pass" : "warn",
+      });
+    }
     const fails = checks.filter((c) => c.severity === "fail").length;
     const warns = checks.filter((c) => c.severity === "warn").length;
     const passes = checks.filter((c) => c.severity === "pass").length;

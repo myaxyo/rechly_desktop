@@ -60,6 +60,30 @@ export function eInvoiceSellerIdentifierWarning(
     return "E-Rechnung unvollständig (EN 16931, BR-CO-26): Es fehlt eine Verkäuferkennung. Hinterlegen Sie in den Einstellungen eine USt-IdNr. (BT-31), eine Steuernummer oder eine Verkäufer-GLN (BT-29). Die USt-IdNr. wird als BT-31 geschrieben; eine Steuernummer ohne USt-IdNr. wird als Seller identifier (BT-29) und zusätzlich als Steuernummer (BT-32) geschrieben. Ohne eine dieser Angaben fehlen BT-29, BT-30 und BT-31, und der Export wird nicht gespeichert.";
 }
 
+/** True when the invoice is billed under § 13b UStG (reverse charge). Never together with § 19 UStG. */
+export function isReverseChargeInvoice(invoice: Pick<Invoice, "reverse_charge">, company: Pick<Company, "is_small_business">): boolean {
+    return invoice.reverse_charge === true && !company.is_small_business;
+}
+
+/** Exemption reason text (BT-120) for § 13b UStG. */
+export const REVERSE_CHARGE_EXEMPTION_REASON = "Steuerschuldnerschaft des Leistungsempfängers (§ 13b UStG)";
+
+/**
+ * EN 16931 BR-AE-2: a reverse-charge (AE) invoice needs the buyer's VAT
+ * identifier (BT-48) or legal registration identifier (BT-47). Rechly writes
+ * the client's USt-IdNr. as BT-48, so without it validators reject the file.
+ * The seller side (BT-31 or BT-32) is already covered by the BR-CO-26 check.
+ */
+export function eInvoiceReverseChargeWarning(
+    invoice: Pick<Invoice, "reverse_charge">,
+    company: Pick<Company, "is_small_business">,
+    client: Pick<Client, "vat_id"> | null | undefined
+): string | null {
+    if (!isReverseChargeInvoice(invoice, company)) return null;
+    if (trimmed(client?.vat_id)) return null;
+    return "E-Rechnung unvollständig (EN 16931, BR-AE-2): Für eine Rechnung nach § 13b UStG braucht die E-Rechnung die USt-IdNr. des Kunden. Tragen Sie sie beim Kunden ein. Die Rechnung als normales PDF können Sie trotzdem speichern.";
+}
+
 function partyIdentifierXml(id?: PartyIdentifier): string {
     if (!id?.value) return "";
     return id.scheme
@@ -128,7 +152,9 @@ function generateCiiInvoiceXml(
 
     // Gross price entry (price_mode "gross"): the gross line totals are authoritative, the XML
     // carries their net part per line and the VAT per rate is Σ gross − Σ net (as stored).
-    const isGrossMode = !company.is_small_business && normalizePriceMode(invoice.price_mode) === "gross";
+    // § 13b UStG: every line is category AE at 0 %, prices are net.
+    const isReverseCharge = isReverseChargeInvoice(invoice, company);
+    const isGrossMode = !company.is_small_business && !isReverseCharge && normalizePriceMode(invoice.price_mode) === "gross";
     const rawItems = invoice.items || [];
     const preparedItems = rawItems.map((item) => {
         let qty = Number(item.quantity) || 0;
@@ -138,8 +164,8 @@ function generateCiiInvoiceXml(
             price = -price;
         }
         const discountPct = item.discount_percent ?? 0;
-        const vatRate = company.is_small_business ? 0 : (item.tax_rate_percent ?? 0);
-        const vatCategory = company.is_small_business ? "E" : (vatRate === 0 ? "Z" : "S");
+        const vatRate = company.is_small_business || isReverseCharge ? 0 : (item.tax_rate_percent ?? 0);
+        const vatCategory = company.is_small_business ? "E" : isReverseCharge ? "AE" : (vatRate === 0 ? "Z" : "S");
         if (isGrossMode) {
             const line = lineAmounts({ quantity: qty, price, tax_rate_percent: vatRate, discount_percent: discountPct }, "gross");
             const lineNet = line.net;
@@ -208,9 +234,10 @@ function generateCiiInvoiceXml(
     const headerTaxXml = [...groups].map(([rate, group]) => `<ram:ApplicableTradeTax>
         <ram:CalculatedAmount>${group.tax.toFixed(2)}</ram:CalculatedAmount>
         <ram:TypeCode>VAT</ram:TypeCode>
-        ${company.is_small_business ? '<ram:ExemptionReason>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</ram:ExemptionReason>' : ''}
+        ${company.is_small_business ? '<ram:ExemptionReason>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</ram:ExemptionReason>' : ''}${group.category === "AE" ? `<ram:ExemptionReason>${escapeXml(REVERSE_CHARGE_EXEMPTION_REASON)}</ram:ExemptionReason>` : ''}
         <ram:BasisAmount>${group.net.toFixed(2)}</ram:BasisAmount>
-        <ram:CategoryCode>${group.category}</ram:CategoryCode>
+        <ram:CategoryCode>${group.category}</ram:CategoryCode>${group.category === "AE" ? `
+        <ram:ExemptionReasonCode>VATEX-EU-AE</ram:ExemptionReasonCode>` : ''}
         <ram:RateApplicablePercent>${rate}</ram:RateApplicablePercent>
       </ram:ApplicableTradeTax>`).join('\n');
 
@@ -343,6 +370,11 @@ function generateCiiInvoiceXml(
     const buyerIdentifierXml = effectiveBuyerId
         ? `${partyIdentifierXml(effectiveBuyerId)}\n        `
         : "";
+    // BT-16 despatch advice reference (Lieferschein-Nr.), after the delivery event in CII order.
+    const deliveryNoteRef = trimmed(invoice.delivery_note_ref);
+    const despatchAdviceXml = deliveryNoteRef
+        ? `\n      <ram:DespatchAdviceReferencedDocument><ram:IssuerAssignedID>${escapeXml(deliveryNoteRef)}</ram:IssuerAssignedID></ram:DespatchAdviceReferencedDocument>`
+        : "";
     const shipToTradePartyXml = deliveryLocation
         ? `<ram:ShipToTradeParty>
         ${deliveryLocation.identifier ? `${partyIdentifierXml(deliveryLocation.identifier)}\n        ` : ""}<ram:Name>${escapeXml(deliveryLocation.name)}</ram:Name>
@@ -420,7 +452,7 @@ function generateCiiInvoiceXml(
         <ram:OccurrenceDateTime>
           <udt:DateTimeString format="102">${deliveryDate}</udt:DateTimeString>
         </ram:OccurrenceDateTime>
-      </ram:ActualDeliverySupplyChainEvent>
+      </ram:ActualDeliverySupplyChainEvent>${despatchAdviceXml}
     </ram:ApplicableHeaderTradeDelivery>
 
     <ram:ApplicableHeaderTradeSettlement>
@@ -504,8 +536,9 @@ export function generateDatevExport(invoices: Invoice[], company: Company): stri
         const isCredit = inv.document_type === "credit_note";
         const text = `${isCredit ? "Gutschrift" : "Rechnung"} ${invNum}`.slice(0, 60);
 
-        // Standard SKR03: Erlöskonto 8400 (19% USt) or 8195 (Kleinunternehmer), Gegenkonto 10000 (Forderungen)
-        const revenueAccount = company.is_small_business ? "8195" : "8400";
+        // Standard SKR03: Erlöskonto 8400 (19% USt), 8195 (Kleinunternehmer) or 8337 (§ 13b UStG,
+        // Leistungsempfänger schuldet die Steuer), Gegenkonto 10000 (Forderungen)
+        const revenueAccount = company.is_small_business ? "8195" : isReverseChargeInvoice(inv, company) ? "8337" : "8400";
         const debtorAccount = "10000";
 
         return [

@@ -233,8 +233,33 @@ function validatePrepayments(raw: InvoicePrepayment[] | undefined, totalGross: n
     return cleaned;
 }
 
+/**
+ * § 13b UStG (reverse charge): the recipient owes the VAT, so every line is
+ * billed at 0 % and prices are net. A Kleinunternehmer (§ 19 UStG) never
+ * issues reverse-charge invoices (§ 13b Abs. 5 Satz 8 UStG), so the two
+ * cannot be combined.
+ */
+export function applyReverseCharge(invoice: Invoice, options: { isSmallBusiness?: boolean } = {}): Invoice {
+    if (invoice.reverse_charge !== undefined && invoice.reverse_charge !== null && typeof invoice.reverse_charge !== 'boolean') {
+        throw new Error(T('Ungültige Angabe zu § 13b UStG.'));
+    }
+    const next: Invoice = { ...invoice };
+    if (next.reverse_charge !== true) {
+        delete next.reverse_charge;
+        return next;
+    }
+    if (options.isSmallBusiness) {
+        throw new Error(T('§ 13b UStG (Steuerschuldnerschaft des Leistungsempfängers) ist mit der Kleinunternehmerregelung (§ 19 UStG) nicht möglich.'));
+    }
+    next.reverse_charge = true;
+    delete next.price_mode;
+    if (Array.isArray(next.items)) next.items = next.items.map(item => ({ ...item, tax_rate_percent: 0 }));
+    return next;
+}
+
 /** Validate persisted invoices and compute authoritative totals from their positions. */
-export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds: string[]): Invoice {
+export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds: string[], options: { isSmallBusiness?: boolean } = {}): Invoice {
+    invoice = applyReverseCharge(invoice, options);
     const documentType = invoice.document_type ?? 'invoice';
     if (documentType !== 'invoice' && documentType !== 'credit_note') {
         throw new Error(T('Ungültiger Dokumenttyp.'));
@@ -295,6 +320,9 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     if (introText !== undefined) cleanedInvoice.intro_text = introText;
     else delete cleanedInvoice.intro_text;
     applyNormalizedReferences(cleanedInvoice, invoice);
+    const deliveryNoteRef = normalizeReferenceField(invoice.delivery_note_ref, T('Die Lieferscheinnummer'));
+    if (deliveryNoteRef) cleanedInvoice.delivery_note_ref = deliveryNoteRef;
+    else delete cleanedInvoice.delivery_note_ref;
     if (invoice.e_invoice !== undefined && invoice.e_invoice !== null) {
         const parsedEinvoice = parseEInvoiceData(invoice.e_invoice);
         if (Object.keys(parsedEinvoice).length) cleanedInvoice.e_invoice = parsedEinvoice;
