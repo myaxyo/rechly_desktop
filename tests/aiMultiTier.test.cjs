@@ -299,3 +299,39 @@ test("Ollama API mock: check tags, pull streaming progress with percent, and del
     await new Promise((resolve) => server.close(resolve));
   }
 });
+
+test("Ollama draft request turns thinking off and uses the JSON answer", async () => {
+  const http = require("node:http");
+  const { parseInvoiceDraft } = require("../out/ai");
+  let received = null;
+  const server = http.createServer((req, res) => {
+    let body = "";
+    req.on("data", (c) => (body += c));
+    req.on("end", () => {
+      received = { url: req.url, body: JSON.parse(body) };
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({
+        response: JSON.stringify({
+          client_id: null, client_name: "Musterfirma GmbH", due_days: 14, payment_terms: null,
+          items: [{ description: "Webdesign", quantity: 2, unit_of_measure: "Stunde", price: 80, tax_rate_percent: 19 }],
+        }),
+      }));
+    });
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    const host = `http://127.0.0.1:${server.address().port}`;
+    const result = await parseInvoiceDraft("2 Stunden Webdesign für Musterfirma GmbH", [], false, {
+      active_provider: "ollama", ollama_host: host, ollama_model: "rechly-v4-2b",
+    });
+    assert.equal(received.url, "/api/generate");
+    assert.equal(received.body.think, false);
+    assert.equal(received.body.stream, false);
+    assert.equal(received.body.format, "json");
+    assert.equal(received.body.model, "rechly-v4-2b");
+    assert.equal(result.source, "ollama");
+    assert.equal(result.parsed.items[0].description, "Webdesign");
+  } finally {
+    server.close();
+  }
+});
