@@ -113,6 +113,7 @@ export function validateStore(raw: unknown): StoreData {
   fields(data.company, [
     "name",
     "legal_form",
+    "managing_directors",
     "address_line1",
     "postal_code",
     "city",
@@ -141,6 +142,7 @@ export function validateStore(raw: unknown): StoreData {
     "closing_text_invoice",
     "closing_text_offer",
     "accent_color",
+    "pdf_font_size",
   ], [
     "next_invoice_number",
     "nextInvoiceNumber",
@@ -162,6 +164,10 @@ export function validateStore(raw: unknown): StoreData {
     fail(T("Zahlungs-QR-Einstellung ungültig."));
   if (data.company.show_rechly_credit !== undefined && typeof data.company.show_rechly_credit !== "boolean")
     fail(T("Rechly-Hinweis-Einstellung ungültig."));
+  if (data.company.show_return_address_line !== undefined && typeof data.company.show_return_address_line !== "boolean")
+    fail(T("Einstellung zur Absenderzeile ungültig."));
+  if (data.company.pdf_font_size !== undefined && !["compact", "normal", "large"].includes(data.company.pdf_font_size))
+    fail(T("Schriftgröße für Dokumente ungültig."));
   if (
     data.company.logo_size !== undefined &&
     !["small", "medium", "large"].includes(data.company.logo_size)
@@ -225,6 +231,7 @@ export function validateStore(raw: unknown): StoreData {
           "project_ref",
           "contract_ref",
           "buyer_reference",
+          "delivery_note_ref",
           "document_type",
           "price_mode",
           "preceding_invoice_number",
@@ -262,7 +269,7 @@ export function validateStore(raw: unknown): StoreData {
         r.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH
       )
         fail(T('intro_text darf maximal {0} Zeichen lang sein.', [MAX_INTRO_TEXT_LENGTH]));
-      for (const refKey of ["purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"]) {
+      for (const refKey of ["purchase_order_ref", "project_ref", "contract_ref", "buyer_reference", "delivery_note_ref"]) {
         if (typeof r[refKey] === "string") {
           const val = r[refKey].trim();
           if (val.length > 200) fail(T('{0} darf maximal 200 Zeichen lang sein.', [refKey]));
@@ -304,6 +311,8 @@ export function validateStore(raw: unknown): StoreData {
         fail(T("Preiseingabe ungültig."));
       }
       if (name === "invoices") {
+        if (r.reverse_charge !== undefined && typeof r.reverse_charge !== "boolean")
+          fail(T("§ 13b-Kennzeichen muss ein Wahrheitswert sein."));
         if (r.dunning_notices !== undefined && r.dunning_notices !== null) {
           try {
             r.dunning_notices = validateDunningNotices(r.dunning_notices);

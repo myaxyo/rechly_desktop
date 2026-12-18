@@ -284,3 +284,36 @@ textarea.line-input {
 .hero-actions .btn {
   margin-right: 0;
 }
+
+/* § 13b UStG switch next to the net/gross toggle in the invoice editor. */
+.reverse-charge-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  margin: 0;
+}
+.reverse-charge-toggle input {
+  margin: 0;
+}
+.item-vat[readonly] {
+  background: var(--bg-main);
+  color: var(--text-muted);
+}
+/* "Ordner öffnen" next to the database path (Einstellungen → Daten). */
+.storage-path-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.storage-path-row .storage-path {
+  margin: 0;
+}
+.storage-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+}

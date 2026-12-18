@@ -84,6 +84,26 @@ export function normalizeDocumentOptions(company: Company): Company {
         cleaned.payment_days = days;
     }
 
+    if (cleaned.pdf_font_size === undefined || cleaned.pdf_font_size === null || cleaned.pdf_font_size === "normal") {
+        delete cleaned.pdf_font_size;
+    } else if (cleaned.pdf_font_size !== "compact" && cleaned.pdf_font_size !== "large") {
+        throw new Error(T("Schriftgröße für Dokumente ungültig."));
+    }
+
+    // The return-address line is on by default; only "off" is stored.
+    if (cleaned.show_return_address_line === false) cleaned.show_return_address_line = false;
+    else delete cleaned.show_return_address_line;
+
+    if (cleaned.managing_directors === undefined || cleaned.managing_directors === null) {
+        delete cleaned.managing_directors;
+    } else {
+        if (typeof cleaned.managing_directors !== "string") throw new Error(T("Geschäftsführer muss Text sein."));
+        const names = cleaned.managing_directors.replace(/[\x00-\x1F\x7F]+/g, " ").replace(/\s+/g, " ").trim();
+        if (names.length > 255) throw new Error(T("Geschäftsführer: maximal {0} Zeichen.", [255]));
+        if (names) cleaned.managing_directors = names;
+        else delete cleaned.managing_directors;
+    }
+
     if (typeof cleaned.payment_terms_default === "string") {
         cleaned.payment_terms_default = cleaned.payment_terms_default.replace(/\r\n?/g, "\n").trim();
         if (cleaned.payment_terms_default.length > 500) {

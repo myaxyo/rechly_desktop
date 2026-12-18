@@ -76,6 +76,8 @@
     let editorDocType = 'invoice';
     /** Price entry of the open editor: 'net' (default) or 'gross' (prices incl. VAT, as on the web). */
     let editorPriceMode = 'net';
+    /** § 13b UStG switch of the invoice editor (invoices only, never with § 19). */
+    let editorReverseCharge = false;
     let editingClientId = null;
     let editingProductId = null;
     let editingExpenseId = null;
@@ -634,6 +636,8 @@
         ...(source.project_ref ? { project_ref: source.project_ref } : {}),
         ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        ...(source.delivery_note_ref ? { delivery_note_ref: source.delivery_note_ref } : {}),
+        ...(source.reverse_charge === true ? { reverse_charge: true } : {}),
         price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
@@ -685,6 +689,7 @@
         ...(source.project_ref ? { project_ref: source.project_ref } : {}),
         ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        ...(source.reverse_charge === true ? { reverse_charge: true } : {}),
         price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
@@ -964,6 +969,9 @@
         : inv
           ? RechlyPrice.normalizePriceMode(inv.price_mode)
           : (prefill && prefill.price_mode !== undefined ? RechlyPrice.normalizePriceMode(prefill.price_mode) : preferredPriceMode());
+      editorReverseCharge = !isOffer && !currentStore.company?.is_small_business
+        && Boolean(inv ? inv.reverse_charge : prefill?.reverse_charge);
+      if (editorReverseCharge) editorPriceMode = 'net';
       const docLabel = isOffer ? T('Angebot') : T('Rechnung');
       const backView = isOffer ? 'offers' : 'invoices';
       const year = new Date().getFullYear();
@@ -997,7 +1005,8 @@
       const projectRefValue = inv ? (inv.project_ref || '') : (prefill?.project_ref || '');
       const contractRefValue = inv ? (inv.contract_ref || '') : (prefill?.contract_ref || '');
       const buyerRefValue = inv ? (inv.buyer_reference || '') : (prefill?.buyer_reference || '');
-      const hasAnyRef = Boolean(poRefValue || projectRefValue || contractRefValue || buyerRefValue);
+      const deliveryNoteValue = isOffer ? '' : (inv ? (inv.delivery_note_ref || '') : (prefill?.delivery_note_ref || ''));
+      const hasAnyRef = Boolean(poRefValue || projectRefValue || contractRefValue || buyerRefValue || deliveryNoteValue);
       const selectedClientObj = (currentStore.clients || []).find(c => c.id === selectedClientId) || null;
       const invEInvoice = (!isOffer && inv?.e_invoice) ? inv.e_invoice : {};
       const buyerGlnObj = invEInvoice.buyer_identifier || selectedClientObj?.buyer_identifier || null;
@@ -1137,12 +1146,16 @@
           </div>
 
           <details id="inv-references-section" ${hasAnyRef ? 'open' : ''} style="margin-top:16px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
-            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">${T('Referenzen (optional) – Bestellnummer, Projekt, Vertrag, Aktenzeichen')}</summary>
+            <summary style="cursor:pointer; font-weight:600; font-size:13px; color:#334155;">${isOffer ? T('Referenzen (optional) – Bestellnummer, Projekt, Vertrag, Aktenzeichen') : T('Referenzen (optional) – Bestellnummer, Lieferschein, Projekt, Vertrag, Aktenzeichen')}</summary>
             <div class="form-grid" style="margin-top:12px;">
               <div class="form-group">
                 <label for="inv-po-ref">${T('Bestellnummer / Bestellreferenz (BT-13)')}</label>
                 <input type="text" id="inv-po-ref" maxlength="200" value="${esc(poRefValue)}" placeholder="z. B. PO-2026-1042">
-              </div>
+              </div>${!isOffer ? `
+              <div class="form-group">
+                <label for="inv-delivery-note-ref">${T('Lieferscheinnummer (optional, BT-16)')}</label>
+                <input type="text" id="inv-delivery-note-ref" maxlength="200" value="${esc(deliveryNoteValue)}" placeholder="z. B. LS-2026-0815">
+              </div>` : ''}
               <div class="form-group">
                 <label for="inv-project-ref">${T('Projekt / Bauvorhaben (BT-11)')}</label>
                 <input type="text" id="inv-project-ref" maxlength="200" value="${esc(projectRefValue)}" placeholder="${T('z. B. BV Hauptstraße 12')}">
@@ -1218,6 +1231,10 @@
             <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
               <div style="font-weight:700; font-size:14px;">${isOffer ? T('Angebotspositionen') : T('Rechnungspositionen')}</div>
               ${priceModeToggleHtml()}
+              ${!isOffer && !currentStore.company?.is_small_business ? `<label class="reverse-charge-toggle" title="${esc(T('Steuerschuldnerschaft des Leistungsempfängers, z. B. Bauleistungen an Bauunternehmer oder Leistungen an Unternehmen in der EU'))}">
+                <input type="checkbox" id="inv-reverse-charge" ${editorReverseCharge ? 'checked' : ''} onchange="setEditorReverseCharge(this.checked)">
+                <span>${T('§ 13b UStG (Reverse Charge)')}</span>
+              </label>` : ''}
             </div>
             ${!isOffer ? `
             <div style="display:flex; gap:8px; align-items:center;">
@@ -1245,6 +1262,7 @@
               ${initialItemRows}
             </tbody>
           </table>
+          <p id="reverse-charge-hint" class="price-mode-hint"${editorReverseCharge ? '' : ' hidden'}>${T('Steuerschuldnerschaft des Leistungsempfängers: Alle Positionen werden mit 0 % MwSt. berechnet, Preise sind Nettopreise. Die Rechnung enthält den Pflichthinweis nach § 13b UStG. Für die E-Rechnung (XRechnung/ZUGFeRD) braucht der Kunde eine USt-IdNr.')}</p>
           <p id="price-mode-hint" class="price-mode-hint"${editorPriceMode === 'gross' ? '' : ' hidden'}>${T('Sie geben Endpreise inklusive MwSt. ein. Netto und MwSt. werden daraus berechnet; die E-Rechnung (XRechnung/ZUGFeRD) enthält weiterhin Nettobeträge.')}</p>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
@@ -1337,6 +1355,8 @@
         isSmallBusiness: Boolean(company.is_small_business),
         hasServicePeriod: Boolean(inv?.delivery_date || inv?.delivery_date_start || document.getElementById('inv-delivery')?.value),
         hasBuyerLeitwegOrVat: Boolean(liveClient?.leitweg_id || liveClient?.vat_id),
+        reverseCharge: editorReverseCharge,
+        buyerVatId: liveClient?.vat_id,
       });
     }
 
@@ -1360,7 +1380,7 @@
     function priceModeToggleHtml() {
       if (currentStore.company?.is_small_business) return '';
       const button = (mode, label) => `<button type="button" data-price-mode="${mode}" aria-pressed="${editorPriceMode === mode}" class="${editorPriceMode === mode ? 'active' : ''}" onclick="setEditorPriceMode('${mode}')">${label}</button>`;
-      return `<div class="price-mode-toggle" role="group" aria-label="${T('Preiseingabe')}">
+      return `<div class="price-mode-toggle" role="group" aria-label="${T('Preiseingabe')}"${editorReverseCharge ? ' hidden' : ''}>
                 <span class="price-mode-label">${T('Preise:')}</span>
                 ${button('net', T('Netto'))}${button('gross', T('Brutto'))}
               </div>`;
@@ -1409,10 +1429,49 @@
       calculateTotals();
     }
 
+    /**
+     * § 13b UStG on/off: every line goes to 0 % MwSt. (locked) and prices are net.
+     * Switching off restores the rates the lines had. The main process enforces the same.
+     */
+    function setEditorReverseCharge(on) {
+      const next = Boolean(on) && !currentStore.company?.is_small_business;
+      if (next && editorPriceMode === 'gross') {
+        // Convert the typed gross prices to net first; keep the user's preference for other documents.
+        const preference = preferredPriceMode();
+        setEditorPriceMode('net');
+        storePreferredPriceMode(preference);
+      }
+      editorReverseCharge = next;
+      document.querySelectorAll('#inv-items-body .item-vat').forEach(input => {
+        if (next) {
+          if (input.dataset.vatBefore === undefined) input.dataset.vatBefore = input.value;
+          input.value = '0';
+          input.readOnly = true;
+          input.title = T('§ 13b UStG: 0 % MwSt.');
+        } else {
+          if (input.dataset.vatBefore !== undefined) input.value = input.dataset.vatBefore;
+          delete input.dataset.vatBefore;
+          input.readOnly = false;
+          input.removeAttribute('title');
+        }
+      });
+      const toggle = document.querySelector('.price-mode-toggle');
+      if (toggle) toggle.hidden = next;
+      const hint = document.getElementById('reverse-charge-hint');
+      if (hint) hint.hidden = !next;
+      const box = document.getElementById('inv-reverse-charge');
+      if (box && box.checked !== next) box.checked = next;
+      calculateTotals();
+      const editing = editingInvoiceId ? (currentStore.invoices || []).find(i => i.id === editingInvoiceId) : null;
+      refreshInvoiceCompliancePanel(editing, false);
+    }
     function buildInvoiceItemRowHtml(item = {}, isPlaceholder = false) {
       const qty = item.quantity !== undefined ? item.quantity : 1;
       const unit = item.unit_of_measure !== undefined ? item.unit_of_measure : T('Stunde');
-      const vat = item.tax_rate_percent !== undefined ? item.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19);
+      const typedVat = item.tax_rate_percent !== undefined ? item.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19);
+      // § 13b: 0 % and locked; the rate the line had before is kept to restore it when switched off.
+      const vatBefore = editorReverseCharge ? (item.vat_before !== undefined && item.vat_before !== '' ? item.vat_before : typedVat) : undefined;
+      const vat = editorReverseCharge ? 0 : typedVat;
       // Items always carry net prices; gross entry shows (and reads back) the gross unit price.
       const price = editorDisplayPrice(item.price !== undefined ? item.price : 0, vat);
       const dDate = item.delivery_date || '';
@@ -1434,7 +1493,7 @@
           <td><input type="text" inputmode="decimal" class="item-qty line-input num" aria-label="${T('Menge')}" value="${esc(qty)}" oninput="calculateTotals()"></td>
           <td><input type="text" class="item-unit line-input" aria-label="${T('Einheit')}" value="${esc(unit)}"></td>
           <td><input type="text" inputmode="decimal" class="item-price line-input num" value="${esc(price)}" placeholder="${isDiscount ? '-50,00' : '0,00'}" step="0.01" aria-label="${T('Einzelpreis (€)')}" oninput="calculateTotals()"></td>
-          <td><input type="text" inputmode="decimal" class="item-vat line-input num" aria-label="${T('MwSt %')}" value="${esc(vat)}" oninput="calculateTotals()"></td>
+          <td><input type="text" inputmode="decimal" class="item-vat line-input num" aria-label="${T('MwSt %')}" value="${esc(vat)}"${editorReverseCharge ? ` readonly data-vat-before="${esc(vatBefore)}" title="${esc(T('§ 13b UStG: 0 % MwSt.'))}"` : ''} oninput="calculateTotals()"></td>
           <td>
             <div class="item-row-actions">
               <button type="button" class="btn btn-secondary btn-sm btn-icon" title="${T('Position duplizieren')}" aria-label="${T('Position duplizieren')}" onclick="duplicateInvoiceItemRow(this)">${icon('copy')}</button>
@@ -1459,6 +1518,7 @@
         unit_of_measure: tr.querySelector('.item-unit')?.value ?? T('Stunde'),
         price: readRowNetPrice(tr, tr.querySelector('.item-price')?.value ?? 0),
         tax_rate_percent: tr.querySelector('.item-vat')?.value ?? 0,
+        vat_before: tr.querySelector('.item-vat')?.dataset.vatBefore,
         is_discount: tr.dataset.discount === '1',
         delivery_date: tr.querySelector('.item-delivery-date')?.value ?? '',
         delivery_date_until: tr.querySelector('.item-delivery-until')?.value ?? '',
@@ -1811,6 +1871,7 @@
       }
       for (const [id, label] of [
         ['inv-po-ref', T('Die Bestellnummer')],
+        ['inv-delivery-note-ref', T('Die Lieferscheinnummer')],
         ['inv-project-ref', T('Die Projekt-/Bauvorhaben-Referenz')],
         ['inv-contract-ref', T('Die Vertragsnummer')],
         ['inv-buyer-ref', T('Das Aktenzeichen / die Käuferreferenz')],
@@ -1943,6 +2004,11 @@
         };
         if (deliveryDate) invoiceData.delivery_date = deliveryDate;
         if (deliveryDateUntil) invoiceData.delivery_date_until = deliveryDateUntil;
+        if (editorDocType !== 'offer') {
+          invoiceData.delivery_note_ref = document.getElementById('inv-delivery-note-ref')?.value.trim() || '';
+          invoiceData.reverse_charge = editorReverseCharge;
+          if (editorReverseCharge) invoiceData.price_mode = 'net';
+        }
 
         if (editorDocType === 'offer') {
           const offerData = {
@@ -2020,7 +2086,7 @@
       try {
         const res = await window.rechly.exportXRechnung(id);
         if (res?.success) showToast(T('XRechnung 3.0 XML erfolgreich gespeichert!'));
-        else if (res?.error) showToast(res.error, String(res.error).includes('BR-CO-26') ? 'warning' : 'error');
+        else if (res?.error) showToast(res.error, (String(res.error).includes('BR-CO-26') || String(res.error).includes('BR-AE-2')) ? 'warning' : 'error');
       } catch (err) {
         showToast(err?.message || T('XRechnung-Export fehlgeschlagen.'), 'error');
       }
@@ -2038,10 +2104,39 @@
         if (res?.success) {
           showToast(T('ZUGFeRD 2.3 PDF (PDF/A-3) erfolgreich gespeichert!'));
         } else if (res?.error) {
-          showToast(res.error, String(res.error).includes('BR-CO-26') ? 'warning' : 'error');
+          showToast(res.error, (String(res.error).includes('BR-CO-26') || String(res.error).includes('BR-AE-2')) ? 'warning' : 'error');
         }
       } catch (err) {
         showToast(err?.message || T('ZUGFeRD-Export fehlgeschlagen.'), 'error');
+      } finally {
+        if (!wasOpen) closePrintModal();
+      }
+    }
+
+    /**
+     * "Per E-Mail senden": opens the preview if needed, saves the PDF, shows it in the
+     * folder and opens a new message in the default mail program (address, subject, text).
+     */
+    async function sendInvoiceByEmail(id) {
+      const modal = document.getElementById('print-modal');
+      const wasOpen = modal?.style.display === 'flex' && activePreviewKind === 'invoice' && activePreviewInvoiceId === id;
+      try {
+        if (!wasOpen) {
+          await previewDocument('invoice', id);
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+        const res = await window.rechly.emailInvoice(id);
+        if (res?.success) {
+          if (!res.mailOpened) {
+            showToast(T('PDF gespeichert. Es konnte kein E-Mail-Programm geöffnet werden. Bitte hängen Sie die PDF-Datei in Ihrem E-Mail-Programm selbst an.'), 'warning');
+          } else {
+            showToast(T('PDF gespeichert und Ordner geöffnet. Ihr E-Mail-Programm öffnet eine neue Nachricht: Bitte hängen Sie die PDF-Datei an.') + (res.hasRecipient ? '' : ' ' + T('Beim Kunden ist keine E-Mail-Adresse hinterlegt.')));
+          }
+        } else if (res?.error) {
+          showToast(res.error, 'error');
+        }
+      } catch (err) {
+        showToast(err?.message || T('E-Mail konnte nicht vorbereitet werden.'), 'error');
       } finally {
         if (!wasOpen) closePrintModal();
       }
@@ -2219,6 +2314,7 @@
       return [
         inv.preceding_invoice_number ? { label: DT('Bezugsrechnung'), value: inv.preceding_invoice_date ? `${inv.preceding_invoice_number} (${dateLabel(inv.preceding_invoice_date)})` : inv.preceding_invoice_number } : null,
         inv.purchase_order_ref ? { label: DT('Bestellnummer'), value: inv.purchase_order_ref } : null,
+        inv.delivery_note_ref ? { label: DT('Lieferschein-Nr.'), value: inv.delivery_note_ref } : null,
         inv.project_ref ? { label: DT('Projekt / Bauvorhaben'), value: inv.project_ref } : null,
         inv.contract_ref ? { label: DT('Vertragsnummer'), value: inv.contract_ref } : null,
         inv.buyer_reference ? { label: DT('Aktenzeichen'), value: inv.buyer_reference } : null,
@@ -2387,7 +2483,7 @@
     }
     /** Space the pinned Modern/Minimal footer needs on every page (one footer row + optional rows). */
     function pinnedFooterSpaceMm(comp) {
-      const rows = 1 + (companyFooterContacts(comp).length ? 1 : 0) + (secondBankAccount(comp) ? 1 : 0);
+      const rows = 1 + (companyFooterContacts(comp).length ? 1 : 0) + (secondBankAccount(comp) ? 1 : 0) + (managingDirectors(comp) ? 1 : 0);
       return Math.ceil(12 + rows * 4.5 + rechlyCreditSpaceMm(comp));
     }
     /**
@@ -2403,6 +2499,28 @@
     function rechlyCreditAttr(comp) {
       return comp?.show_rechly_credit === false ? '' : ' data-rechly-credit';
     }
+    /** Text size of printed documents (Rechnungsdesign): attribute for the CSS in app.css; none for "normal". */
+    function docTextSizeAttr(comp) {
+      const size = comp?.pdf_font_size;
+      return size === 'compact' || size === 'large' ? ` data-doc-text="${size}"` : '';
+    }
+    /** The small DIN 5008 return-address line above the recipient (window envelopes); on unless switched off. */
+    function showReturnAddressLine(comp) {
+      return comp?.show_return_address_line !== false;
+    }
+    /** Managing director(s) for the footer (§ 35a GmbHG); '' when not set. */
+    function managingDirectors(comp) {
+      return String(comp?.managing_directors ?? '').trim();
+    }
+    function managingDirectorsLine(comp) {
+      const names = managingDirectors(comp);
+      return names ? DT('Geschäftsführer: {0}', [esc(names)]) : '';
+    }
+    /** § 13b UStG invoice or credit note: the recipient owes the VAT (never with § 19, never on offers). */
+    function isReverseChargeDocument(inv, comp) {
+      return activePreviewKind !== 'offer' && inv?.reverse_charge === true && !comp?.is_small_business;
+    }
+    const REVERSE_CHARGE_NOTICE = 'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG.';
     /** Space the pinned DIN 5008 footer needs, so page content never runs underneath it. */
     function classicFooterSpaceMm(lineCount) {
       return Math.max(24, Math.ceil(5 + lineCount * 3.7));
@@ -2445,7 +2563,7 @@
       const bank2 = secondBankAccount(comp);
       return Math.max(
         3 + footerContacts.length,
-        1 + [comp.vat_id, comp.tax_number, comp.legal_form].filter(Boolean).length,
+        1 + [comp.vat_id, comp.tax_number, comp.legal_form, managingDirectors(comp)].filter(Boolean).length,
         4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
       );
     }
@@ -2466,7 +2584,7 @@
               <b style="color: #334155;">${DT('Steuer- & Unternehmensangaben')}</b><br>
               ${comp.vat_id ? `${DT('USt-IdNr.:')} ${esc(comp.vat_id)}<br>` : ''}
               ${comp.tax_number ? `${DT('Steuernr.:')} ${esc(comp.tax_number)}<br>` : ''}
-              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}
+              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}${managingDirectors(comp) ? `${comp.legal_form ? '<br>' : ''}${managingDirectorsLine(comp)}` : ''}
             </div>
             <div>
               <b style="color: #334155;">${DT('Bankverbindung')}</b><br>
@@ -2502,7 +2620,7 @@
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
       return `
-        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(comp)) + rechlyCreditSpaceMm(comp)}mm;"${rechlyCreditAttr(comp)}>
+        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(comp)) + rechlyCreditSpaceMm(comp)}mm;"${rechlyCreditAttr(comp)}${docTextSizeAttr(comp)}>
           <table class="din5008-page-frame">
             <tbody>
               <tr>
@@ -2511,9 +2629,9 @@ ${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_id
                   <!-- DIN 5008 Form B Header: Left Address Window (85x45mm @ 25mm left, 45mm top) & Right Info Block (@ 125mm left) -->
                   <div class="din5008-header-row">
                     <div class="din5008-address-zone">
-                      <div class="din5008-return-address${returnAddressCompact}" title="${returnAddress}">
+                      ${showReturnAddressLine(comp) ? `<div class="din5008-return-address${returnAddressCompact}" title="${returnAddress}">
                         ${returnAddress}
-                      </div>
+                      </div>` : '<div class="din5008-return-address-spacer"></div>'}
                       <div style="font-size: 10.5pt; color: #0f172a; line-height: 1.4;">
                         <b>${esc(client.name || DT('Kunde'))}</b><br>
                         ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
@@ -2596,6 +2714,9 @@ ${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_id
                       ${comp.is_small_business ? `
                       <div style="font-size: 8.5pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
                         ${DT('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.')}
+                      </div>` : isReverseChargeDocument(inv, comp) ? `
+                      <div class="reverse-charge-notice" style="font-size: 8.5pt; color: #334155; margin-bottom: 6px; font-weight: 600;">
+                        ${DT(REVERSE_CHARGE_NOTICE)}
                       </div>` : `
                       ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
                         <span>${row.label}:</span>
@@ -2645,7 +2766,7 @@ ${classicFooterHtml(comp)}        </div>
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
       return `
-        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;"${rechlyCreditAttr(comp)}>
+        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.45;"${rechlyCreditAttr(comp)}${docTextSizeAttr(comp)}>
           <table class="pinned-page-frame"><tbody><tr><td>
 
           <!-- Top Modern Header Banner -->
@@ -2734,6 +2855,9 @@ ${classicFooterHtml(comp)}        </div>
               ${comp.is_small_business ? `
               <div style="font-size: 8pt; color: #64748b; margin-bottom: 6px; font-style: italic;">
                 ${DT('§ 19 UStG: Keine Ausweisung von MwSt.')}
+              </div>` : isReverseChargeDocument(inv, comp) ? `
+              <div class="reverse-charge-notice" style="font-size: 8.5pt; color: #334155; margin-bottom: 8px; font-weight: 600;">
+                ${DT(REVERSE_CHARGE_NOTICE)}
               </div>` : `
               ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 8px;">
                 <span>${row.label}:</span>
@@ -2767,7 +2891,7 @@ ${classicFooterHtml(comp)}        </div>
           <div class="print-footer-section pinned-footer" style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 8pt; color: #64748b; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
             <div><b>${esc(comp.name || DT('Meine Firma'))}</b> • ${esc(comp.address_line1 || '')}, ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</div>
             <div>${DT('USt-IdNr.:')} ${esc(comp.vat_id || comp.tax_number || '-')}</div>
-            ${companyFooterContacts(comp).length ? `<div class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</div>` : ''}
+            ${managingDirectors(comp) ? `<div class="footer-directors" style="flex-basis: 100%; margin-top: 3px;">${managingDirectorsLine(comp)}</div>` : ''}${companyFooterContacts(comp).length ? `<div class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</div>` : ''}
             ${secondBankAccount(comp) ? `<div class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</div>` : ''}
             ${rechlyCreditLine(comp)}
           </div>
@@ -2785,7 +2909,7 @@ ${classicFooterHtml(comp)}        </div>
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
       return `
-        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;"${rechlyCreditAttr(comp)}>
+        <div class="pinned-footer-document" style="--pinned-footer-space: ${pinnedFooterSpaceMm(comp)}mm; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #0f172a; font-size: 10pt; line-height: 1.5; padding: 10px 0;"${rechlyCreditAttr(comp)}${docTextSizeAttr(comp)}>
           <table class="pinned-page-frame"><tbody><tr><td>
 
           <!-- Minimal Header -->
@@ -2854,7 +2978,8 @@ ${classicFooterHtml(comp)}        </div>
                 <span>${DT('Netto')}</span>
                 <span style="color: #0f172a;">${formatPdfAmount(inv.subtotal || 0)}</span>
               </div>
-              ${comp.is_small_business ? '' : `
+              ${comp.is_small_business ? '' : isReverseChargeDocument(inv, comp) ? `
+              <div class="reverse-charge-notice" style="font-size: 8.5pt; color: #334155; padding: 4px 0; font-weight: 600;">${DT(REVERSE_CHARGE_NOTICE)}</div>` : `
               ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
                 <span>${row.label}</span>
                 <span style="color: #0f172a;">${formatPdfAmount(row.amount)}</span>
@@ -2882,7 +3007,7 @@ ${classicFooterHtml(comp)}        </div>
           <div class="print-footer-section pinned-footer" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between; flex-wrap: wrap;">
             <span>${esc(comp.name || '')} • ${esc(comp.address_line1 || '')} • ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</span>
             <span>${DT('USt-IdNr.:')} ${esc(comp.vat_id || comp.tax_number || '-')}</span>
-            ${companyFooterContacts(comp).length ? `<span class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</span>` : ''}
+            ${managingDirectors(comp) ? `<span class="footer-directors" style="flex-basis: 100%; margin-top: 3px;">${managingDirectorsLine(comp)}</span>` : ''}${companyFooterContacts(comp).length ? `<span class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</span>` : ''}
             ${secondBankAccount(comp) ? `<span class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</span>` : ''}
             ${rechlyCreditLine(comp)}
           </div>
@@ -3068,6 +3193,7 @@ ${classicFooterHtml(comp)}        </div>
           <div style="display:flex; align-items:center; gap:8px;">
             <button class="btn btn-primary" onclick="window.print()">${icon('printer') + T('Jetzt Drucken (A4)')}</button>
             <button class="btn btn-secondary" onclick="window.rechly.exportPdf('${inv.id}')">${T('Als PDF speichern')}</button>
+            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="sendInvoiceByEmail('${inv.id}')">${icon('mail') + T('Per E-Mail senden')}</button>` : ''}
             ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">${icon('paperclip')}ZUGFeRD (PDF)</button>` : ''}
             ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${icon('file') + T('XRechnung (XML)')}</button>` : ''}
             <span class="badge" id="preview-active-company">${T('Aktive Firma:')} ${esc(window.__activeCompanyName || currentStore.company?.name || '')}</span>
@@ -3202,6 +3328,7 @@ ${classicFooterHtml(comp)}        </div>
         visible.push(btn(T('Gutschrift'), `createCreditNoteFromInvoice('${id}')`, 'undo', 'btn-secondary', T('Gutschrift zu dieser Rechnung erstellen')));
         creditShown = true;
       }
+      menu.push({ label: T('Per E-Mail senden'), icon: 'mail', action: `sendInvoiceByEmail('${id}')` });
       menu.push({ label: 'ZUGFeRD (PDF)', icon: 'paperclip', action: `exportZugferd('${id}')` });
       menu.push({ label: T('XRechnung (XML)'), icon: 'code', action: `exportXRechnung('${id}')` });
       if (!isCredit && !creditShown) menu.push(creditNote);
@@ -3295,7 +3422,7 @@ ${classicFooterHtml(comp)}        </div>
       ];
       const cell = 'padding: 6px; border-bottom: 1px solid #e2e8f0;';
       return `
-        <div class="din5008-document dunning-letter" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(letterComp))}mm;">
+        <div class="din5008-document dunning-letter" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(letterComp))}mm;"${docTextSizeAttr(comp)}>
           <table class="din5008-page-frame">
             <tbody>
               <tr>
@@ -3303,7 +3430,7 @@ ${classicFooterHtml(comp)}        </div>
 ${classicLetterheadHtml(letterComp)}
                   <div class="din5008-header-row">
                     <div class="din5008-address-zone">
-                      <div class="din5008-return-address${returnAddressRaw.length > 62 ? ' compact' : ''}">${esc(returnAddressRaw)}</div>
+                      ${showReturnAddressLine(comp) ? `<div class="din5008-return-address${returnAddressRaw.length > 62 ? ' compact' : ''}">${esc(returnAddressRaw)}</div>` : '<div class="din5008-return-address-spacer"></div>'}
                       <div style="font-size: 10.5pt; color: #0f172a; line-height: 1.4;">
                         <b>${esc(client.name || DT('Kunde'))}</b><br>
                         ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
@@ -4224,6 +4351,7 @@ ${classicFooterHtml(letterComp)}
           ['–', T('Umsätze zu anderen Steuersätzen, z. B. ausländische USt (netto, nicht in der UStVA)'), ustva.otherRateNet],
           ['', T('Ausgewiesene Steuer zu anderen Sätzen (nur Info)'), ustva.otherRateTax],
         ] : []),
+        ...(ustva.kz60Net !== 0 ? [['60', T('Umsätze nach § 13b UStG, Leistungsempfänger schuldet die Steuer (netto; Leistungen an EU-Unternehmen: Kz. 21)'), ustva.kz60Net]] : []),
         ...(ustva.taxFreeNet !== 0 ? [['–', T('Steuerfreie Umsätze (netto)'), ustva.taxFreeNet]] : []),
         ['66', T('Vorsteuer aus Ausgaben'), ustva.kz66Vorsteuer],
         ['83', T('Zahllast (+) / Erstattung (−)'), ustva.kz83Zahllast, true],
@@ -5164,6 +5292,7 @@ ${classicFooterHtml(letterComp)}
           <div class="form-grid">
             <div class="form-group"><label>${T('Firmenname')}</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
             <div class="form-group"><label>${T('Rechtsform')}</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
+            <div class="form-group"><label for="set-directors">${T('Geschäftsführer (optional)')}</label><input type="text" id="set-directors" maxlength="255" value="${esc(comp.managing_directors || '')}" placeholder="${T('z. B. Max Mustermann')}" aria-describedby="set-directors-hint"><small id="set-directors-hint" style="font-size:11px; color:#64748b;">${T('Für GmbH und UG Pflicht (§ 35a GmbHG). Steht in der Fußzeile unter der Rechtsform.')}</small></div>
             <div class="form-group"><label>${T('Straße & Hausnummer')}</label><input type="text" id="set-addr" value="${esc(comp.address_line1 || '')}"></div>
             <div class="form-group"><label>${T('PLZ')}</label><input type="text" id="set-plz" value="${esc(comp.postal_code || '')}"></div>
             <div class="form-group"><label>${T('Stadt')}</label><input type="text" id="set-city" value="${esc(comp.city || '')}"></div>
@@ -5225,6 +5354,22 @@ ${classicFooterHtml(letterComp)}
             <span>
               <b>${T('Rechly-Hinweis im PDF')}</b>
               <span style="display:block; font-size:12px; color:#64748b; margin-top:2px;">${T('Druckt unten eine kleine graue Zeile „Erstellt mit Rechly · rechly.de“ auf Rechnungen, Gutschriften und Angebote. Nur im PDF und Ausdruck, nicht in den E-Rechnungsdaten (XML).')}</span>
+            </span>
+          </label>
+          <div class="settings-doc-text-size" style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:16px;">
+            <label for="set-pdf-font-size" style="font-weight:600; margin:0;">${T('Schriftgröße im Dokument:')}</label>
+            <select id="set-pdf-font-size" aria-describedby="set-pdf-font-size-hint">
+              <option value="compact" ${comp.pdf_font_size === 'compact' ? 'selected' : ''}>${T('Kompakt')}</option>
+              <option value="normal" ${comp.pdf_font_size !== 'compact' && comp.pdf_font_size !== 'large' ? 'selected' : ''}>${T('Normal (Standard)')}</option>
+              <option value="large" ${comp.pdf_font_size === 'large' ? 'selected' : ''}>${T('Groß')}</option>
+            </select>
+            <span id="set-pdf-font-size-hint" style="flex-basis:100%; font-size:12px; color:#64748b;">${T('Verkleinert oder vergrößert Firmenname, Positionen und Summen. Adressfeld und Fußzeile bleiben an ihrem Platz.')}</span>
+          </div>
+          <label style="display:flex; gap:8px; align-items:flex-start; margin-top:14px;">
+            <input type="checkbox" id="set-return-address" ${comp.show_return_address_line === false ? '' : 'checked'} style="margin-top:3px;">
+            <span>
+              <b>${T('Absenderzeile über der Empfängeradresse')}</b>
+              <span style="display:block; font-size:12px; color:#64748b; margin-top:2px;">${T('Die kleine Zeile mit Ihrer Anschrift ist für Fensterumschläge gedacht (DIN 5008 Klassisch und Mahnungen). Wenn Sie keine Fensterumschläge nutzen, können Sie sie ausblenden. Die Empfängeradresse bleibt an ihrem Platz.')}</span>
             </span>
           </label>
         </div>
@@ -5726,6 +5871,7 @@ ${classicFooterHtml(letterComp)}
         ...base,
         name: value('set-name') ?? base.name,
         legal_form: value('set-legal') ?? base.legal_form,
+        managing_directors: value('set-directors')?.trim() ?? base.managing_directors ?? '',
         address_line1: value('set-addr') ?? base.address_line1,
         postal_code: value('set-plz') ?? base.postal_code,
         city: value('set-city') ?? base.city,
@@ -5758,7 +5904,12 @@ ${classicFooterHtml(letterComp)}
         payment_terms_default: text('set-payment-terms') || RechlyDocStyle.standardPaymentTerms(days ?? RechlyDocStyle.companyPaymentDays(base)),
         logo_size: value('set-logo-size') || base.logo_size || 'medium',
         logo_base64: currentSettingsLogo || undefined,
+        pdf_font_size: value('set-pdf-font-size') || base.pdf_font_size || 'normal',
+        show_return_address_line: document.getElementById('set-return-address')?.checked ?? base.show_return_address_line !== false,
       };
+      if (!comp.managing_directors) delete comp.managing_directors;
+      if (comp.pdf_font_size !== 'compact' && comp.pdf_font_size !== 'large') delete comp.pdf_font_size;
+      if (comp.show_return_address_line !== false) delete comp.show_return_address_line;
       if (!comp.accent_color) delete comp.accent_color;
       if (!currentSettingsLogo) delete comp.logo_base64;
       if (comp.payment_days === undefined) delete comp.payment_days;

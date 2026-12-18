@@ -144,6 +144,7 @@ const api = {
     // Native Export Dialogs
     exportPdf: (invoiceId: string, noticeNumber?: string) => ipcRenderer.invoke("export:pdf", invoiceId, noticeNumber),
     exportZugferd: (invoiceId: string) => ipcRenderer.invoke("export:zugferd", invoiceId),
+    emailInvoice: (invoiceId: string) => ipcRenderer.invoke("export:email", invoiceId),
     exportXRechnung: (invoiceId: string) => ipcRenderer.invoke("export:xrechnung", invoiceId),
     exportDatev: () => ipcRenderer.invoke("export:datev"),
     printPage: () => ipcRenderer.invoke("native:print"),
@@ -151,6 +152,7 @@ const api = {
     // Backup & Restore
     exportBackup: (password: string) => ipcRenderer.invoke("backup:export", password),
     getStorageInfo: () => ipcRenderer.invoke("storage:info"),
+    openDataFolder: (): Promise<boolean> => ipcRenderer.invoke("storage:openDataFolder"),
     selectBackup: () => ipcRenderer.invoke("backup:select"),
     previewBackup: (token: string, password: string) => ipcRenderer.invoke("backup:preview", token, password),
     restoreBackup: (token: string) => ipcRenderer.invoke("backup:restore", token),

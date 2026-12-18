@@ -157,6 +157,10 @@
     if (company && company.is_small_business) {
       return [{ rate: 0, net: sign * Math.abs(finite(invoice.subtotal)), tax: 0 }];
     }
+    // § 13b UStG: the recipient owes the VAT; the net amount goes to Kz. 60, no tax of our own.
+    if (invoice.reverse_charge === true) {
+      return [{ rate: 0, net: sign * Math.abs(finite(invoice.subtotal)), tax: 0, reverseCharge: true }];
+    }
     const mode = price ? price.normalizePriceMode(invoice.price_mode) : 'net';
     const groups = price ? price.documentTotals(invoice.items || [], mode).groups : [];
     if (groups.length <= 1) {
@@ -192,10 +196,11 @@
 
   /** UStVA figures (Kennzahlen as in ELSTER) for a period. */
   function computeUstva(lines, expenses, period) {
-    const sums = { kz81Net: 0, kz81Tax: 0, kz86Net: 0, kz86Tax: 0, taxFreeNet: 0, flatRate24Net: 0, flatRate24Tax: 0, otherRateNet: 0, otherRateTax: 0 };
+    const sums = { kz81Net: 0, kz81Tax: 0, kz86Net: 0, kz86Tax: 0, kz60Net: 0, taxFreeNet: 0, flatRate24Net: 0, flatRate24Tax: 0, otherRateNet: 0, otherRateTax: 0 };
     for (const line of lines || []) {
       if (!inPeriod(line.date, period)) continue;
-      if (line.rate === 19) { sums.kz81Net += line.net; sums.kz81Tax += line.tax; }
+      if (line.reverseCharge) sums.kz60Net += line.net;
+      else if (line.rate === 19) { sums.kz81Net += line.net; sums.kz81Tax += line.tax; }
       else if (line.rate === 7) { sums.kz86Net += line.net; sums.kz86Tax += line.tax; }
       else if (line.rate === 7.8 || line.rate === 5.5) { sums.flatRate24Net += line.net; sums.flatRate24Tax += line.tax; }
       else if (line.rate > 0) { sums.otherRateNet += line.net; sums.otherRateTax += line.tax; }

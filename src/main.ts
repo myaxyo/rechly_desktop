@@ -7,7 +7,8 @@ import {
 import { validateEvent, occurrences, exportCalendar, importCalendar, localStamp } from "./calendar";
 import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, documentHtml } from "./business";
 import { randomUUID } from "node:crypto";
-import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
+import { computeDuePayableAmount, stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
+import { buildMailtoUrl, invoiceMailContent, isMailtoUrl } from "./mailto";
 import { normalizeIntroText } from "./introText";
 import { createDunningNotice } from "./dunning";
 import { assertInvoiceDeletable, assertInvoiceUpdateAllowed, assertVatRate } from "./invoiceRules";
@@ -32,7 +33,7 @@ import store, { profileManager } from "./store";
 import { companySlug } from "./profileManager";
 import { BackupSelection } from "./backupService";
 import { checkPassword } from "./backupCrypto";
-import { generateXRechnungXML, generateZugferdXML, generateDatevExport, eInvoiceSellerIdentifierWarning } from "./eRechnung";
+import { generateXRechnungXML, generateZugferdXML, generateDatevExport, eInvoiceSellerIdentifierWarning, eInvoiceReverseChargeWarning } from "./eRechnung";
 import { createZugferdPdf } from "./zugferdPdf";
 import { T, DT, activeLanguages } from "./i18n";
 import { loadLanguageSettings, saveLanguageSettings } from "./languagePrefs";
@@ -558,7 +559,7 @@ ipcMain.handle("invoices:create", (_e, data: Draft<Invoice>) => {
         ...data,
         id: `inv-${randomUUID()}`,
         created_at: Date.now(),
-    }, localIsoDate()), invoices, (store.get("clients") || []).map(c => c.id));
+    }, localIsoDate()), invoices, (store.get("clients") || []).map(c => c.id), { isSmallBusiness: Boolean(store.get("company")?.is_small_business) });
     invoices.unshift(newInvoice);
     store.set("invoices", invoices);
 
@@ -577,6 +578,8 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
             stampPaymentDate(invoices[idx], { ...invoices[idx], ...data, id, updated_at: Date.now() }, localIsoDate()),
             invoices,
             (store.get("clients") || []).map(c => c.id),
+            // An invoice that already was § 13b stays valid if the company switched to § 19 later.
+            { isSmallBusiness: Boolean(store.get("company")?.is_small_business) && invoices[idx].reverse_charge !== true },
         );
         store.set("invoices", invoices);
         return invoices[idx];
@@ -968,6 +971,46 @@ ipcMain.handle("export:pdf", async (_e, invoiceId: string, noticeNumber?: unknow
     return { success: true, filePath };
 });
 
+/**
+ * "Per E-Mail senden": saves the invoice PDF (the preview that is open), shows it
+ * in Finder/Explorer and opens a new message in the default mail program with the
+ * client's address, subject and text. A mailto: link cannot carry the PDF, so the
+ * user attaches the saved file. Only the invoice id comes from the renderer; the
+ * link is built here from stored data and must be a mailto: URL.
+ */
+ipcMain.handle("export:email", async (_e, invoiceId: unknown): Promise<ExportResult & { mailOpened?: boolean; hasRecipient?: boolean }> => {
+    if (!mainWindow) return { success: false };
+    if (typeof invoiceId !== "string") return { success: false, error: T("Rechnung nicht gefunden") };
+    const inv = (store.get("invoices") || []).find((i) => i.id === invoiceId);
+    if (!inv) return { success: false, error: T("Rechnung nicht gefunden") };
+    const company: Company = store.get("company") || {};
+    const client = (store.get("clients") || []).find((c) => c.id === inv.client_id);
+
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+        title: T("PDF für die E-Mail speichern"),
+        defaultPath: `${inv.invoice_number || DT("Rechnung")}.pdf`.replace(/[\\/:*?"<>|]/g, "-"),
+        filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (canceled || !filePath) return { success: false };
+
+    const data = await renderMainWindowPdfBuffer();
+    fs.writeFileSync(filePath, data);
+    shell.showItemInFolder(filePath);
+
+    const { subject, body } = invoiceMailContent(inv, company, client, computeDuePayableAmount(inv));
+    const url = buildMailtoUrl({ to: client?.email, subject, body });
+    let mailOpened = false;
+    if (isMailtoUrl(url)) {
+        try {
+            await shell.openExternal(url);
+            mailOpened = true;
+        } catch {
+            mailOpened = false;
+        }
+    }
+    return { success: true, filePath, mailOpened, hasRecipient: url.startsWith("mailto:?") === false };
+});
+
 ipcMain.handle("export:zugferd", async (_e, invoiceId: string): Promise<ExportResult> => {
     if (!mainWindow) return { success: false };
     const invoices = store.get("invoices") || [];
@@ -979,6 +1022,8 @@ ipcMain.handle("export:zugferd", async (_e, invoiceId: string): Promise<ExportRe
     const sellerWarning = eInvoiceSellerIdentifierWarning(company);
     if (sellerWarning) return { success: false, error: sellerWarning };
     const client: Partial<Client> = clients.find((c) => c.id === inv.client_id) || { name: "Kunde" };
+    const reverseChargeWarning = eInvoiceReverseChargeWarning(inv, company, client);
+    if (reverseChargeWarning) return { success: false, error: T(reverseChargeWarning) };
 
     const filename = T('ZUGFeRD_{0}.pdf', [inv.invoice_number || inv.id]);
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
@@ -1011,6 +1056,8 @@ ipcMain.handle("export:xrechnung", async (_e, invoiceId: string): Promise<Export
     const sellerWarning = eInvoiceSellerIdentifierWarning(company);
     if (sellerWarning) return { success: false, error: sellerWarning };
     const client: Partial<Client> = clients.find((c) => c.id === inv.client_id) || { name: "Kunde" };
+    const reverseChargeWarning = eInvoiceReverseChargeWarning(inv, company, client);
+    if (reverseChargeWarning) return { success: false, error: T(reverseChargeWarning) };
 
     const xml = generateXRechnungXML(inv, company, client);
     const filename = T('XRechnung_{0}.xml', [inv.invoice_number]);
@@ -1337,6 +1384,15 @@ ipcMain.handle("backup:restore", (_e, token: unknown) => {
     } finally {
         backupInFlight--;
     }
+});
+
+/** "Ordner öffnen": the active company's data folder (never a path from the renderer). */
+ipcMain.handle("storage:openDataFolder", async () => {
+    const folder = path.dirname(store.getVaultPath());
+    if (!fs.existsSync(folder)) throw new Error(T("Der Datenordner wurde nicht gefunden."));
+    const error = await shell.openPath(folder);
+    if (error) throw new Error(T("Der Ordner konnte nicht geöffnet werden: {0}", [error]));
+    return true;
 });
 
 ipcMain.handle("storage:relaunch", () => { store.close(); app.relaunch(); app.exit(0); });
