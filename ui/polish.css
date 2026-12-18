@@ -1,0 +1,286 @@
+/* UI polish (Dec 2026): shared line icons and small interaction fixes.
+   Colours here only use theme variables, so dark mode needs no extra rules. */
+
+/* Line icons from ui/icons.js: size follows the text, colour follows currentColor. */
+.ic {
+  width: 1.15em;
+  height: 1.15em;
+  flex-shrink: 0;
+  vertical-align: -0.2em;
+  margin-right: 0.4em;
+}
+/* Buttons and flex rows already space their children with gap. */
+.btn > .ic,
+.nav-item > .ic,
+.row-menu-item > .ic {
+  margin-right: 0;
+}
+.btn-sm > .ic {
+  width: 14px;
+  height: 14px;
+}
+/* An icon alone in a button (close, delete): no text gap, a little larger. */
+.btn-icon {
+  padding: 5px;
+  line-height: 0;
+}
+.btn-icon > .ic {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+/* Large icon above an empty list or drop zone. */
+.empty-state-icon {
+  font-size: 32px;
+  line-height: 1;
+  margin-bottom: 8px;
+  color: var(--text-muted);
+}
+.empty-state-icon > .ic {
+  margin: 0;
+}
+/* Onboarding feature list and summary checklist. */
+.onb-feature .ico {
+  color: var(--primary);
+}
+.onb-feature .ico > .ic,
+.onb-checklist .state > .ic {
+  margin: 0;
+}
+
+/* ─── Table rows: two buttons and a "Mehr" menu (ui/rowMenu.js) ─── */
+.row-actions {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+.row-menu {
+  display: inline-flex;
+}
+.row-menu-list {
+  position: fixed;
+  z-index: 1000;
+  min-width: 200px;
+  padding: 4px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.16);
+  display: flex;
+  flex-direction: column;
+}
+.row-menu-list[hidden] {
+  display: none;
+}
+.row-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.row-menu-item:hover,
+.row-menu-item:focus-visible {
+  background: var(--bg-main);
+  outline: none;
+}
+.row-menu-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--border-focus);
+}
+.row-menu-item.danger {
+  color: var(--danger);
+}
+.row-menu-item > .ic {
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+}
+.row-menu-item.danger > .ic {
+  color: currentColor;
+}
+/* Narrow windows: the issue date column gives way so a row's actions fit without sideways scrolling. */
+@media screen and (max-width: 1180px) {
+  .col-issue {
+    display: none;
+  }
+}
+@media screen and (max-width: 1180px) {
+  th {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+  td {
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+}
+@media screen and (max-width: 1180px) {
+  .row-actions > .btn:not(.btn-icon) > .ic {
+    display: none;
+  }
+}
+
+/* ─── Invoice editor ─── */
+/* AI quick entry: one slim row above the form. */
+.ai-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 14px;
+  margin-bottom: 20px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.ai-bar-label {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
+.ai-bar-label > .ic {
+  color: var(--primary);
+}
+.ai-bar #ai-quick-text {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.ai-bar #ai-quick-text:focus,
+.line-input:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.12);
+}
+.ai-bar-settings {
+  padding: 8px;
+}
+@media screen and (max-width: 1180px) {
+  .ai-bar-label {
+    font-size: 0;
+  }
+  .ai-bar-label > .ic {
+    font-size: 16px;
+    margin: 0;
+  }
+}
+
+/* Line items: fixed columns so long text never widens the page. */
+#inv-items-table {
+  table-layout: fixed;
+  width: 100%;
+}
+#inv-items-table th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+#inv-items-table td {
+  vertical-align: top;
+}
+#inv-items-table th.numeric {
+  text-align: right;
+}
+#inv-items-table .c-select { width: 36px; }
+#inv-items-table .c-qty { width: 76px; }
+#inv-items-table .c-unit { width: 92px; }
+#inv-items-table .c-price { width: 116px; }
+#inv-items-table .c-vat { width: 84px; }
+#inv-items-table .c-actions { width: 84px; }
+@media screen and (max-width: 1180px) {
+  #inv-items-table .c-select { width: 30px; }
+  #inv-items-table .c-qty { width: 60px; }
+  #inv-items-table .c-unit { width: 72px; }
+  #inv-items-table .c-price { width: 92px; }
+  #inv-items-table .c-vat { width: 56px; }
+  #inv-items-table .c-actions { width: 70px; }
+  #inv-items-table th,
+  #inv-items-table td {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+}
+.line-input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.line-input.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+textarea.line-input {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  resize: vertical;
+}
+.item-period-row {
+  margin-top: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.item-period-row > .line-input {
+  width: auto;
+  flex: 1 1 112px;
+  max-width: 150px;
+  padding: 3px 6px;
+  font-size: 11px;
+}
+.item-row-actions {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+}
+.page-menu-btn {
+  padding: 8px;
+}
+
+/* DATEV page: what the export contains. */
+.datev-summary {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.6;
+}
+.datev-drafts {
+  display: block;
+  margin-top: 4px;
+  color: #b45309;
+  font-weight: 600;
+}
+
+/* Business Cockpit: one hero with the main entry points. */
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.hero-actions .btn {
+  margin-right: 0;
+}

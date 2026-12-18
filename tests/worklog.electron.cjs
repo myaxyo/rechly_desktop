@@ -44,7 +44,7 @@ const launch = () =>
       });
     });
     await page.reload();
-    await page.waitForSelector(".feature-launch");
+    await page.waitForSelector(".business-hero");
     await page.waitForFunction(() =>
       document.getElementById("app-version")?.textContent.includes("1."),
     );

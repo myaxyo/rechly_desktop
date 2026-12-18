@@ -1,3 +1,6 @@
+// Line icons (ui/icons.js) for buttons and headings; never inside printed documents.
+    const icon = (name, opts) => (window.RechlyIcons ? window.RechlyIcons.icon(name, opts) : '');
+
 // ─── Model Registry (Multi-Tier Local AI Family) ───
     const RECHLY_MODEL_FAMILY = {
       '3b': {
@@ -8,8 +11,8 @@
         paramSize: T('3B Parameter'),
         downloadSize: '1.93 GB',
         ramRequired: '~2.5 GB RAM',
-        badge: T('Maximale Präzision (100% Benchmark)'),
-        description: T('Vollständige deutsche Steuer- & GoBD-Prüfung, komplexe XRechnung/ZUGFeRD-Parsing-Fälle und DATEV-Kontierung.'),
+        badge: T('Höchste Genauigkeit der Rechly-Modelle'),
+        description: T('Gründlichere Prüfung von Steuerangaben, komplexe XRechnung/ZUGFeRD-Fälle und DATEV-Kontierung.'),
         recommendedFor: T('Apple Silicon (M1–M4), Workstations, PCs mit ≥ 8 GB RAM'),
         hfUrl: 'https://huggingface.co/jonprompter/rechly-de-3b',
         minRamGb: 8,
@@ -71,6 +74,8 @@
     let editingOfferId = null;
     let invoiceDraftPrefill = null;
     let editorDocType = 'invoice';
+    /** Price entry of the open editor: 'net' (default) or 'gross' (prices incl. VAT, as on the web). */
+    let editorPriceMode = 'net';
     let editingClientId = null;
     let editingProductId = null;
     let editingExpenseId = null;
@@ -134,7 +139,7 @@
       const pill = document.getElementById('update-indicator');
       if (!pill) return;
       pill.style.display = 'inline-flex';
-      pill.innerHTML = `🚀 <b>${T('Update v{0}', [esc(info.latestVersion)])}</b>`;
+      pill.innerHTML = `${icon('download')}<b>${T('Update v{0}', [esc(info.latestVersion)])}</b>`;
       pill.title = T('Klicken, um Update v{0} zu installieren', [esc(info.latestVersion)]);
     }
 
@@ -145,7 +150,7 @@
       const info = document.getElementById('update-modal-info');
       const btn = document.getElementById('btn-update-action');
 
-      if (title) title.innerText = T('🚀 Update v{0} verfügbar', [currentAppUpdate.latestVersion || '']);
+      if (title) title.innerText = T('Update v{0} verfügbar', [currentAppUpdate.latestVersion || '']);
 
       let notesHtml = '';
       if (currentAppUpdate.releaseNotes) {
@@ -161,7 +166,7 @@
           </ul>
           ${notesHtml}
           <p style="margin-top:10px; font-size:11px; color:#64748b;">
-            ${T('💡 Ihre lokalen Daten und Rechnungen bleiben bei diesem Update zu 100% unverändert erhalten.')}
+            ${icon('info') + T('Ihre lokalen Daten und Rechnungen bleiben bei diesem Update erhalten.')}
           </p>
         `;
       }
@@ -169,7 +174,7 @@
       if (btn) {
         if (updateDownloadState === 'downloaded') {
           btn.disabled = false;
-          btn.innerText = T('🚀 Jetzt neu starten & installieren');
+          btn.innerText = T('Jetzt neu starten & installieren');
         } else if (updateDownloadState === 'downloading') {
           btn.disabled = true;
           btn.innerText = T('Wird heruntergeladen…');
@@ -208,11 +213,11 @@
         const res = await window.rechly.downloadUpdate(currentAppUpdate.downloadUrl);
         if (res.success) {
           updateDownloadState = 'downloaded';
-          document.getElementById('update-progress-label').innerText = T('✅ Download abgeschlossen');
+          document.getElementById('update-progress-label').innerText = T('Download abgeschlossen');
           document.getElementById('update-progress-speed').innerText = T('Bereit zur Installation.');
           if (btn) {
             btn.disabled = false;
-            btn.innerText = T('🚀 Jetzt neu starten & installieren');
+            btn.innerText = T('Jetzt neu starten & installieren');
           }
           showToast(T('Update heruntergeladen! Klicken Sie auf "Installieren", um die Aktualisierung abzuschließen.'), 'success');
         } else {
@@ -295,10 +300,10 @@
 
       if (provider === 'openai') {
         pill.classList.add('active-openai');
-        pill.innerHTML = `⚡ <b>OpenAI: ${settings.openai_model || 'gpt-4o-mini'}</b>`;
+        pill.innerHTML = `${icon('zap')}<b>OpenAI: ${settings.openai_model || 'gpt-4o-mini'}</b>`;
       } else if (provider === 'anthropic') {
         pill.classList.add('active-anthropic');
-        pill.innerHTML = `🧠 <b>${T('Claude:')} ${settings.anthropic_model?.includes('haiku') ? T('Haiku') : T('Sonnet')}</b>`;
+        pill.innerHTML = `${icon('cpu')}<b>${T('Claude:')} ${settings.anthropic_model?.includes('haiku') ? T('Haiku') : T('Sonnet')}</b>`;
       } else {
         pill.classList.add('active-ollama');
         const tierId = settings.selected_tier || (
@@ -345,17 +350,39 @@
       return INVOICE_STATUSES.some(s => s.value === status) ? status : 'draft';
     }
 
-    function invoiceStatusOptions(status) {
+    // Same rules as the web app: a draft can be issued (Offen) or marked paid; an issued
+    // invoice never goes back to draft. "Bezahlt" can be undone for a payment marked by mistake.
+    const INVOICE_STATUS_TRANSITIONS = { draft: ['sent', 'paid'], sent: ['paid'], paid: ['sent'] };
+    const LOCKED_INVOICE_HINT = 'Versendete und bezahlte Rechnungen bleiben unverändert. Fehler korrigieren Sie über eine Gutschrift.';
+
+    function isInvoiceLocked(inv) {
+      return Boolean(inv) && normalizeInvoiceStatus(inv.status) !== 'draft';
+    }
+
+    /** Options for a status select. With `fromStatus` only the allowed next statuses are offered. */
+    function invoiceStatusOptions(status, fromStatus) {
       const current = normalizeInvoiceStatus(status);
-      return INVOICE_STATUSES.map(s => `<option value="${s.value}" ${s.value === current ? 'selected' : ''}>${s.label}</option>`).join('');
+      const from = fromStatus === undefined ? null : normalizeInvoiceStatus(fromStatus);
+      return INVOICE_STATUSES
+        .filter(s => !from || s.value === from || INVOICE_STATUS_TRANSITIONS[from].includes(s.value))
+        .map(s => `<option value="${s.value}" ${s.value === current ? 'selected' : ''}>${s.label}</option>`).join('');
     }
 
     function invoiceStatusSelect(inv) {
       const current = normalizeInvoiceStatus(inv.status);
-      return `<select class="status-pill status-select status-${current}" title="${T('Status ändern')}" onchange="setInvoiceStatus('${inv.id}', this.value)">${invoiceStatusOptions(current)}</select>`;
+      return `<select class="status-pill status-select status-${current}" title="${isInvoiceLocked(inv) ? T(LOCKED_INVOICE_HINT) : T('Status ändern')}" onchange="setInvoiceStatus('${inv.id}', this.value)">${invoiceStatusOptions(current, current)}</select>`;
     }
 
     async function setInvoiceStatus(id, status) {
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      if (inv && normalizeInvoiceStatus(inv.status) === 'draft' && status !== 'draft') {
+        const limitWarning = smallBusinessCrossingWarning(inv);
+        const lockText = T('Rechnung {0} als {1} markieren? Danach bleibt sie unverändert und kann nicht mehr gelöscht werden. Fehler korrigieren Sie über eine Gutschrift.', [inv.invoice_number || '', INVOICE_STATUSES.find(s => s.value === status)?.label || status]);
+        if (!confirm(limitWarning ? `${limitWarning}\n\n${lockText}` : lockText)) {
+          showView(currentView);
+          return;
+        }
+      }
       try {
         await window.rechly.updateInvoice(id, { status });
         currentStore = await window.rechly.getStore();
@@ -366,6 +393,7 @@
     }
 
     function showView(viewId) {
+      if (!confirmDiscardSettings()) return;
       if (viewId !== 'create-invoice') {
         editingInvoiceId = null;
         invoiceDraftPrefill = null;
@@ -395,6 +423,7 @@
       else if (viewId === 'offers') renderOffersView(container);
       else if (viewId === 'expenses') renderExpensesView(container);
       else if (viewId === 'datev') renderDatevView(container);
+      else if (viewId === 'tax') renderTaxView(container);
       else if (viewId === 'migration') renderMigrationView(container);
       else if (viewId === 'tools') renderToolsView(container);
       else if (viewId === 'settings') { renderSettingsView(container); StorageUI.renderStatus(); }
@@ -431,9 +460,22 @@
       return n < 0 && formatted !== '0' ? `−${formatted}` : formatted;
     }
     const dateLabel = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value.split('-').reverse().join('.') : '—';
+    /** Import previews: German date for ISO values, otherwise the text as read (escaped). */
+    const dateOrRaw = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? dateLabel(value) : esc(value || '—');
     function localToday() {
       const d = new Date();
       return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    }
+    /** Due date of a new invoice: its own payment terms text first, then the company's payment term in days. */
+    function defaultInvoiceDueDate(issueDate, terms) {
+      const start = /^\d{4}-\d{2}-\d{2}$/.test(issueDate || '') ? issueDate : localToday();
+      return RechlyDocStyle.addIsoDays(start, RechlyDocStyle.documentPaymentDays(terms, currentStore.company));
+    }
+    /** Keeps an untouched due date in step with the invoice date and payment terms of the editor. */
+    function refreshAutoDueDate() {
+      const due = document.getElementById('inv-due');
+      if (!due || due.dataset.auto !== '1' || editorDocType !== 'invoice') return;
+      due.value = defaultInvoiceDueDate(document.getElementById('inv-date')?.value, document.getElementById('inv-terms')?.value);
     }
     function invoiceTotalPrepaid(inv) {
       if (!Array.isArray(inv?.prepayments) || !inv.prepayments.length) return 0;
@@ -476,6 +518,7 @@
           <button class="metric-card attention" onclick="openInvoiceFilter('overdue')"><span class="metric-label">${T('Überfällig')}</span><strong class="metric-value">${money(sumOpen(overdue))}</strong><span class="metric-sub">${T('{0} Rechnungen · Zahlung prüfen', [overdue.length])}</span></button>
           <button class="metric-card" onclick="showView('expenses')"><span class="metric-label">${T('Erfasste Ausgaben')}</span><strong class="metric-value">${money((currentStore.expenses || []).reduce((n,e)=>n+(Number(e.amount_gross)||0),0))}</strong><span class="metric-sub">${T('{0} Belege im Überblick', [(currentStore.expenses || []).length])}</span></button>
         </div>
+        ${smallBusinessMonitorHtml()}
         <div class="workspace-grid"><section class="card recent-card"><div class="section-heading"><div><h2>${T('Letzte Rechnungen')}</h2><p>${T('Ihre zuletzt erstellten Dokumente')}</p></div><button class="btn btn-secondary btn-sm" onclick="openInvoiceFilter('all')">${T('Alle anzeigen →')}</button></div>
           <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Fälligkeit')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th></tr></thead><tbody>
           ${recent.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || ('<tr><td colspan="4"><div class="empty-state"><h3>' + T('Platz für Ihre erste Rechnung') + '</h3><p>' + T('Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.') + '</p><button class="btn btn-primary" onclick="createNewInvoice()">' + T('Rechnung erstellen') + '</button></div></td></tr>')}
@@ -484,7 +527,7 @@
           <button class="workflow-action" onclick="createNewOffer()"><span>01</span><div><b>${T('Angebot erstellen')}</b><small>${T('Leistungen planen und kalkulieren')}</small></div><span>→</span></button>
           <button class="workflow-action" onclick="showNewClientModal()"><span>02</span><div><b>${T('Kunde anlegen')}</b><small>${T('Kontaktdaten zentral verwalten')}</small></div><span>→</span></button>
           <button class="workflow-action" onclick="showNewExpenseModal()"><span>03</span><div><b>${T('Ausgabe erfassen')}</b><small>${T('Geschäftsausgaben im Blick behalten')}</small></div><span>→</span></button>
-          <div class="backup-note"><b>${T('Ihre Daten bleiben bei Ihnen.')}</b><p>${T('Erstellen Sie regelmäßig eine Sicherung auf einem separaten Laufwerk.')}</p><button class="btn btn-secondary btn-sm" onclick="showView('settings')">${T('Sicherung & Einstellungen →')}</button></div></aside></div>`;
+          <div class="backup-note"><b>${T('Ihre Daten bleiben bei Ihnen.')}</b><p>${T('Erstellen Sie regelmäßig eine Sicherung auf einem separaten Laufwerk.')}</p><button class="btn btn-secondary btn-sm" onclick="openSettingsTab('data')">${T('Sicherung & Einstellungen →')}</button></div></aside></div>`;
     }
 
     // ─── Sequential Numbering & Template Helpers ───
@@ -583,7 +626,7 @@
         due_date: today,
         delivery_date: source.delivery_date || '',
         delivery_date_until: source.delivery_date_until || '',
-        status: 'paid',
+        status: 'draft',
         notes: source.notes || '',
         payment_terms: DT('Gutschrift zu Rechnung {0}.', [source.invoice_number || '']),
         ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
@@ -591,6 +634,7 @@
         ...(source.project_ref ? { project_ref: source.project_ref } : {}),
         ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
           ...(it.long_description ? { long_description: it.long_description } : {}),
@@ -629,8 +673,8 @@
       invoiceDraftPrefill = {
         client_id: source.client_id || '',
         invoice_number: nextNum,
-        issue_date: new Date().toISOString().slice(0, 10),
-        due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+        issue_date: localToday(),
+        due_date: defaultInvoiceDueDate(localToday(), source.payment_terms),
         delivery_date: source.delivery_date || '',
         delivery_date_until: source.delivery_date_until || '',
         status: 'draft',
@@ -641,6 +685,7 @@
         ...(source.project_ref ? { project_ref: source.project_ref } : {}),
         ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
+        price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
           ...(it.long_description ? { long_description: it.long_description } : {}),
@@ -688,14 +733,14 @@
       modal.innerHTML = `
         <div class="card" style="width:100%; max-width:550px; max-height:85vh; display:flex; flex-direction:column; padding:24px; background:#fff; border-radius:12px; box-shadow:0 20px 25px -5px rgba(0,0,0,0.1);">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-            <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a;">${T('📋 Rechnungsvorlagen')}</h3>
-            <button class="btn btn-secondary btn-sm" onclick="closeTemplateModal()">✕</button>
+            <h3 style="margin:0; font-size:17px; font-weight:800; color:#0f172a;">${icon('file') + T('Rechnungsvorlagen')}</h3>
+            <button class="btn btn-secondary btn-sm" onclick="closeTemplateModal()" aria-label="${T('Schließen')}">${icon('x')}</button>
           </div>
           <p style="font-size:13px; color:#475569; margin:0 0 16px 0;">
             ${T('Wählen Sie eine Vorlage aus, um direkt eine neue Rechnung mit vordefinierten Positionen und Kundendaten zu erstellen.')}
           </p>
           <div style="overflow-y:auto; flex:1; max-height:50vh; border:1px solid #e2e8f0; border-radius:8px; margin-bottom:16px;">
-            ${templates.length ? rows : ('<div style="padding:32px 16px; text-align:center; color:#94a3b8; font-size:13px;">' + T('Noch keine Vorlagen gespeichert.') + '<br>' + T('Speichern Sie eine Vorlage direkt beim Erstellen einer Rechnung über den Button „💾 Als Vorlage speichern“.') + '</div>')}
+            ${templates.length ? rows : ('<div style="padding:32px 16px; text-align:center; color:#94a3b8; font-size:13px;">' + T('Noch keine Vorlagen gespeichert.') + '<br>' + T('Speichern Sie eine Vorlage direkt beim Erstellen einer Rechnung über den Button „Als Vorlage speichern“.') + '</div>')}
           </div>
           <div style="display:flex; justify-content:flex-end;">
             <button class="btn btn-secondary" onclick="closeTemplateModal()">${T('Schließen')}</button>
@@ -731,8 +776,8 @@
       invoiceDraftPrefill = {
         client_id: tpl.client_id || '',
         invoice_number: nextNum,
-        issue_date: new Date().toISOString().slice(0, 10),
-        due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+        issue_date: localToday(),
+        due_date: defaultInvoiceDueDate(localToday(), tpl.payment_terms),
         delivery_date: '',
         delivery_date_until: '',
         status: 'draft',
@@ -812,7 +857,7 @@
       }
       const clientId = document.getElementById('inv-client')?.value || '';
       const clientName = (currentStore.clients || []).find(c => c.id === clientId)?.name || '';
-      const defaultName = clientName ? T('Vorlage für {0}', [clientName]) : T('Rechnungsvorlage {0}', [new Date().toISOString().slice(0, 10)]);
+      const defaultName = clientName ? T('Vorlage für {0}', [clientName]) : T('Rechnungsvorlage {0}', [localToday()]);
       const name = prompt(T('Name für diese Rechnungsvorlage:'), defaultName);
       if (!name || !name.trim()) return;
 
@@ -822,7 +867,7 @@
         const longDesc = (tr.querySelector('.item-long-desc')?.value || '').replace(/\r\n?/g, '\n').trim();
         const qty = parseDecimalInput(tr.querySelector('.item-qty')?.value) || 1;
         const unit = tr.querySelector('.item-unit')?.value.trim() || T('Stück');
-        const price = parseDecimalInput(tr.querySelector('.item-price')?.value) || 0;
+        const price = Number(readRowNetPrice(tr)) || 0;
         const vat = parseDecimalInput(tr.querySelector('.item-vat')?.value) || 0;
         const dDate = tr.querySelector('.item-delivery-date')?.value?.trim();
         const dUntil = tr.querySelector('.item-delivery-until')?.value?.trim();
@@ -868,7 +913,7 @@
       const picker = document.getElementById('inv-template-picker');
       if (picker) {
         const templates = currentStore.invoiceTemplates || [];
-        picker.innerHTML = `<option value="">${T('📋 Vorlage laden…')}</option>` +
+        picker.innerHTML = `<option value="">${T('Vorlage laden…')}</option>` +
           templates.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
       }
     }
@@ -884,18 +929,24 @@
         const text = [i.invoice_number, clients.find(c=>c.id===i.client_id)?.name, ...(i.items || []).map(it=>it.description)].join(' ').toLocaleLowerCase('de');
         return (!term || text.includes(term)) && (invoiceFilter === 'all' || (invoiceFilter === 'overdue' ? isOverdue(i) : normalizeInvoiceStatus(i.status) === invoiceFilter));
       }).sort((a,b)=> invoiceSort === 'amount' ? (b.total_gross||0)-(a.total_gross||0) : invoiceSort === 'due' ? (a.due_date || '9999').localeCompare(b.due_date || '9999') : (b.created_at||0)-(a.created_at||0));
-      container.innerHTML = `<div class="page-header"><div><div class="eyebrow">${T('DOKUMENTE')}</div><h1 class="page-title">${T('Rechnungen')}</h1><p class="page-subtitle">${T('Zahlungen verfolgen, Rechnungen bearbeiten und Dokumente exportieren.')}</p></div><div style="display:flex; gap:8px;"><button class="btn btn-secondary" onclick="showTemplateModal()">${T('📋 Aus Vorlage…')}</button><button class="btn btn-primary" onclick="createNewInvoice()">${T('+ Neue Rechnung')}</button></div></div>
+      container.innerHTML = `<div class="page-header"><div><div class="eyebrow">${T('DOKUMENTE')}</div><h1 class="page-title">${T('Rechnungen')}</h1><p class="page-subtitle">${T('Zahlungen verfolgen, Rechnungen bearbeiten und Dokumente exportieren.')}</p></div><div style="display:flex; gap:8px;"><button class="btn btn-secondary" onclick="showTemplateModal()">${icon('file') + T('Aus Vorlage…')}</button><button class="btn btn-primary" onclick="createNewInvoice()">${T('+ Neue Rechnung')}</button></div></div>
         <div class="card"><div class="invoice-toolbar"><div class="filter-tabs" role="group" aria-label="${T('Rechnungsstatus')}">
         ${[['all',T('Alle')],['draft',T('Entwürfe')],['sent',T('Offen')],['overdue',T('Überfällig')],['paid',T('Bezahlt')]].map(([v,l])=>`<button class="filter-tab ${invoiceFilter===v?'selected':''}" aria-pressed="${invoiceFilter===v}" onclick="invoiceFilter='${v}'; renderInvoicesView(document.getElementById('content-container'))">${l}</button>`).join('')}</div>
         <select aria-label="${T('Rechnungen sortieren')}" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest',T('Zuletzt erstellt')],['due',T('Fälligkeit aufsteigend')],['amount',T('Betrag absteigend')]].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
         <p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}</p>
-        <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td>${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}</td><td><div class="row-actions"><button class="btn btn-secondary btn-sm" onclick="previewInvoice('${i.id}')">PDF</button><button class="btn btn-secondary btn-sm" onclick="exportZugferd('${i.id}')">ZUGFeRD (PDF)</button><button class="btn btn-secondary btn-sm" onclick="exportXRechnung('${i.id}')">${T('XRechnung (XML)')}</button>${i.document_type !== 'credit_note' ? `<button class="btn btn-secondary btn-sm" title="${T('Gutschrift zu dieser Rechnung erstellen')}" onclick="createCreditNoteFromInvoice('${i.id}')">${T('↩️ Gutschrift')}</button>` : ''}<button class="btn btn-secondary btn-sm" title="${T('Rechnung duplizieren')}" onclick="duplicateInvoice('${i.id}')">${T('📋 Duplizieren')}</button><button class="btn btn-danger-outline btn-sm" aria-label="${T('Rechnung {0} löschen', [esc(i.invoice_number)])}" onclick="deleteInvoice('${i.id}')">${T('Löschen')}</button></div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th class="col-issue">${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
+        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
         </tbody></table></div></div>`;
     }
 
     // ─── View 2: Create & Edit Invoice with Text-to-Invoice ───
     function editInvoice(id) {
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      if (isInvoiceLocked(inv)) {
+        // Issued invoices open read-only, with the way to correct them.
+        previewInvoice(id);
+        return;
+      }
       editingInvoiceId = id;
       showView('create-invoice');
     }
@@ -907,6 +958,12 @@
       const isEditing = Boolean(editingId);
       const inv = isEditing ? ((isOffer ? currentStore.offers : currentStore.invoices) || []).find(d => d.id === editingId) : null;
       const prefill = !isEditing && !isOffer ? invoiceDraftPrefill : null;
+      // Existing documents and copies keep their price entry; new ones use the last choice.
+      editorPriceMode = currentStore.company?.is_small_business
+        ? 'net'
+        : inv
+          ? RechlyPrice.normalizePriceMode(inv.price_mode)
+          : (prefill && prefill.price_mode !== undefined ? RechlyPrice.normalizePriceMode(prefill.price_mode) : preferredPriceMode());
       const docLabel = isOffer ? T('Angebot') : T('Rechnung');
       const backView = isOffer ? 'offers' : 'invoices';
       const year = new Date().getFullYear();
@@ -917,17 +974,21 @@
       const defaultNumber = isOffer ? defaultOfferNumber : (prefill?.invoice_number || calculatedInvoiceNumber);
       const docNumber = inv ? (isOffer ? inv.offer_number : inv.invoice_number) : (prefill?.invoice_number || defaultNumber);
       const selectedClientId = inv ? inv.client_id : (prefill?.client_id || '');
-      const dueValue = inv ? (isOffer ? inv.valid_until : inv.due_date) : (prefill?.due_date || new Date(Date.now() + (isOffer ? 30 : 14) * 86400000).toISOString().slice(0, 10));
-      const issueDateValue = inv ? (inv.issue_date || '') : (prefill?.issue_date || new Date().toISOString().slice(0, 10));
+      const issueDateValue = inv ? (inv.issue_date || '') : (prefill?.issue_date || localToday());
       const deliveryDateValue = inv ? (inv.delivery_date || '') : (prefill?.delivery_date || '');
       const deliveryUntilValue = inv ? (inv.delivery_date_until || '') : (prefill?.delivery_date_until || '');
       const termsValue = inv ? (inv.payment_terms || '') : (prefill?.payment_terms || (currentStore.company.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'));
+      // New invoices: due date from the payment term (Einstellungen → Rechnungsdesign), and it follows the
+      // invoice date until the user picks one. Offers stay valid for 30 days.
+      const dueIsAuto = !inv && !isOffer && !prefill?.due_date_manual;
+      const dueValue = inv ? (isOffer ? inv.valid_until : inv.due_date) : (prefill?.due_date || (isOffer ? RechlyDocStyle.addIsoDays(issueDateValue, 30) : defaultInvoiceDueDate(issueDateValue, termsValue)));
       const introValue = inv
         ? resolveDocumentIntroText(docType, inv.intro_text, currentStore.company)
         : (prefill && typeof prefill.intro_text === 'string'
             ? prefill.intro_text
             : resolveDocumentIntroText(docType, undefined, currentStore.company));
-      const statusValue = inv ? inv.status : (prefill?.status || (isOffer ? 'draft' : 'sent'));
+      // New invoices start as drafts (like on the web): they stay editable until marked as sent.
+      const statusValue = inv ? inv.status : (prefill?.status || 'draft');
       const invDocType = !isOffer ? ((inv?.document_type || prefill?.document_type) === 'credit_note' ? 'credit_note' : 'invoice') : 'offer';
       const precedingNumValue = inv ? (inv.preceding_invoice_number || '') : (prefill?.preceding_invoice_number || '');
       const precedingDateValue = inv ? (inv.preceding_invoice_date || '') : (prefill?.preceding_invoice_date || '');
@@ -947,12 +1008,12 @@
         .join('');
 
       const titleText = isEditing && inv ? `${docLabel} ${docNumber || ''} bearbeiten` : `${isOffer ? T('Neues Angebot') : T('Neue Rechnung')} erstellen`;
-      const submitText = isEditing ? T('💾 Änderungen speichern') : `${docLabel} speichern`;
+      const submitText = isEditing ? icon('save') + T('Änderungen speichern') : `${docLabel} speichern`;
       const subtitleText = isOffer
-        ? (isEditing ? T('Passe Positionen, Gültigkeit und Konditionen des Angebots an.') : T('Kostenvoranschlag erstellen und nach Annahme mit einem Klick in eine Rechnung umwandeln.'))
-        : (isEditing ? T('Passe Positionen, Rechnungsdaten und Konditionen der bestehenden Rechnung an.') : T('GoBD-konform mit automatischer Berechnung und E-Rechnung-Unterstützung.'));
+        ? (isEditing ? T('Passen Sie Positionen, Gültigkeit und Konditionen des Angebots an.') : T('Kostenvoranschlag erstellen und nach Annahme mit einem Klick in eine Rechnung umwandeln.'))
+        : (isEditing ? T('Passen Sie Positionen, Rechnungsdaten und Konditionen der bestehenden Rechnung an.') : T('Mit automatischer Berechnung und E-Rechnung-Unterstützung.'));
       const products = currentStore.products || [];
-      const productOptions = products.map(pr => `<option value="${esc(pr.id)}">${esc(pr.name)} – ${(pr.price || 0).toFixed(2)} € / ${esc(pr.unit_of_measure || T('Stück'))}</option>`).join('');
+      const productOptions = products.map(pr => `<option value="${esc(pr.id)}">${esc(pr.name)} – ${money(pr.price)} / ${esc(pr.unit_of_measure || T('Stück'))}</option>`).join('');
 
       const clients = currentStore.clients || [];
       const clientOptions = clients.map(c => `<option value="${c.id}" ${selectedClientId === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('');
@@ -1006,27 +1067,23 @@
           </div>
           <div style="display:flex; gap:8px; align-items:center;">
             ${isEditing && !isOffer && inv ? `
-              <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${T('🖨️ PDF Vorschau')}</button>
-              <button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">📎 ZUGFeRD (PDF)</button>
-              <button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${T('📄 XRechnung (XML)')}</button>
-              <button class="btn btn-secondary" onclick="duplicateInvoice('${inv.id}')">${T('📋 Duplizieren')}</button>
+              <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${icon('printer') + T('PDF Vorschau')}</button>
+              ${window.RechlyRowMenu.html([
+                { label: 'ZUGFeRD (PDF)', icon: 'paperclip', action: `exportZugferd('${inv.id}')` },
+                { label: T('XRechnung (XML)'), icon: 'code', action: `exportXRechnung('${inv.id}')` },
+                { label: T('Duplizieren'), icon: 'copy', action: `duplicateInvoice('${inv.id}')` },
+              ], T('Weitere Aktionen für {0}', [docNumber || T('Ohne Nummer')]), { buttonClass: 'btn btn-secondary btn-icon page-menu-btn' })}
             ` : ''}
             <button class="btn btn-secondary" onclick="showView('${backView}')">${T('Zurück zur Übersicht')}</button>
           </div>
         </div>
 
         <!-- AI Text-to-Invoice Bar -->
-        <div class="card" style="background: linear-gradient(135deg, #eff6ff 0%, #ffffff 100%); border: 1px solid #bfdbfe;">
-          <div style="display:flex; align-items:center; justify-content:space-between">
-            <span style="font-weight:700; font-size:13px; color:#1e40af">
-              ${T('⚡ KI-Schnellerfassung mit')} <code>${aiLabel}</code>:
-            </span>
-            <span style="font-size:11px; color:#64748b;"><a href="#" onclick="showView('settings')">${T('KI-Modell wechseln ↗')}</a></span>
-          </div>
-          <div style="display:flex; gap:8px; margin-top:8px;">
-            <input type="text" id="ai-quick-text" style="flex:1; padding:9px 14px; border:1px solid #93c5fd; border-radius:6px; font-size:13px; outline:none;" placeholder="${T('z. B. Rechnung an Müller GmbH: 10 Std. Beratung à 120€ und Hosting 250€, zahlbar in 14 Tagen mit 2% Skonto')}">
-            <button class="btn btn-primary" id="ai-quick-btn" onclick="executeAiQuickFill()">${T('Ausfüllen')}</button>
-          </div>
+        <div class="ai-bar">
+          <label class="ai-bar-label" for="ai-quick-text">${icon('sparkles')}${T('KI-Schnellerfassung')}</label>
+          <input type="text" id="ai-quick-text" placeholder="${T('z. B. Rechnung an Müller GmbH: 10 Std. Beratung à 120€ und Hosting 250€, zahlbar in 14 Tagen mit 2% Skonto')}">
+          <button class="btn btn-primary" id="ai-quick-btn" onclick="executeAiQuickFill()">${T('Ausfüllen')}</button>
+          <button type="button" class="btn btn-secondary btn-icon ai-bar-settings" onclick="openSettingsTab('ai')" title="${esc(T('KI-Modell wechseln (aktuell: {0})', [aiLabel]))}" aria-label="${esc(T('KI-Modell wechseln (aktuell: {0})', [aiLabel]))}">${icon('sliders')}</button>
         </div>
 
         <div class="card">
@@ -1041,11 +1098,11 @@
             </div>
             <div class="form-group">
               <label>${isOffer ? T('Angebotsdatum') : T('Rechnungsdatum')}</label>
-              <input type="date" id="inv-date" value="${issueDateValue}">
+              <input type="date" id="inv-date" value="${issueDateValue}" onchange="refreshAutoDueDate()">
             </div>
             <div class="form-group">
               <label>${isOffer ? T('Gültig bis') : T('Fälligkeitsdatum')}</label>
-              <input type="date" id="inv-due" value="${dueValue || ''}">
+              <input type="date" id="inv-due" value="${dueValue || ''}" data-auto="${dueIsAuto ? '1' : ''}" oninput="this.dataset.auto = ''">
             </div>
             ${!isOffer ? `
             <div class="form-group">
@@ -1059,7 +1116,7 @@
             ` : ''}
             <div class="form-group">
               <label>${T('Status')}</label>
-              <select id="inv-status">${isOffer ? offerStatusOptions(statusValue) : invoiceStatusOptions(statusValue)}</select>
+              <select id="inv-status">${isOffer ? offerStatusOptions(statusValue) : invoiceStatusOptions(statusValue, inv ? inv.status : undefined)}</select>
             </div>
             ${!isOffer ? `
             <div class="form-group">
@@ -1157,47 +1214,52 @@
             </div>
           </details>` : ''}
 
-          <div style="display:flex; justify-content:space-between; align-items:center; margin: 20px 0 10px 0;">
-            <div style="font-weight:700; font-size:14px;">${isOffer ? T('Angebotspositionen') : T('Rechnungspositionen')}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin: 20px 0 10px 0;">
+            <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
+              <div style="font-weight:700; font-size:14px;">${isOffer ? T('Angebotspositionen') : T('Rechnungspositionen')}</div>
+              ${priceModeToggleHtml()}
+            </div>
             ${!isOffer ? `
             <div style="display:flex; gap:8px; align-items:center;">
               <select id="inv-template-picker" onchange="applyInvoiceTemplate(this.value); this.value='';" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
-                <option value="">${T('📋 Vorlage laden…')}</option>
+                <option value="">${T('Vorlage laden…')}</option>
                 ${templatePickerOptions}
               </select>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="saveCurrentAsTemplate()">${T('💾 Als Vorlage speichern')}</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="saveCurrentAsTemplate()">${icon('save') + T('Als Vorlage speichern')}</button>
             </div>` : ''}
           </div>
           <table id="inv-items-table">
+            <colgroup><col class="c-select"><col class="c-desc"><col class="c-qty"><col class="c-unit"><col class="c-price"><col class="c-vat"><col class="c-actions"></colgroup>
             <thead>
               <tr>
-                <th style="width:32px; text-align:center;"><input type="checkbox" id="inv-items-select-all" aria-label="${T('Alle Positionen auswählen')}" onchange="toggleAllInvoiceItems(this.checked)"></th>
-                <th style="width:43%">${T('Beschreibung')}</th>
-                <th>${T('Menge')}</th>
+                <th style="text-align:center;"><input type="checkbox" id="inv-items-select-all" aria-label="${T('Alle Positionen auswählen')}" onchange="toggleAllInvoiceItems(this.checked)"></th>
+                <th>${T('Beschreibung')}</th>
+                <th class="numeric">${T('Menge')}</th>
                 <th>${T('Einheit')}</th>
-                <th>${T('Einzelpreis (€)')}</th>
-                <th>${T('MwSt %')}</th>
-                <th>${T('Aktion')}</th>
+                <th class="numeric" id="inv-price-header">${editorPriceMode === 'gross' ? T('Einzelpreis brutto (€)') : T('Einzelpreis (€)')}</th>
+                <th class="numeric">${T('MwSt %')}</th>
+                <th><span class="sr-only">${T('Aktion')}</span></th>
               </tr>
             </thead>
             <tbody id="inv-items-body">
               ${initialItemRows}
             </tbody>
           </table>
+          <p id="price-mode-hint" class="price-mode-hint"${editorPriceMode === 'gross' ? '' : ' hidden'}>${T('Sie geben Endpreise inklusive MwSt. ein. Netto und MwSt. werden daraus berechnet; die E-Rechnung (XRechnung/ZUGFeRD) enthält weiterhin Nettobeträge.')}</p>
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="addInvoiceItemRow()">${T('+ Freie Position')}</button>
               <button type="button" class="btn btn-secondary btn-sm" id="add-discount-row-btn" onclick="addDiscountItemRow()">${T('+ Rabattposition')}</button>
               ${products.length > 0 ? `
               <select id="inv-product-picker" class="product-picker" onchange="addProductItem(this.value); this.value = '';">
-                <option value="">${T('📦 Aus Leistungen & Artikeln hinzufügen…')}</option>
+                <option value="">${T('Aus Leistungen & Artikeln hinzufügen…')}</option>
                 ${productOptions}
               </select>` : `
               <span style="font-size:12px; color:#64748b;">${T('Noch keine Leistungen angelegt.')} <a href="#" onclick="showView('products'); return false;">${T('Leistungen & Artikel anlegen ↗')}</a></span>`}
             </div>
             <div id="inv-items-bulk-bar" style="display:none; align-items:center; gap:8px; background:#f8fafc; border:1px solid #cbd5e1; border-radius:6px; padding:4px 10px;">
               <span id="inv-items-selected-count" style="font-size:12px; font-weight:600; color:#334155;"></span>
-              <button type="button" class="btn btn-secondary btn-sm" onclick="duplicateSelectedInvoiceItems()">${T('📋 Duplizieren')}</button>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="duplicateSelectedInvoiceItems()">${icon('copy') + T('Duplizieren')}</button>
               <button type="button" class="btn btn-danger-outline btn-sm" onclick="deleteSelectedInvoiceItems()">${T('Löschen')}</button>
             </div>
           </div>
@@ -1215,7 +1277,7 @@
 
           <div class="form-group" style="margin-top:16px;">
             <label>${T('Zahlungsbedingungen')}</label>
-            <textarea id="inv-terms" rows="2">${esc(termsValue)}</textarea>
+            <textarea id="inv-terms" rows="2" oninput="refreshAutoDueDate()">${esc(termsValue)}</textarea>
           </div>
 
           ${!isOffer ? `
@@ -1278,11 +1340,81 @@
       });
     }
 
+    const PRICE_MODE_PREF_KEY = 'rechly.priceMode';
+    /** Last price entry the user picked for new documents (net by default). */
+    function preferredPriceMode() {
+      try {
+        return localStorage.getItem(PRICE_MODE_PREF_KEY) === 'gross' ? 'gross' : 'net';
+      } catch {
+        return 'net';
+      }
+    }
+    function storePreferredPriceMode(mode) {
+      try {
+        localStorage.setItem(PRICE_MODE_PREF_KEY, mode);
+      } catch {
+        // Storage disabled: the choice still applies to this document.
+      }
+    }
+    /** Net/gross switch above the positions (hidden for § 19 UStG, which has no VAT). */
+    function priceModeToggleHtml() {
+      if (currentStore.company?.is_small_business) return '';
+      const button = (mode, label) => `<button type="button" data-price-mode="${mode}" aria-pressed="${editorPriceMode === mode}" class="${editorPriceMode === mode ? 'active' : ''}" onclick="setEditorPriceMode('${mode}')">${label}</button>`;
+      return `<div class="price-mode-toggle" role="group" aria-label="${T('Preiseingabe')}">
+                <span class="price-mode-label">${T('Preise:')}</span>
+                ${button('net', T('Netto'))}${button('gross', T('Brutto'))}
+              </div>`;
+    }
+    /** Unit price for the price field: net as stored, or the gross unit price in gross entry. */
+    function editorDisplayPrice(netPrice, rate) {
+      if (netPrice === '' || netPrice === null || netPrice === undefined) return '';
+      const net = Number(netPrice);
+      if (!Number.isFinite(net)) return netPrice;
+      return editorPriceMode === 'gross' ? RechlyPrice.round4(RechlyPrice.grossUnitPrice(net, Number(rate) || 0)) : netPrice;
+    }
+    /** Net unit price of a row: the typed price, or its net part in gross entry. Invalid input is returned as typed. */
+    function readRowNetPrice(tr, raw = tr.querySelector('.item-price')?.value) {
+      const typed = parseDecimalInput(raw);
+      if (!Number.isFinite(typed)) return raw;
+      if (editorPriceMode !== 'gross') return typed;
+      const rate = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+      return RechlyPrice.netUnitPriceFromGross(typed, Number.isFinite(rate) ? rate : 0);
+    }
+    /** Switch between net and gross entry; typed prices are converted (rounded to cents). */
+    function setEditorPriceMode(mode) {
+      const next = RechlyPrice.normalizePriceMode(mode);
+      storePreferredPriceMode(next);
+      if (next === editorPriceMode) return;
+      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+        const input = tr.querySelector('.item-price');
+        const price = parseDecimalInput(input?.value);
+        if (!input || !Number.isFinite(price)) return;
+        const rateRaw = parseDecimalInput(tr.querySelector('.item-vat')?.value);
+        const rate = Number.isFinite(rateRaw) ? rateRaw : 0;
+        const converted = next === 'gross'
+          ? RechlyPrice.cents(RechlyPrice.grossUnitPrice(price, rate))
+          : RechlyPrice.cents(RechlyPrice.netUnitPriceFromGross(price, rate));
+        input.value = String(converted);
+      });
+      editorPriceMode = next;
+      document.querySelectorAll('.price-mode-toggle [data-price-mode]').forEach(btn => {
+        const on = btn.dataset.priceMode === next;
+        btn.classList.toggle('active', on);
+        btn.setAttribute('aria-pressed', String(on));
+      });
+      const header = document.getElementById('inv-price-header');
+      if (header) header.textContent = next === 'gross' ? T('Einzelpreis brutto (€)') : T('Einzelpreis (€)');
+      const hint = document.getElementById('price-mode-hint');
+      if (hint) hint.hidden = next !== 'gross';
+      calculateTotals();
+    }
+
     function buildInvoiceItemRowHtml(item = {}, isPlaceholder = false) {
       const qty = item.quantity !== undefined ? item.quantity : 1;
       const unit = item.unit_of_measure !== undefined ? item.unit_of_measure : T('Stunde');
-      const price = item.price !== undefined ? item.price : 0;
       const vat = item.tax_rate_percent !== undefined ? item.tax_rate_percent : (currentStore.company.is_small_business ? 0 : 19);
+      // Items always carry net prices; gross entry shows (and reads back) the gross unit price.
+      const price = editorDisplayPrice(item.price !== undefined ? item.price : 0, vat);
       const dDate = item.delivery_date || '';
       const dUntil = item.delivery_date_until || '';
       const isDiscount = Boolean(item.is_discount);
@@ -1290,23 +1422,23 @@
         <tr${isPlaceholder ? ' data-placeholder="1"' : ''}${isDiscount ? ' data-discount="1"' : ''}>
           <td style="text-align:center;"><input type="checkbox" class="item-select-cb" aria-label="${T('Position auswählen')}" onchange="updateInvoiceItemBulkBar()"></td>
           <td>
-            <input type="text" class="item-desc" value="${esc(item.description || '')}" style="width:100%">
-            <textarea class="item-long-desc" rows="${Math.min(6, Math.max(1, String(item.long_description || '').split('\n').length))}" maxlength="2000" aria-label="${T('Positionsbeschreibung (optional)')}" placeholder="${T('Beschreibung (optional, z. B. Artikel- oder EAN-Nr.) – erscheint unter der Bezeichnung')}" style="width:100%; margin-top:4px; font-size:12px; resize:vertical; font-family:inherit;">${esc(item.long_description || '')}</textarea>
-            <div class="item-period-row" style="margin-top:4px; display:flex; align-items:center; gap:6px; font-size:11px; color:#64748b;">
+            <input type="text" class="item-desc line-input" aria-label="${T('Bezeichnung')}" value="${esc(item.description || '')}">
+            <textarea class="item-long-desc line-input" rows="${Math.min(6, Math.max(1, String(item.long_description || '').split('\n').length))}" maxlength="2000" aria-label="${T('Positionsbeschreibung (optional)')}" placeholder="${T('Beschreibung (optional, z. B. Artikel- oder EAN-Nr.) – erscheint unter der Bezeichnung')}">${esc(item.long_description || '')}</textarea>
+            <div class="item-period-row">
               <span>${T('Leistungszeitraum (optional):')}</span>
-              <input type="date" class="item-delivery-date" value="${esc(dDate)}" title="${T('Leistungsdatum von')}" style="font-size:11px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px; max-width:130px;">
+              <input type="date" class="item-delivery-date line-input" value="${esc(dDate)}" title="${T('Leistungsdatum von')}" aria-label="${T('Leistungsdatum von')}">
               <span>–</span>
-              <input type="date" class="item-delivery-until" value="${esc(dUntil)}" title="${T('Leistungsdatum bis')}" style="font-size:11px; padding:2px 4px; border:1px solid #cbd5e1; border-radius:4px; max-width:130px;">
+              <input type="date" class="item-delivery-until line-input" value="${esc(dUntil)}" title="${T('Leistungsdatum bis')}" aria-label="${T('Leistungsdatum bis')}">
             </div>
           </td>
-          <td><input type="text" inputmode="decimal" class="item-qty" value="${esc(qty)}" style="width:70px" oninput="calculateTotals()"></td>
-          <td><input type="text" class="item-unit" value="${esc(unit)}" style="width:80px"></td>
-          <td><input type="text" inputmode="decimal" class="item-price" value="${esc(price)}" placeholder="${isDiscount ? '-50,00' : '0,00'}" step="0.01" style="width:90px" oninput="calculateTotals()"></td>
-          <td><input type="text" inputmode="decimal" class="item-vat" value="${esc(vat)}" style="width:70px" oninput="calculateTotals()"></td>
+          <td><input type="text" inputmode="decimal" class="item-qty line-input num" aria-label="${T('Menge')}" value="${esc(qty)}" oninput="calculateTotals()"></td>
+          <td><input type="text" class="item-unit line-input" aria-label="${T('Einheit')}" value="${esc(unit)}"></td>
+          <td><input type="text" inputmode="decimal" class="item-price line-input num" value="${esc(price)}" placeholder="${isDiscount ? '-50,00' : '0,00'}" step="0.01" aria-label="${T('Einzelpreis (€)')}" oninput="calculateTotals()"></td>
+          <td><input type="text" inputmode="decimal" class="item-vat line-input num" aria-label="${T('MwSt %')}" value="${esc(vat)}" oninput="calculateTotals()"></td>
           <td>
-            <div style="display:flex; gap:4px; white-space:nowrap;">
-              <button type="button" class="btn btn-secondary btn-sm" title="${T('Position duplizieren')}" aria-label="${T('Position duplizieren')}" onclick="duplicateInvoiceItemRow(this)">📋</button>
-              <button type="button" class="btn btn-secondary btn-sm" title="${T('Position löschen')}" aria-label="${T('Position löschen')}" onclick="removeInvoiceItemRow(this)">✕</button>
+            <div class="item-row-actions">
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" title="${T('Position duplizieren')}" aria-label="${T('Position duplizieren')}" onclick="duplicateInvoiceItemRow(this)">${icon('copy')}</button>
+              <button type="button" class="btn btn-secondary btn-sm btn-icon" title="${T('Position löschen')}" aria-label="${T('Position löschen')}" onclick="removeInvoiceItemRow(this)">${icon('trash')}</button>
             </div>
           </td>
         </tr>
@@ -1325,7 +1457,7 @@
         long_description: tr.querySelector('.item-long-desc')?.value ?? '',
         quantity: tr.querySelector('.item-qty')?.value ?? 1,
         unit_of_measure: tr.querySelector('.item-unit')?.value ?? T('Stunde'),
-        price: tr.querySelector('.item-price')?.value ?? 0,
+        price: readRowNetPrice(tr, tr.querySelector('.item-price')?.value ?? 0),
         tax_rate_percent: tr.querySelector('.item-vat')?.value ?? 0,
         is_discount: tr.dataset.discount === '1',
         delivery_date: tr.querySelector('.item-delivery-date')?.value ?? '',
@@ -1461,7 +1593,7 @@
       // Replace the untouched example row of a new document instead of adding below it.
       const placeholder = document.querySelector('#inv-items-body tr[data-placeholder="1"]');
       if (placeholder && placeholder.querySelector('.item-desc').value === T('Beratung und Konzeption')
-          && placeholder.querySelector('.item-price').value === '110' && placeholder.querySelector('.item-qty').value === '1') {
+          && Math.abs(Number(readRowNetPrice(placeholder)) - 110) < 1e-6 && placeholder.querySelector('.item-qty').value === '1') {
         placeholder.remove();
       }
       const vat = product.tax_rate_percent !== undefined ? product.tax_rate_percent : 19;
@@ -1498,7 +1630,7 @@
           <input type="text" inputmode="decimal" class="prep-amount" value="${esc(prep.amount !== undefined ? prep.amount : '')}" placeholder="${T('Betrag (€)')}" oninput="calculateTotals()">
           <input type="text" class="prep-inv-num" maxlength="200" value="${esc(prep.invoice_number || '')}" placeholder="${T('Abschlags-Nr. (optional)')}">
           <input type="text" class="prep-ref" maxlength="200" value="${esc(prep.reference || '')}" placeholder="${T('Verwendungszweck / Hinweis')}">
-          <button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="this.closest('.prepayment-row').remove(); calculateTotals();">✕</button>
+          <button type="button" class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444;" title="${T('Anzahlung entfernen')}" aria-label="${T('Anzahlung entfernen')}" onclick="this.closest('.prepayment-row').remove(); calculateTotals();">${icon('trash')}</button>
         </div>
       `;
     }
@@ -1536,24 +1668,21 @@
         const r = Math.round((n + Number.EPSILON) * 100) / 100;
         return r === 0 ? 0 : r;
       };
-      const groups = new Map();
-      document.querySelectorAll('#inv-items-body tr').forEach(tr => {
+      const items = [...document.querySelectorAll('#inv-items-body tr')].map(tr => {
         const qtyRaw = parseDecimalInput(tr.querySelector('.item-qty')?.value);
-        const priceRaw = parseDecimalInput(tr.querySelector('.item-price')?.value);
+        const priceRaw = Number(readRowNetPrice(tr));
         const vatRaw = parseDecimalInput(tr.querySelector('.item-vat')?.value);
-        const qty = Number.isFinite(qtyRaw) ? qtyRaw : 0;
-        const price = Number.isFinite(priceRaw) ? priceRaw : 0;
-        const vat = Number.isFinite(vatRaw) ? vatRaw : 0;
-        const net = roundCents(qty * price);
-        groups.set(vat, roundCents((groups.get(vat) || 0) + net));
+        return {
+          quantity: Number.isFinite(qtyRaw) ? qtyRaw : 0,
+          price: Number.isFinite(priceRaw) ? priceRaw : 0,
+          tax_rate_percent: Number.isFinite(vatRaw) ? vatRaw : 0,
+        };
       });
-      let subtotal = 0;
-      let totalVat = 0;
-      for (const [rate, net] of groups) {
-        subtotal = roundCents(subtotal + net);
-        totalVat = roundCents(totalVat + roundCents((net * rate) / 100));
-      }
-      const gross = roundCents(subtotal + totalVat);
+      // Same math as the main process: net prices → VAT per rate; gross prices → gross totals as typed.
+      const totals = RechlyPrice.documentTotals(items, editorPriceMode);
+      const subtotal = totals.subtotal;
+      const totalVat = totals.total_vat;
+      const gross = totals.total_gross;
       const prepayments = readPrepaymentsFromDom();
       const totalPrepaid = roundCents(prepayments.reduce((acc, p) => acc + (Number.isFinite(p.amount) && p.amount > 0 ? roundCents(p.amount) : 0), 0));
       const duePayable = roundCents(gross - totalPrepaid);
@@ -1587,8 +1716,9 @@
           document.getElementById('inv-client').value = parsed.client_id;
         }
         if (parsed.due_days && editorDocType === 'invoice') {
-          const d = new Date(Date.now() + parsed.due_days * 86400000);
-          document.getElementById('inv-due').value = d.toISOString().slice(0, 10);
+          const dueInput = document.getElementById('inv-due');
+          dueInput.value = RechlyDocStyle.addIsoDays(document.getElementById('inv-date').value || localToday(), parsed.due_days);
+          dueInput.dataset.auto = '';
         }
         if (parsed.payment_terms) {
           document.getElementById('inv-terms').value = parsed.payment_terms;
@@ -1711,7 +1841,7 @@
           const desc = tr.querySelector('.item-desc').value.trim();
           const longDesc = (tr.querySelector('.item-long-desc')?.value || '').replace(/\r\n?/g, '\n').trim();
           let qty = parseDecimalInput(tr.querySelector('.item-qty').value);
-          let price = parseDecimalInput(tr.querySelector('.item-price').value);
+          let price = Number(readRowNetPrice(tr));
           const vat = parseDecimalInput(tr.querySelector('.item-vat').value) || 0;
           const unit = tr.querySelector('.item-unit').value.trim() || T('Stück');
           const itDDate = tr.querySelector('.item-delivery-date')?.value?.trim();
@@ -1804,6 +1934,7 @@
           ...(introText !== undefined ? { intro_text: introText } : {}),
           ...refPatch,
           e_invoice: invoiceEInvoice || null,
+          price_mode: editorPriceMode,
           items,
           subtotal: totals.subtotal,
           total_vat: totals.totalVat,
@@ -1822,6 +1953,7 @@
             payment_terms: invoiceData.payment_terms,
             ...(introText !== undefined ? { intro_text: introText } : {}),
             ...refPatch,
+            price_mode: editorPriceMode,
             items,
             subtotal: totals.subtotal,
             total_vat: totals.totalVat,
@@ -1839,6 +1971,12 @@
           updateBadges();
           showView('offers');
           return;
+        }
+
+        const previousStatus = editingInvoiceId ? normalizeInvoiceStatus((currentStore.invoices || []).find(i => i.id === editingInvoiceId)?.status) : 'draft';
+        if (previousStatus === 'draft' && invoiceData.status !== 'draft') {
+          const limitWarning = smallBusinessCrossingWarning({ ...invoiceData, id: editingInvoiceId || undefined });
+          if (limitWarning && !confirm(`${limitWarning}\n\n${T('Trotzdem speichern?')}`)) return;
         }
 
         if (editingInvoiceId) {
@@ -1862,7 +2000,11 @@
     }
 
     async function deleteInvoice(id) {
-      if (confirm(T('Rechnung wirklich löschen?'))) {
+      if (isInvoiceLocked((currentStore.invoices || []).find(i => i.id === id))) {
+        showToast(T(LOCKED_INVOICE_HINT), 'warning');
+        return;
+      }
+      if (confirm(T('Rechnungsentwurf wirklich löschen?'))) {
         try {
           await window.rechly.deleteInvoice(id);
           currentStore = await window.rechly.getStore();
@@ -1922,6 +2064,12 @@
       },
     };
 
+    /** Closing texts offered as a suggestion in the settings (stored German, printed in the document language). */
+    const CLOSING_PRESETS = {
+      invoice: 'Vielen Dank für Ihren Auftrag.\nMit freundlichen Grüßen',
+      offer: 'Wir freuen uns auf Ihren Auftrag.\nMit freundlichen Grüßen',
+    };
+
     /**
      * Built-in German texts that Rechly writes into documents by default (intro
      * presets, standard payment terms). They are stored in German; a document in
@@ -1931,10 +2079,14 @@
       ...Object.values(INTRO_PRESETS.invoice), ...Object.values(INTRO_PRESETS.offer),
       'Sehr geehrte Damen und Herren, wir schreiben Ihnen folgende Positionen gut:',
       'Zahlbar innerhalb von 14 Tagen ohne Abzug.', 'Zahlbar innerhalb von 14 Tagen.',
+      'Sofort zahlbar ohne Abzug.', CLOSING_PRESETS.invoice, CLOSING_PRESETS.offer,
     ].filter(Boolean));
     function docBuiltinText(text) {
       const value = String(text ?? '');
-      return BUILTIN_DOCUMENT_TEXTS.has(value.trim()) ? DT(value.trim()) : value;
+      if (BUILTIN_DOCUMENT_TEXTS.has(value.trim())) return DT(value.trim());
+      // Standard sentence written by the "Zahlungsziel in Tagen" setting.
+      const days = /^Zahlbar innerhalb von (\d{1,3}) Tagen ohne Abzug\.$/.exec(value.trim());
+      return days ? DT('Zahlbar innerhalb von {0} Tagen ohne Abzug.', [days[1]]) : value;
     }
 
     function resolveDocumentIntroText(kind, docIntroText, comp) {
@@ -2256,6 +2408,82 @@
       return Math.max(24, Math.ceil(5 + lineCount * 3.7));
     }
 
+    /** Accent colour of the printed document: the company's own, else the default blue. */
+    function docAccent(comp) {
+      return RechlyDocStyle.resolveAccentColor(comp);
+    }
+    /** Title colour: the accent when the company picked one, else the template's own dark text. */
+    function docTitleColor(comp, fallback) {
+      return RechlyDocStyle.hasCustomAccent(comp) ? docAccent(comp) : fallback;
+    }
+    /** Closing text after the payment notes ("Mit freundlichen Grüßen"), in the document language. None on credit notes. */
+    function closingTextHtml(inv, comp, style) {
+      const kind = activePreviewKind === 'offer' ? 'offer' : (inv?.document_type === 'credit_note' ? 'credit_note' : 'invoice');
+      const text = docBuiltinText(RechlyDocStyle.resolveClosingText(kind, comp));
+      return text ? `<p class="document-closing-text" style="${style}">${formatIntroHtml(text)}</p>` : '';
+    }
+
+    /** DIN 5008 letterhead band (company name, legal form, logo); shared by invoices and payment reminders. */
+    function classicLetterheadHtml(comp, sellerIdentifier = comp.seller_identifier) {
+      const logoStyle = getTemplateLogoStyle('classic', comp.logo_size);
+      const sellerIdText = formatPartyIdentifierPlain(sellerIdentifier);
+      const letterheadSubline = [esc(headerLegalForm(comp) || (String(comp.legal_form ?? '').trim() ? '' : DT('Unternehmen'))), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ');
+      return `                  <!-- DIN 5008 Form B Top Letterhead Band (32mm; +13mm page top = 45mm address window top, same as the screen padding) -->
+                  <div class="din5008-letterhead">
+                    <div>
+                      <div class="template-company-name" style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.1;">${esc(comp.name || DT('Meine Firma'))}</div>
+                      ${letterheadSubline ? `<div class="template-company-subline" style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${letterheadSubline}</div>` : ''}
+                    </div>
+                    ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="${DT('Firmenlogo')}" style="${logoStyle}"></div>` : ''}
+                  </div>
+`;
+    }
+
+    /** Lines of the tallest DIN 5008 footer column, for the space kept free above it. */
+    function classicFooterLines(comp) {
+      const footerContacts = companyFooterContacts(comp, { includeEmail: true });
+      const bank2 = secondBankAccount(comp);
+      return Math.max(
+        3 + footerContacts.length,
+        1 + [comp.vat_id, comp.tax_number, comp.legal_form].filter(Boolean).length,
+        4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
+      );
+    }
+
+    /** DIN 5008 three-column footer pinned to every printed page; shared by invoices and payment reminders. */
+    function classicFooterHtml(comp) {
+      const footerContacts = companyFooterContacts(comp, { includeEmail: true });
+      const bank2 = secondBankAccount(comp);
+      return `          <!-- DIN 3-Column GoBD Footer (pinned to page bottom on every printed page) -->
+          <div class="print-footer-section din5008-footer">
+            <div>
+              <b style="color: #334155;">${esc(comp.name || DT('Meine Firma'))}</b><br>
+              ${esc(comp.address_line1 || '')}<br>
+              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}${footerContacts.length ? '<br>' : ''}
+              ${footerContacts.join('<br>')}
+            </div>
+            <div>
+              <b style="color: #334155;">${DT('Steuer- & Unternehmensangaben')}</b><br>
+              ${comp.vat_id ? `${DT('USt-IdNr.:')} ${esc(comp.vat_id)}<br>` : ''}
+              ${comp.tax_number ? `${DT('Steuernr.:')} ${esc(comp.tax_number)}<br>` : ''}
+              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}
+            </div>
+            <div>
+              <b style="color: #334155;">${DT('Bankverbindung')}</b><br>
+              ${DT('Bank:')} ${esc(comp.bank_name || '-')}<br>
+              IBAN: ${esc(comp.bank_iban || '-')}<br>
+              BIC: ${esc(comp.bank_bic || '-')}${bank2 ? `
+              <div class="din5008-footer-bank2" style="margin-top: 1mm;">
+                ${bank2.name ? `${DT('Bank: {0}', [esc(bank2.name)])}<br>` : ''}
+                IBAN: ${esc(bank2.iban)}${bank2.bic ? `<br>
+                BIC: ${esc(bank2.bic)}` : ''}
+              </div>` : ''}
+            </div>
+            ${rechlyCreditLine(comp)}
+          </div>
+`;
+    }
+
     function getClassicInvoiceHtml(inv, comp, client, itemsRows) {
       const returnAddressParts = [
         comp.name || DT('Meine Firma'),
@@ -2269,35 +2497,17 @@
       const introText = resolveDocumentIntroText(activePreviewKind, inv.intro_text, comp);
       const paymentTermsText = esc(docBuiltinText(inv.payment_terms || comp.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'));
       const invNum = esc(inv.invoice_number || '');
-      const logoStyle = getTemplateLogoStyle('classic', comp.logo_size);
-      const sellerIdText = formatPartyIdentifierPlain(inv.e_invoice?.seller_identifier || comp.seller_identifier);
       const buyerIdText = formatPartyIdentifierPlain(inv.e_invoice?.buyer_identifier || client.buyer_identifier);
       const deliveryText = formatDeliveryLocationPlain(inv.e_invoice?.delivery);
       const isPaid = isPaidInvoiceDocument(inv);
       const paidEntry = paidStatusEntry(inv);
-      const letterheadSubline = [esc(headerLegalForm(comp) || (String(comp.legal_form ?? '').trim() ? '' : DT('Unternehmen'))), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ');
-      const footerContacts = companyFooterContacts(comp, { includeEmail: true });
-      const bank2 = secondBankAccount(comp);
-      const footerLines = Math.max(
-        3 + footerContacts.length,
-        1 + [comp.vat_id, comp.tax_number, comp.legal_form].filter(Boolean).length,
-        4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
-      );
       return `
-        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(footerLines) + rechlyCreditSpaceMm(comp)}mm;"${rechlyCreditAttr(comp)}>
+        <div class="din5008-document" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(comp)) + rechlyCreditSpaceMm(comp)}mm;"${rechlyCreditAttr(comp)}>
           <table class="din5008-page-frame">
             <tbody>
               <tr>
                 <td>
-                  <!-- DIN 5008 Form B Top Letterhead Band (32mm; +13mm page top = 45mm address window top, same as the screen padding) -->
-                  <div class="din5008-letterhead">
-                    <div>
-                      <div class="template-company-name" style="font-size: 14pt; font-weight: 800; color: #0f172a; line-height: 1.1;">${esc(comp.name || DT('Meine Firma'))}</div>
-                      ${letterheadSubline ? `<div class="template-company-subline" style="font-size: 8.5pt; color: #64748b; margin-top: 2px;">${letterheadSubline}</div>` : ''}
-                    </div>
-                    ${comp.logo_base64 ? `<div class="din5008-logo-box" style="display: flex; align-items: flex-start; justify-content: flex-end;"><img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="${DT('Firmenlogo')}" style="${logoStyle}"></div>` : ''}
-                  </div>
-
+${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_identifier)}
                   <!-- DIN 5008 Form B Header: Left Address Window (85x45mm @ 25mm left, 45mm top) & Right Info Block (@ 125mm left) -->
                   <div class="din5008-header-row">
                     <div class="din5008-address-zone">
@@ -2353,7 +2563,7 @@
 
                   <!-- Document Title -->
                   <div style="margin-bottom: 18px;">
-                    <h1 style="font-size: 15pt; font-weight: 800; color: #0f172a; margin: ${introText || deliveryText ? '0 0 6px 0' : '0'};">
+                    <h1 style="font-size: 15pt; font-weight: 800; color: ${docTitleColor(comp, '#0f172a')}; margin: ${introText || deliveryText ? '0 0 6px 0' : '0'};">
                       ${printLabels.title} ${invNum}
                     </h1>
                     ${deliveryText ? `<div style="font-size: 8.5pt; color: #475569; margin: 0 0 ${introText ? '6px' : '0'} 0;"><b>${DT('Lieferort:')}</b> ${esc(deliveryText)}</div>` : ''}
@@ -2367,8 +2577,8 @@
                         <th style="padding: 7px 6px; text-align: center; width: 32px;">${DT('Pos.')}</th>
                         <th style="padding: 7px 6px; text-align: left;">${DT('Bezeichnung / Beschreibung')}</th>
                         <th style="padding: 7px 6px; text-align: right; width: 80px;">${DT('Menge')}</th>
-                        <th style="padding: 7px 6px; text-align: right; width: 95px;">${DT('Einzelpreis')}</th>
-                        <th style="padding: 7px 6px; text-align: right; width: 100px;">${DT('Gesamt Netto')}</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 95px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt Netto').unit}</th>
+                        <th style="padding: 7px 6px; text-align: right; width: 100px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt Netto').total}</th>
                       </tr>
                     </thead>
                     <tbody style="font-size: 9.5pt;">
@@ -2400,7 +2610,7 @@
                   </div>
 
                   <!-- Payment Terms -->
-                  <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid #2563eb; padding: 10px 12px; font-size: 9pt; color: #334155;">
+                  <div class="din5008-payment-box" style="margin-bottom: 18px; background: #f8fafc; border-left: 3px solid ${docAccent(comp)}; padding: 10px 12px; font-size: 9pt; color: #334155;">
                     ${printLabels.isCreditNote ? `
                     <b>${DT('Gutschriftshinweis:')}</b> ${paymentTermsText}<br>
                     ${DT('Der Gutschriftbetrag wird Ihrem Kundenkonto gutgeschrieben bzw. erstattet.')}` : isPaid ? `
@@ -2411,7 +2621,7 @@
                     <b>${DT('Zahlungsbedingungen:')}</b> ${paymentTermsText}`}
                   </div>
 
-                  <div class="print-qr-anchor"></div>
+                  <div class="print-qr-anchor"></div>${closingTextHtml(inv, comp, 'font-size: 9.5pt; color: #334155; line-height: 1.45; margin: 0 0 18px 0; break-inside: avoid;')}
                 </td>
               </tr>
             </tbody>
@@ -2422,34 +2632,7 @@
             </tfoot>
           </table>
 
-          <!-- DIN 3-Column GoBD Footer (pinned to page bottom on every printed page) -->
-          <div class="print-footer-section din5008-footer">
-            <div>
-              <b style="color: #334155;">${esc(comp.name || DT('Meine Firma'))}</b><br>
-              ${esc(comp.address_line1 || '')}<br>
-              ${esc(comp.postal_code || '')} ${esc(comp.city || '')}${footerContacts.length ? '<br>' : ''}
-              ${footerContacts.join('<br>')}
-            </div>
-            <div>
-              <b style="color: #334155;">${DT('Steuer- & Unternehmensangaben')}</b><br>
-              ${comp.vat_id ? `${DT('USt-IdNr.:')} ${esc(comp.vat_id)}<br>` : ''}
-              ${comp.tax_number ? `${DT('Steuernr.:')} ${esc(comp.tax_number)}<br>` : ''}
-              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}
-            </div>
-            <div>
-              <b style="color: #334155;">${DT('Bankverbindung')}</b><br>
-              ${DT('Bank:')} ${esc(comp.bank_name || '-')}<br>
-              IBAN: ${esc(comp.bank_iban || '-')}<br>
-              BIC: ${esc(comp.bank_bic || '-')}${bank2 ? `
-              <div class="din5008-footer-bank2" style="margin-top: 1mm;">
-                ${bank2.name ? `${DT('Bank: {0}', [esc(bank2.name)])}<br>` : ''}
-                IBAN: ${esc(bank2.iban)}${bank2.bic ? `<br>
-                BIC: ${esc(bank2.bic)}` : ''}
-              </div>` : ''}
-            </div>
-            ${rechlyCreditLine(comp)}
-          </div>
-        </div>
+${classicFooterHtml(comp)}        </div>
       `;
     }
 
@@ -2466,7 +2649,7 @@
           <table class="pinned-page-frame"><tbody><tr><td>
 
           <!-- Top Modern Header Banner -->
-          <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2563eb; padding-bottom: 16px; margin-bottom: 24px;">
+          <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid ${docAccent(comp)}; padding-bottom: 16px; margin-bottom: 24px;">
             <div style="display: flex; align-items: flex-start; gap: 16px;">
               ${comp.logo_base64 ? `<img class="template-company-logo" src="${esc(comp.logo_base64)}" alt="${DT('Firmenlogo')}" style="${getTemplateLogoStyle('modern', comp.logo_size)}">` : ''}
               <div>
@@ -2475,7 +2658,7 @@
               </div>
             </div>
             <div style="text-align: right;">
-              <div style="display: inline-block; background: #2563eb; color: #ffffff; font-weight: 800; font-size: 11pt; padding: 4px 12px; border-radius: 6px; letter-spacing: 0.5px; margin-bottom: 4px;">
+              <div style="display: inline-block; background: ${docAccent(comp)}; color: #ffffff; font-weight: 800; font-size: 11pt; padding: 4px 12px; border-radius: 6px; letter-spacing: 0.5px; margin-bottom: 4px;">
                 ${printLabels.titleCaps}
               </div>
               <div style="font-size: 12pt; font-weight: 700; color: #0f172a;">${invNum}</div>
@@ -2485,7 +2668,7 @@
           <!-- Modern Cards Grid: Recipient Card + Meta Card -->
           <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 28px;">
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
-              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: #2563eb; margin-bottom: 6px; letter-spacing: 0.5px;">👤 ${printLabels.recipientCaps}</div>
+              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: ${docAccent(comp)}; margin-bottom: 6px; letter-spacing: 0.5px;">👤 ${printLabels.recipientCaps}</div>
               <div style="font-size: 11pt; font-weight: 700; color: #0f172a; margin-bottom: 3px;">${esc(client.name || DT('Kunde'))}</div>
               <div style="font-size: 9.5pt; color: #475569; line-height: 1.4;">
                 ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
@@ -2499,7 +2682,7 @@
             </div>
 
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 14px 16px;">
-              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: #2563eb; margin-bottom: 6px; letter-spacing: 0.5px;">📄 ${printLabels.detailsCaps}</div>
+              <div style="font-size: 8pt; text-transform: uppercase; font-weight: 700; color: ${docAccent(comp)}; margin-bottom: 6px; letter-spacing: 0.5px;">📄 ${printLabels.detailsCaps}</div>
               <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 9pt;">
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${printLabels.date}</span>
@@ -2516,10 +2699,6 @@
                   <span style="color: #64748b; font-size: 8pt; display: block;">${DT('Liefer-/Leistung')}</span>
                   <b>${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</b>
                 </div>` : ''}
-                <div>
-                  <span style="color: #64748b; font-size: 8pt; display: block;">${DT('Status')}</span>
-                  <b style="color: #10b981;">${DT('GoBD-Valide')}</b>
-                </div>
                 ${documentReferenceEntries(inv).map(ref => `
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${ref.label}</span>
@@ -2536,8 +2715,8 @@
                 <th style="padding: 10px 12px; text-align: center; width: 35px;">#</th>
                 <th style="padding: 10px 12px; text-align: left;">${DT('Bezeichnung & Leistung')}</th>
                 <th style="padding: 10px 12px; text-align: right; width: 80px;">${DT('Menge')}</th>
-                <th style="padding: 10px 12px; text-align: right; width: 100px;">${DT('Einzelpreis')}</th>
-                <th style="padding: 10px 12px; text-align: right; width: 110px;">${DT('Gesamt')}</th>
+                <th style="padding: 10px 12px; text-align: right; width: 100px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt').unit}</th>
+                <th style="padding: 10px 12px; text-align: right; width: 110px;">${documentPriceHeaders(inv, comp, 'Einzelpreis', 'Gesamt').total}</th>
               </tr>
             </thead>
             <tbody style="font-size: 9.5pt;">
@@ -2560,7 +2739,7 @@
                 <span>${row.label}:</span>
                 <span style="font-weight: 600;">${formatPdfAmount(row.amount)}</span>
               </div>`).join('')}`}
-              <div style="display: flex; justify-content: space-between; align-items: center; background: #2563eb; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; background: ${docAccent(comp)}; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
                 <span style="font-size: 10pt; font-weight: 700;">${printLabels.isCreditNote ? DT('Gutschriftbetrag (Brutto):') : DT('Gesamtbetrag (Brutto):')}</span>
                 <span style="font-size: 13pt; font-weight: 800;">${formatPdfAmount(inv.total_gross || 0)}</span>
               </div>
@@ -2569,7 +2748,7 @@
           </div>
 
           <!-- Payment & Banking Box -->
-          <div style="background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: #1e3a8a;">
+          <div style="background: ${RechlyDocStyle.accentShade(comp, 8, '#eff6ff')}; border: 1px solid ${RechlyDocStyle.accentShade(comp, 30, '#bfdbfe')}; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: ${RechlyDocStyle.accentShade(comp, 70, '#1e3a8a', '#000000')};">
             <div style="font-weight: 700; margin-bottom: 4px;">${isPaid ? DT('💳 Zahlung & Bankverbindung') : printLabels.paymentBox}</div>
             <div style="margin-bottom: 6px;">${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}</div>
             <div style="display: flex; gap: 20px; font-size: 8.5pt; font-family: monospace;">
@@ -2579,7 +2758,7 @@
             </div>
           </div>
 
-          <div class="print-qr-anchor"></div>
+          <div class="print-qr-anchor"></div>${closingTextHtml(inv, comp, 'font-size: 9.5pt; color: #334155; line-height: 1.5; margin: 0 0 24px 0; break-inside: avoid;')}
           </td></tr></tbody>
           <tfoot><tr><td><div class="pinned-footer-spacer"></div></td></tr></tfoot>
           </table>
@@ -2617,7 +2796,7 @@
               <div class="template-company-subline" style="font-size: 9pt; color: #94a3b8; font-weight: 400; margin-top: 2px;">${[esc(headerLegalForm(comp)), sellerIdText ? esc(sellerIdText) : ''].filter(Boolean).join(' · ')}</div>
             </div>
             <div style="text-align: right;">
-              <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; font-weight: 600;">${printLabels.titleCaps}</div>
+              <div style="font-size: 9pt; text-transform: uppercase; letter-spacing: 1.5px; color: ${docTitleColor(comp, '#94a3b8')}; font-weight: 600;">${printLabels.titleCaps}</div>
               <div style="font-size: 14pt; font-weight: 600; color: #0f172a;">#${invNum}</div>
             </div>
           </div>
@@ -2659,8 +2838,8 @@
                 <th style="padding: 10px 0; text-align: left; width: 30px;">#</th>
                 <th style="padding: 10px 0; text-align: left;">${DT('Position')}</th>
                 <th style="padding: 10px 0; text-align: right; width: 70px;">${DT('Menge')}</th>
-                <th style="padding: 10px 0; text-align: right; width: 95px;">${DT('Preis')}</th>
-                <th style="padding: 10px 0; text-align: right; width: 105px;">${DT('Betrag')}</th>
+                <th style="padding: 10px 0; text-align: right; width: 95px;">${documentPriceHeaders(inv, comp, 'Preis', 'Betrag').unit}</th>
+                <th style="padding: 10px 0; text-align: right; width: 105px;">${documentPriceHeaders(inv, comp, 'Preis', 'Betrag').total}</th>
               </tr>
             </thead>
             <tbody style="font-size: 9.5pt;">
@@ -2694,7 +2873,7 @@
             ${DT('Bank:')} <b>${esc(comp.bank_name || '-')}</b> • IBAN: <b>${esc(comp.bank_iban || '-')}</b> • BIC: <b>${esc(comp.bank_bic || '-')}</b>
           </div>
 
-          <div class="print-qr-anchor"></div>
+          <div class="print-qr-anchor"></div>${closingTextHtml(inv, comp, 'font-size: 9pt; color: #475569; line-height: 1.6; margin: 0 0 40px 0; break-inside: avoid;')}
           </td></tr></tbody>
           <tfoot><tr><td><div class="pinned-footer-spacer"></div></td></tr></tfoot>
           </table>
@@ -2731,12 +2910,37 @@
       const lower = translated.toLowerCase();
       return Math.abs(Number(quantity)) !== 1 && EN_UNIT_PLURALS[lower] ? EN_UNIT_PLURALS[lower] : lower;
     }
-    function invoicePositionAmount(item) {
+    /** 'gross' when the document's prices were entered incl. VAT (never for § 19 UStG). */
+    function documentPriceMode(inv, comp) {
+      return comp?.is_small_business ? 'net' : RechlyPrice.normalizePriceMode(inv?.price_mode);
+    }
+    /** Line amount as printed: net, or the gross line total for gross price entry. */
+    function invoicePositionAmount(item, priceMode = 'net') {
+      if (priceMode === 'gross') return RechlyPrice.lineAmounts(item, 'gross').gross;
       return (item.quantity || 0) * (item.price || 0) * (1 - (item.discount_percent || 0) / 100);
+    }
+    /** Unit price as printed: net, or the gross unit price for gross price entry. */
+    function invoicePositionUnitPrice(item, priceMode = 'net') {
+      if (priceMode === 'gross') return RechlyPrice.grossUnitPrice(item.price || 0, item.tax_rate_percent ?? 0);
+      return item.price || 0;
+    }
+    /** Price column headers: unit price and line total, marked "brutto" for gross price entry. */
+    function documentPriceHeaders(inv, comp, netUnit, netTotal) {
+      return documentPriceMode(inv, comp) === 'gross'
+        ? { unit: DT('Preis brutto'), total: DT('Gesamt brutto') }
+        : { unit: DT(netUnit), total: DT(netTotal) };
     }
     /** Net amount and VAT per rate, computed like validateDocumentItems (sorted by rate). */
     function documentVatGroups(inv, comp) {
       if (comp?.is_small_business) return [];
+      if (documentPriceMode(inv, comp) === 'gross') {
+        // Gross entry: VAT per rate = gross − net of that rate, as stored.
+        const list = RechlyPrice.documentTotals(inv?.items || [], 'gross').groups
+          .map(g => ({ rate: g.rate, net: g.net, vat: g.vat }))
+          .sort((a, b) => a.rate - b.rate);
+        if (list.length === 1) list[0].vat = Number(inv.total_vat) || 0;
+        return list;
+      }
       const groups = new Map();
       for (const it of inv?.items || []) {
         const rawRate = Number(it.tax_rate_percent ?? 0);
@@ -2764,7 +2968,58 @@
       return `<b class="item-name">${esc(item.description || '')}</b>${longHtml}${detailHtml}${periodHtml}`;
     }
     let paymentPreviewVersion = 0;
+    /**
+     * Document HTML in the company's template, exactly as preview, print and PDF show it.
+     * Reads the global printLabels and activePreviewKind (set by the caller).
+     */
+    function buildDocumentTemplateHtml(inv, comp, client) {
+      const currentTpl = comp.invoice_template || 'classic';
+      // One VAT rate: say it once in the totals. Mixed rates: keep the per-line note.
+      const showLineVat = documentVatGroups(inv, comp).length > 1;
+      const priceMode = documentPriceMode(inv, comp);
+
+      let templateHtml = '';
+      if (currentTpl === 'modern') {
+        const modernItems = (inv.items || []).map((it, idx) => `
+          <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
+            <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
+            <td style="padding: 10px 12px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
+            <td style="padding: 10px 12px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
+            <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(invoicePositionUnitPrice(it, priceMode))}</td>
+            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it, priceMode))}</td>
+          </tr>
+        `).join('');
+        templateHtml = getModernInvoiceHtml(inv, comp, client, modernItems);
+      } else if (currentTpl === 'minimal') {
+        const minimalItems = (inv.items || []).map((it, idx) => `
+          <tr style="border-bottom: 1px solid #f1f5f9;">
+            <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
+            <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp, showLineVat)}</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
+            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(invoicePositionUnitPrice(it, priceMode))}</td>
+            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it, priceMode))}</td>
+          </tr>
+        `).join('');
+        templateHtml = getMinimalInvoiceHtml(inv, comp, client, minimalItems);
+      } else {
+        // default: classic DIN 5008
+        const classicItems = (inv.items || []).map((it, idx) => `
+          <tr style="border-bottom: 1px solid #f1f5f9;">
+            <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
+            <td style="padding: 10px 6px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
+            <td style="padding: 10px 6px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
+            <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(invoicePositionUnitPrice(it, priceMode))}</td>
+            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it, priceMode))}</td>
+          </tr>
+        `).join('');
+        templateHtml = getClassicInvoiceHtml(inv, comp, client, classicItems);
+      }
+
+      return templateHtml;
+    }
+
     async function previewDocument(kind, id) {
+      if (kind === 'dunning') return previewDunningLetter(id, activePreviewNotice);
       const version = ++paymentPreviewVersion;
       activePreviewInvoiceId = id;
       activePreviewKind = kind;
@@ -2785,45 +3040,7 @@
       const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || { name: DT('Kunde') };
       const comp = currentStore.company || {};
       const currentTpl = comp.invoice_template || 'classic';
-      // One VAT rate: say it once in the totals. Mixed rates: keep the per-line note.
-      const showLineVat = documentVatGroups(inv, comp).length > 1;
-
-      let templateHtml = '';
-      if (currentTpl === 'modern') {
-        const modernItems = (inv.items || []).map((it, idx) => `
-          <tr style="border-bottom: 1px solid #e2e8f0; ${idx % 2 === 1 ? 'background: #f8fafc;' : ''}">
-            <td style="padding: 10px 12px; text-align: center; color: #64748b;">${idx + 1}</td>
-            <td style="padding: 10px 12px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
-            <td style="padding: 10px 12px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
-            <td style="padding: 10px 12px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
-            <td style="padding: 10px 12px; text-align: right; font-weight: 600; color: #0f172a;">${formatPdfAmount(invoicePositionAmount(it))}</td>
-          </tr>
-        `).join('');
-        templateHtml = getModernInvoiceHtml(inv, comp, client, modernItems);
-      } else if (currentTpl === 'minimal') {
-        const minimalItems = (inv.items || []).map((it, idx) => `
-          <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 12px 0; color: #94a3b8;">${idx + 1}</td>
-            <td style="padding: 12px 0; font-weight: 500;">${invoicePositionDescription(it, comp, showLineVat)}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
-            <td style="padding: 12px 0; text-align: right; color: #64748b;">${formatPdfAmount(it.price || 0)}</td>
-            <td style="padding: 12px 0; text-align: right; font-weight: 500;">${formatPdfAmount(invoicePositionAmount(it))}</td>
-          </tr>
-        `).join('');
-        templateHtml = getMinimalInvoiceHtml(inv, comp, client, minimalItems);
-      } else {
-        // default: classic DIN 5008
-        const classicItems = (inv.items || []).map((it, idx) => `
-          <tr style="border-bottom: 1px solid #f1f5f9;">
-            <td style="padding: 10px 6px; text-align: center; color: #64748b;">${idx + 1}</td>
-            <td style="padding: 10px 6px;">${invoicePositionDescription(it, comp, showLineVat)}</td>
-            <td style="padding: 10px 6px; text-align: right;">${formatPdfQuantity(it.quantity)} ${esc(docUnit(it.unit_of_measure, it.quantity))}</td>
-            <td style="padding: 10px 6px; text-align: right;">${formatPdfAmount(it.price || 0)}</td>
-            <td style="padding: 10px 6px; text-align: right; font-weight: 600;">${formatPdfAmount(invoicePositionAmount(it))}</td>
-          </tr>
-        `).join('');
-        templateHtml = getClassicInvoiceHtml(inv, comp, client, classicItems);
-      }
+      let templateHtml = buildDocumentTemplateHtml(inv, comp, client);
 
       let paymentNotice = '';
       if (kind === 'invoice' && comp.show_payment_qr && inv.status !== 'paid' && inv.document_type !== 'credit_note' && invoiceDuePayable(inv) >= 0.01) {
@@ -2849,29 +3066,30 @@
       sheet.innerHTML = `
         <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; flex-wrap:wrap; gap:10px;">
           <div style="display:flex; align-items:center; gap:8px;">
-            <button class="btn btn-primary" onclick="window.print()">${T('🖨️ Jetzt Drucken (A4)')}</button>
+            <button class="btn btn-primary" onclick="window.print()">${icon('printer') + T('Jetzt Drucken (A4)')}</button>
             <button class="btn btn-secondary" onclick="window.rechly.exportPdf('${inv.id}')">${T('Als PDF speichern')}</button>
-            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">📎 ZUGFeRD (PDF)</button>` : ''}
-            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${T('📄 XRechnung (XML)')}</button>` : ''}
+            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportZugferd('${inv.id}')">${icon('paperclip')}ZUGFeRD (PDF)</button>` : ''}
+            ${kind === 'invoice' ? `<button class="btn btn-secondary" onclick="exportXRechnung('${inv.id}')">${icon('file') + T('XRechnung (XML)')}</button>` : ''}
             <span class="badge" id="preview-active-company">${T('Aktive Firma:')} ${esc(window.__activeCompanyName || currentStore.company?.name || '')}</span>
           </div>
           
           <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;">
-            <span style="font-size:12px; font-weight:600; color:#475569;">${T('🎨 Vorlage:')}</span>
-            <button class="btn btn-sm ${currentTpl === 'classic' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('classic')">🏛️ DIN 5008</button>
-            <button class="btn btn-sm ${currentTpl === 'modern' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('modern')">${T('💎 Modern')}</button>
-            <button class="btn btn-sm ${currentTpl === 'minimal' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('minimal')">${T('✨ Minimal')}</button>
+            <span style="font-size:12px; font-weight:600; color:#475569;">${icon('palette') + T('Vorlage:')}</span>
+            <button class="btn btn-sm ${currentTpl === 'classic' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('classic')">${icon('landmark')}DIN 5008</button>
+            <button class="btn btn-sm ${currentTpl === 'modern' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('modern')">${icon('layout') + T('Modern')}</button>
+            <button class="btn btn-sm ${currentTpl === 'minimal' ? 'btn-primary' : 'btn-secondary'}" onclick="setInvoiceTemplate('minimal')">${icon('sparkles') + T('Minimal')}</button>
           </div>
 
           <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;" role="group" aria-label="${T('Dokumentsprache')}">
-            <span style="font-size:12px; font-weight:600; color:#475569;">${T('🌐 Dokumentsprache:')}</span>
+            <span style="font-size:12px; font-weight:600; color:#475569;">${icon('globe') + T('Dokumentsprache:')}</span>
             <button class="btn btn-sm ${docLang === 'de' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'de'}" onclick="setDocumentLanguage('de')">Deutsch</button>
             <button class="btn btn-sm ${docLang === 'en' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'en'}" onclick="setDocumentLanguage('en')">English</button>
           </div>
 
-          <button class="btn btn-secondary" onclick="closePrintModal()">${T('Schließen ✕')}</button>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${icon('x') + T('Schließen')}</button>
         </div>
 
+        ${kind === 'invoice' ? dunningPreviewNote(inv) : ''}${kind !== 'offer' && isInvoiceLocked(inv) ? `<p class="no-print locked-invoice-note" role="note">${icon('lock')}${T(LOCKED_INVOICE_HINT)}${inv.document_type !== 'credit_note' ? ` <button class="btn btn-secondary btn-sm" onclick="closePrintModal(); createCreditNoteFromInvoice('${inv.id}')">${icon('undo') + T('Gutschrift erstellen')}</button>` : ''}</p>` : ''}
         ${paymentNotice}${templateHtml}
       `;
 
@@ -2915,6 +3133,11 @@
     async function changeUiLanguage(lang) {
       const next = lang === 'en' ? 'en' : 'de';
       if (next === RechlyI18n.uiLanguage) return;
+      if (!confirmDiscardSettings()) {
+        const select = document.getElementById('set-ui-language');
+        if (select) select.value = RechlyI18n.uiLanguage;
+        return;
+      }
       try {
         await window.rechly.setLanguages({ ui: next });
       } catch (err) {
@@ -2922,6 +3145,298 @@
         return;
       }
       window.location.reload();
+    }
+
+    // ─── Mahnwesen (payment reminders), as on the web ───
+    // Up to three letters per overdue invoice: Zahlungserinnerung, 1. Mahnung, 2. Mahnung.
+    // They are stored with the invoice (dunning_notices) and printed as DIN 5008 letters.
+    const DUNNING_TITLES = { 1: 'Zahlungserinnerung', 2: '1. Mahnung', 3: '2. Mahnung' };
+    const DUNNING_BODIES = {
+      1: 'sicherlich ist es Ihrer Aufmerksamkeit entgangen, dass die unten aufgeführte Rechnung noch offen ist. Wir bitten Sie, den Betrag innerhalb von 14 Tagen zu begleichen. Sollte sich Ihre Zahlung mit diesem Schreiben überschnitten haben, betrachten Sie diese Erinnerung bitte als gegenstandslos.',
+      2: 'trotz unserer Zahlungserinnerung konnten wir bislang keinen Zahlungseingang zur unten aufgeführten Rechnung feststellen. Wir fordern Sie hiermit auf, den offenen Betrag zuzüglich Mahngebühr innerhalb von 10 Tagen zu begleichen.',
+      3: 'leider ist die unten aufgeführte Rechnung trotz mehrfacher Aufforderung weiterhin offen. Wir fordern Sie letztmalig auf, den Gesamtbetrag innerhalb von 7 Tagen zu begleichen. Nach Ablauf dieser Frist behalten wir uns rechtliche Schritte sowie die Berechnung von Verzugszinsen gemäß § 288 BGB vor.',
+    };
+    const DUNNING_DEFAULT_FEES = { 1: 0, 2: 5, 3: 10 };
+    let dunningInvoiceId = null;
+    let activePreviewNotice = null;
+
+    function dunningLevel(inv) {
+      return (inv?.dunning_notices || []).reduce((max, n) => Math.max(max, Number(n.level) || 0), 0);
+    }
+    function canDun(inv) {
+      return Boolean(inv) && isOverdue(inv) && dunningLevel(inv) < 3;
+    }
+    function dunningDaysOverdue(inv) {
+      const due = Date.parse(`${inv?.due_date}T00:00:00Z`);
+      const today = Date.parse(`${localToday()}T00:00:00Z`);
+      return Number.isNaN(due) ? 0 : Math.max(0, Math.round((today - due) / 86400000));
+    }
+    /** Small line under the status: the last reminder sent. */
+    function dunningStatusLine(inv) {
+      const level = dunningLevel(inv);
+      return level ? `<span class="cell-sub dunning-level">${icon('mail')}${T(DUNNING_TITLES[level])}</span>` : '';
+    }
+    /**
+     * Row buttons for the invoice list: PDF plus the one next step for this status;
+     * everything else sits in the "Mehr" menu (ui/rowMenu.js).
+     */
+    function invoiceRowActions(inv) {
+      const id = inv.id;
+      const isCredit = inv.document_type === 'credit_note';
+      const status = normalizeInvoiceStatus(inv.status);
+      const btn = (label, action, iconName, cls = 'btn-secondary', title = '') =>
+        `<button class="btn ${cls} btn-sm"${title ? ` title="${esc(title)}"` : ''} onclick="${action}">${iconName ? icon(iconName) : ''}${esc(label)}</button>`;
+      const visible = [btn('PDF', `previewInvoice('${id}')`, 'file')];
+      const menu = [];
+      const markPaid = { label: T('Als bezahlt'), icon: 'check', action: `setInvoiceStatus('${id}', 'paid')` };
+      const creditNote = { label: T('Gutschrift'), icon: 'undo', action: `createCreditNoteFromInvoice('${id}')` };
+      let creditShown = false;
+      if (status === 'draft') {
+        visible.push(btn(T('Bearbeiten'), `editInvoice('${id}')`, 'edit'));
+      } else if (!isCredit && canDun(inv)) {
+        visible.push(dunningActionButton(inv));
+        menu.push(markPaid);
+      } else if (!isCredit && status === 'sent') {
+        visible.push(btn(T('Als bezahlt'), `setInvoiceStatus('${id}', 'paid')`, 'check'));
+      } else if (!isCredit && status === 'paid') {
+        visible.push(btn(T('Gutschrift'), `createCreditNoteFromInvoice('${id}')`, 'undo', 'btn-secondary', T('Gutschrift zu dieser Rechnung erstellen')));
+        creditShown = true;
+      }
+      menu.push({ label: 'ZUGFeRD (PDF)', icon: 'paperclip', action: `exportZugferd('${id}')` });
+      menu.push({ label: T('XRechnung (XML)'), icon: 'code', action: `exportXRechnung('${id}')` });
+      if (!isCredit && !creditShown) menu.push(creditNote);
+      menu.push({ label: T('Duplizieren'), icon: 'copy', action: `duplicateInvoice('${id}')` });
+      if (!isInvoiceLocked(inv)) menu.push({ label: T('Löschen'), icon: 'trash', action: `deleteInvoice('${id}')`, danger: true });
+      return visible.join('') + window.RechlyRowMenu.html(menu, T('Weitere Aktionen für {0}', [inv.invoice_number || T('Ohne Nummer')]));
+    }
+
+    /** Row buttons for the offer list: PDF plus the next step; the rest in the "Mehr" menu. */
+    function offerRowActions(offer) {
+      const id = offer.id;
+      const converted = offer.status === 'converted';
+      const visible = [`<button class="btn btn-secondary btn-sm" onclick="previewOffer('${id}')">${icon('file')}PDF</button>`];
+      const menu = [];
+      const edit = { label: T('Bearbeiten'), icon: 'edit', action: `editOffer('${id}')` };
+      const convert = { label: T('In Rechnung umwandeln'), icon: 'receipt', action: `convertOffer('${id}')` };
+      if (!converted && offer.status === 'accepted') {
+        visible.push(`<button class="btn btn-primary btn-sm" onclick="${convert.action}">${icon('receipt')}${esc(convert.label)}</button>`);
+        menu.push(edit);
+      } else if (!converted) {
+        visible.push(`<button class="btn btn-secondary btn-sm" onclick="${edit.action}">${icon('edit')}${esc(edit.label)}</button>`);
+        menu.push(convert);
+      }
+      menu.push({ label: T('Löschen'), icon: 'trash', action: `deleteOffer('${id}')`, danger: true });
+      return visible.join('') + window.RechlyRowMenu.html(menu, T('Weitere Aktionen für {0}', [offer.offer_number || offer.id]));
+    }
+
+    function dunningActionButton(inv) {
+      if (!canDun(inv)) return '';
+      const next = dunningLevel(inv) + 1;
+      return `<button class="btn btn-secondary btn-sm" title="${T('{0} zu dieser Rechnung erstellen', [T(DUNNING_TITLES[next])])}" onclick="openDunningModal('${inv.id}')">${icon('mail')}${T(DUNNING_TITLES[next])}</button>`;
+    }
+
+    function openDunningModal(id) {
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      if (!canDun(inv)) {
+        showToast(T('Mahnungen gibt es nur für offene, überfällige Rechnungen.'), 'warning');
+        return;
+      }
+      dunningInvoiceId = id;
+      const next = dunningLevel(inv) + 1;
+      document.getElementById('modal-dunning-title').textContent = T('{0} erstellen', [T(DUNNING_TITLES[next])]);
+      document.getElementById('modal-dunning-info').textContent = T('Rechnung {0}, {1} Tage überfällig, offen: {2}. Das Schreiben bekommt eine fortlaufende Nummer. Die Mahngebühr wird zum offenen Betrag addiert, auch im GiroCode.', [inv.invoice_number || '', dunningDaysOverdue(inv), money(invoiceDuePayable(inv))]);
+      document.getElementById('modal-dunning-fee').value = String(DUNNING_DEFAULT_FEES[next]).replace('.', ',');
+      document.getElementById('modal-dunning-notes').value = '';
+      document.getElementById('modal-dunning-save').disabled = false;
+      document.getElementById('modal-dunning').style.display = 'flex';
+      document.getElementById('modal-dunning-fee').focus();
+    }
+
+    async function submitDunningNotice() {
+      const id = dunningInvoiceId;
+      const feeText = document.getElementById('modal-dunning-fee').value.trim();
+      const fee = feeText ? parseDecimalInput(feeText) : 0;
+      if (!Number.isFinite(fee) || fee < 0 || fee > 1000) {
+        document.getElementById('modal-dunning-fee').focus();
+        return showToast(T('Mahngebühr: Bitte einen Betrag von 0 bis {0} € eingeben.', [1000]), 'error');
+      }
+      const notes = document.getElementById('modal-dunning-notes').value;
+      const save = document.getElementById('modal-dunning-save');
+      save.disabled = true;
+      try {
+        const notice = await window.rechly.createDunningNotice(id, { fee, notes });
+        currentStore = await window.rechly.getStore();
+        closeModal('modal-dunning');
+        showToast(T('{0} {1} erstellt.', [T(DUNNING_TITLES[notice.level]), notice.notice_number]));
+        if (currentView === 'invoices' || currentView === 'dashboard') showView(currentView);
+        await previewDunningLetter(id, notice.notice_number);
+      } catch (err) {
+        showToast(err?.message || T('Mahnung konnte nicht erstellt werden.'), 'error');
+      } finally {
+        save.disabled = false;
+      }
+    }
+
+    /** DIN 5008 letter for one notice, in the document language. */
+    function getDunningLetterHtml(inv, notice, comp, client) {
+      const letterComp = { ...comp, show_rechly_credit: false };
+      const level = Number(notice.level) || 1;
+      const title = DT(DUNNING_TITLES[level] || DUNNING_TITLES[1]);
+      const open = invoiceDuePayable(inv);
+      const fee = Number(notice.fee) || 0;
+      const total = pdfRoundCents(open + fee);
+      const foreignCountry = formatForeignCountry(client.country);
+      const returnAddressRaw = [comp.name || DT('Meine Firma'), comp.address_line1 || '', `${comp.postal_code || ''} ${comp.city || ''}`.trim()].filter(Boolean).join(' • ');
+      const info = [
+        [DT('Mahnungs-Nr.'), esc(notice.notice_number), true],
+        [DT('Datum'), esc(dateLabel(notice.issue_date))],
+        [DT('Rechnungs-Nr.'), esc(inv.invoice_number || '')],
+        [DT('Rechnungsdatum'), esc(dateLabel(inv.issue_date))],
+      ];
+      const cell = 'padding: 6px; border-bottom: 1px solid #e2e8f0;';
+      return `
+        <div class="din5008-document dunning-letter" style="--din5008-footer-space: ${classicFooterSpaceMm(classicFooterLines(letterComp))}mm;">
+          <table class="din5008-page-frame">
+            <tbody>
+              <tr>
+                <td>
+${classicLetterheadHtml(letterComp)}
+                  <div class="din5008-header-row">
+                    <div class="din5008-address-zone">
+                      <div class="din5008-return-address${returnAddressRaw.length > 62 ? ' compact' : ''}">${esc(returnAddressRaw)}</div>
+                      <div style="font-size: 10.5pt; color: #0f172a; line-height: 1.4;">
+                        <b>${esc(client.name || DT('Kunde'))}</b><br>
+                        ${client.contact_person ? `${esc(client.contact_person)}<br>` : ''}
+                        ${esc(client.address_line1 || '')}<br>
+                        ${client.address_line2 ? `${esc(client.address_line2)}<br>` : ''}
+                        ${esc(client.postal_code || '')} ${esc(client.city || '')}
+                        ${foreignCountry ? `<br>${esc(foreignCountry)}` : ''}
+                      </div>
+                    </div>
+                    <div class="din5008-info-block">
+                      <table class="din5008-info-table" style="width: 100%; font-size: 8.5pt; border-collapse: collapse; table-layout: fixed;">
+                        <colgroup><col style="width: 27mm;"><col></colgroup>
+                        ${info.map(([label, value, strong]) => `<tr>
+                          <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${label}:</td>
+                          <td style="${strong ? 'font-weight: 700; ' : ''}text-align: right; padding: 2px 0; vertical-align: top; overflow-wrap: anywhere;">${value}</td>
+                        </tr>`).join('')}
+                      </table>
+                    </div>
+                  </div>
+
+                  <h1 style="font-size: 15pt; font-weight: 800; color: ${docTitleColor(comp, '#0f172a')}; margin: 0 0 14px 0;">${title}</h1>
+                  <div style="font-size: 10pt; color: #1e293b; line-height: 1.5;">
+                    <p style="margin: 0 0 10px 0;">${DT('Sehr geehrte Damen und Herren,')}</p>
+                    <p style="margin: 0 0 14px 0;">${DT(DUNNING_BODIES[level] || DUNNING_BODIES[1])}</p>
+                  </div>
+
+                  <table class="dunning-table" style="width: 100%; border-collapse: collapse; font-size: 9.5pt; margin-bottom: 16px; break-inside: avoid;">
+                    <thead>
+                      <tr style="border-top: 1.5px solid #0f172a; border-bottom: 1.5px solid #0f172a; background: #f8fafc; font-size: 9pt;">
+                        <th style="padding: 7px 6px; text-align: left;">${DT('Rechnung')}</th>
+                        <th style="padding: 7px 6px; text-align: left;">${DT('Rechnungsdatum')}</th>
+                        <th style="padding: 7px 6px; text-align: left;">${DT('Fällig seit')}</th>
+                        <th style="padding: 7px 6px; text-align: right;">${DT('Betrag')}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td style="${cell}">${esc(inv.invoice_number || '')}</td>
+                        <td style="${cell}">${esc(dateLabel(inv.issue_date))}</td>
+                        <td style="${cell}">${esc(dateLabel(inv.due_date))} (${DT('{0} Tage', [Number(notice.days_overdue) || 0])})</td>
+                        <td style="${cell} text-align: right;">${formatPdfAmount(open)}</td>
+                      </tr>
+                      ${fee > 0 ? `<tr>
+                        <td style="${cell}" colspan="3">${DT('Mahngebühr')}</td>
+                        <td style="${cell} text-align: right;">${formatPdfAmount(fee)}</td>
+                      </tr>` : ''}
+                      <tr style="font-weight: 800; font-size: 10.5pt;">
+                        <td style="padding: 7px 6px; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a;" colspan="3">${DT('Offener Gesamtbetrag')}</td>
+                        <td style="padding: 7px 6px; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; text-align: right;">${formatPdfAmount(total)}</td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  <div class="din5008-payment-box" style="margin-bottom: 16px; background: #f8fafc; border-left: 3px solid ${docAccent(comp)}; padding: 10px 12px; font-size: 9pt; color: #334155; break-inside: avoid;">
+                    ${DT('Bitte überweisen Sie den offenen Gesamtbetrag unter Angabe der Rechnungsnummer')} <b>${esc(inv.invoice_number || '')}</b> ${DT('auf das unten genannte Konto.')}
+                  </div>
+                  ${notice.notes ? `<p style="font-size: 10pt; color: #1e293b; margin: 0 0 14px 0;">${formatIntroHtml(notice.notes)}</p>` : ''}
+                  <div class="print-qr-anchor"></div>
+                  <p style="font-size: 10pt; color: #1e293b; margin: 0 0 18px 0; break-inside: avoid;">${DT('Mit freundlichen Grüßen')}<br>${esc(comp.name || '')}</p>
+                </td>
+              </tr>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td><div class="din5008-footer-spacer"></div></td>
+              </tr>
+            </tfoot>
+          </table>
+${classicFooterHtml(letterComp)}
+        </div>
+      `;
+    }
+
+    async function previewDunningLetter(id, noticeNumber) {
+      const version = ++paymentPreviewVersion;
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      const notice = (inv?.dunning_notices || []).find(n => n.notice_number === noticeNumber);
+      if (!inv || !notice) {
+        showToast(T('Mahnung nicht gefunden.'), 'error');
+        return;
+      }
+      activePreviewInvoiceId = id;
+      activePreviewKind = 'dunning';
+      activePreviewNotice = noticeNumber;
+      const comp = currentStore.company || {};
+      const client = (currentStore.clients || []).find(c => c.id === inv.client_id) || {};
+      let html = getDunningLetterHtml(inv, notice, comp, client);
+      let paymentNotice = '';
+      if (comp.show_payment_qr) {
+        try {
+          const qr = await window.rechly.getInvoicePaymentQr(id, noticeNumber);
+          if (qr) html = html.replace('<div class="print-qr-anchor"></div>', `<section class="invoice-payment-qr" style="display:flex;align-items:center;gap:18px;break-inside:avoid;margin:4px 0 18px"><img src="${qr}" width="120" height="120" alt="${DT('GiroCode für die Überweisung')}"><div style="font-size:10pt"><b>${DT('Einfach per Banking-App bezahlen')}</b><p>${DT('GiroCode scannen und Überweisungsdaten prüfen.')}</p></div></section>`);
+          else paymentNotice = '<p class="no-print" role="status">' + T('Kein GiroCode: Bitte Kontoinhaber, IBAN, BIC, Betrag und Rechnungsnummer in den Einstellungen bzw. der Rechnung prüfen.') + '</p>';
+        } catch {
+          paymentNotice = '<p class="no-print" role="alert">' + T('Der GiroCode konnte nicht erstellt werden. Schließen Sie die Vorschau und versuchen Sie es erneut.') + '</p>';
+        }
+      }
+      if (version !== paymentPreviewVersion) return;
+      const docLang = RechlyI18n.documentLanguage || 'de';
+      document.getElementById('print-sheet-content').innerHTML = `
+        <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; flex-wrap:wrap; gap:10px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-primary" onclick="window.print()">${icon('printer') + T('Jetzt Drucken (A4)')}</button>
+            <button class="btn btn-secondary" onclick="exportDunningPdf('${inv.id}', '${esc(noticeNumber)}')">${T('Als PDF speichern')}</button>
+            <button class="btn btn-secondary" onclick="previewInvoice('${inv.id}')">${T('Zur Rechnung {0}', [esc(inv.invoice_number || '')])}</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:6px; background:#f1f5f9; padding:4px 8px; border-radius:8px;" role="group" aria-label="${T('Dokumentsprache')}">
+            <span style="font-size:12px; font-weight:600; color:#475569;">${icon('globe') + T('Dokumentsprache:')}</span>
+            <button class="btn btn-sm ${docLang === 'de' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'de'}" onclick="setDocumentLanguage('de')">Deutsch</button>
+            <button class="btn btn-sm ${docLang === 'en' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${docLang === 'en'}" onclick="setDocumentLanguage('en')">English</button>
+          </div>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${icon('x') + T('Schließen')}</button>
+        </div>
+        ${paymentNotice}${html}
+      `;
+      document.getElementById('print-modal').style.display = 'flex';
+    }
+
+    async function exportDunningPdf(id, noticeNumber) {
+      try {
+        const res = await window.rechly.exportPdf(id, noticeNumber);
+        if (res?.success) showToast(T('PDF gespeichert.'));
+      } catch (err) {
+        showToast(err?.message || T('PDF-Export fehlgeschlagen.'), 'error');
+      }
+    }
+
+    /** Reminders of an invoice, listed above its preview. */
+    function dunningPreviewNote(inv) {
+      const notices = inv?.dunning_notices || [];
+      if (!notices.length && !canDun(inv)) return '';
+      const items = notices.map(n => `<span class="dunning-chip">${T(DUNNING_TITLES[n.level] || DUNNING_TITLES[1])} ${esc(n.notice_number)} · ${esc(dateLabel(n.issue_date))} <button class="btn btn-secondary btn-sm" onclick="previewDunningLetter('${inv.id}', '${esc(n.notice_number)}')">${T('Anzeigen')}</button></span>`).join('');
+      return `<div class="no-print dunning-note" role="note"><b>${icon('mail')}${T('Mahnwesen')}</b>${items || `<span>${T('Diese Rechnung ist überfällig ({0} Tage).', [dunningDaysOverdue(inv)])}</span>`}${dunningActionButton(inv)}</div>`;
     }
 
     function closePrintModal() {
@@ -2934,14 +3449,15 @@
       const clients = currentStore.clients || [];
       const rows = clients.map(c => `
         <tr>
-          <td><b>${c.name}</b></td>
-          <td>${c.contact_person || '-'}</td>
-          <td>${c.city || '-'}</td>
-          <td>${c.email || '-'}</td>
-          <td>${c.leitweg_id || '-'}</td>
-          <td style="display:flex; gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="editClient('${c.id}')">${T('✏️ Bearbeiten')}</button>
-            <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteClient('${c.id}')">${T('Löschen')}</button>
+          <td><b>${esc(c.name)}</b>${c.contact_person ? `<span class="cell-sub">${esc(c.contact_person)}</span>` : ''}</td>
+          <td>${esc(c.city || '—')}</td>
+          <td>${esc(c.email || '—')}</td>
+          <td>${esc(c.leitweg_id || '—')}</td>
+          <td>
+            <div class="row-actions">
+              <button class="btn btn-secondary btn-sm" onclick="editClient('${esc(c.id)}')">${icon('edit') + T('Bearbeiten')}</button>
+              <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444" title="${esc(T('Kunde {0} löschen', [c.name || '']))}" aria-label="${esc(T('Kunde {0} löschen', [c.name || '']))}" onclick="deleteClient('${esc(c.id)}')">${icon('trash')}</button>
+            </div>
           </td>
         </tr>
       `).join('');
@@ -2949,19 +3465,19 @@
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Kundenstamm (Lokal)')}</div>
-            <div class="page-subtitle">${T('Verwalte deine Geschäftskunden und E-Rechnungs-Empfänger.')}</div>
+            <div class="page-title">${T('Kunden')}</div>
+            <div class="page-subtitle">${T('Verwalten Sie Ihre Geschäftskunden und E-Rechnungs-Empfänger.')}</div>
           </div>
           <div style="display:flex; gap:8px;">
-            <button class="btn btn-secondary" onclick="openMigrationWizard('lexoffice')">${T('🔄 Kunden importieren')}</button>
+            <button class="btn btn-secondary" onclick="openMigrationWizard('lexoffice')">${icon('refresh') + T('Kunden importieren')}</button>
             <button class="btn btn-primary" onclick="showNewClientModal()">${T('+ Neuer Kunde')}</button>
           </div>
         </div>
         <div class="card">
-          <table>
-            <thead><tr><th>${T('Name')}</th><th>${T('Ansprechpartner')}</th><th>${T('Ort')}</th><th>${T('E-Mail')}</th><th>${T('Leitweg-ID')}</th><th>${T('Aktionen')}</th></tr></thead>
-            <tbody>${rows || ('<tr><td colspan="6" style="text-align:center; padding:24px;">' + T('Keine Kunden gespeichert. Klicke auf "+ Neuer Kunde".') + '</td></tr>')}</tbody>
-          </table>
+          <div class="table-scroll"><table>
+            <thead><tr><th>${T('Name / Ansprechpartner')}</th><th>${T('Ort')}</th><th>${T('E-Mail')}</th><th>${T('Leitweg-ID')}</th><th>${T('Aktionen')}</th></tr></thead>
+            <tbody>${rows || ('<tr><td colspan="5" style="text-align:center; padding:24px;">' + T('Keine Kunden gespeichert. Klicken Sie auf "+ Neuer Kunde".') + '</td></tr>')}</tbody>
+          </table></div>
         </div>
       `;
     }
@@ -3149,16 +3665,17 @@
           <td style="width:36px; text-align:center;">
             <input type="checkbox" class="prod-select-cb" data-id="${esc(p.id)}" aria-label="${T('{0} auswählen', [esc(p.name)])}" ${selectedProductIds.has(p.id) ? 'checked' : ''} onchange="toggleProductSelection('${esc(p.id)}', this.checked)">
           </td>
-          <td><b>${esc(p.name)}</b></td>
-          <td>${esc(p.description || '-')}</td>
-          <td>${(p.price || 0).toFixed(2)} €</td>
-          <td>${p.tax_rate_percent}%</td>
-          <td>${esc(p.unit_of_measure)}</td>
+          <td><b>${esc(p.name)}</b>${p.description ? `<span class="cell-sub">${esc(p.description)}</span>` : ''}</td>
+          <td class="numeric">${money(p.price)}</td>
+          <td class="numeric">${esc(String(p.tax_rate_percent ?? '').replace('.', ','))} %</td>
+          <td>${esc(p.unit_of_measure || '—')}</td>
           <td>
-            <div style="display:flex; gap:6px; flex-wrap:wrap;">
-              <button class="btn btn-secondary btn-sm" onclick="editProduct('${esc(p.id)}')">${T('✏️ Bearbeiten')}</button>
-              <button class="btn btn-secondary btn-sm" title="${T('Leistung duplizieren')}" onclick="duplicateProduct('${esc(p.id)}')">${T('📋 Duplizieren')}</button>
-              <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteProduct('${esc(p.id)}')">${T('Löschen')}</button>
+            <div class="row-actions">
+              <button class="btn btn-secondary btn-sm" onclick="editProduct('${esc(p.id)}')">${icon('edit') + T('Bearbeiten')}</button>
+              ${window.RechlyRowMenu.html([
+                { label: T('Duplizieren'), icon: 'copy', action: `duplicateProduct('${p.id}')` },
+                { label: T('Löschen'), icon: 'trash', action: `deleteProduct('${p.id}')`, danger: true },
+              ], T('Weitere Aktionen für {0}', [p.name || '']))}
             </div>
           </td>
         </tr>
@@ -3167,34 +3684,33 @@
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Produkte & Dienstleistungen')}</div>
-            <div class="page-subtitle">${T('Verwalte Artikel und wiederkehrende Stundensätze.')}</div>
+            <div class="page-title">${T('Leistungen & Artikel')}</div>
+            <div class="page-subtitle">${T('Verwalten Sie Artikel und wiederkehrende Stundensätze.')}</div>
           </div>
           <button class="btn btn-primary" onclick="showNewProductModal()">${T('+ Neues Produkt')}</button>
         </div>
         <div id="products-bulk-bar" class="card" style="display:${selectedProductIds.size > 0 ? 'flex' : 'none'}; justify-content:space-between; align-items:center; gap:12px; padding:12px 16px; margin-bottom:14px; background:#f8fafc;">
           <span id="products-selected-count" style="font-size:13px; font-weight:600; color:#334155;">${T('{0} ausgewählt', [selectedProductIds.size])}</span>
           <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
-            <button class="btn btn-secondary btn-sm" onclick="duplicateSelectedProducts()">${T('📋 Ausgewählte duplizieren')}</button>
+            <button class="btn btn-secondary btn-sm" onclick="duplicateSelectedProducts()">${icon('copy') + T('Ausgewählte duplizieren')}</button>
             <button class="btn btn-danger-outline btn-sm" onclick="deleteSelectedProducts()">${T('Ausgewählte löschen')}</button>
             <button class="btn btn-secondary btn-sm" onclick="clearProductSelection()">${T('Auswahl aufheben')}</button>
           </div>
         </div>
         <div class="card">
-          <table>
+          <div class="table-scroll"><table>
             <thead>
               <tr>
                 <th style="width:36px; text-align:center;"><input type="checkbox" id="prod-select-all" aria-label="${T('Alle Leistungen auswählen')}" ${allSelected ? 'checked' : ''} onchange="toggleAllProducts(this.checked)"></th>
                 <th>${T('Bezeichnung')}</th>
-                <th>${T('Beschreibung')}</th>
-                <th>${T('Preis')}</th>
-                <th>${T('MwSt')}</th>
+                <th class="numeric">${T('Preis')}</th>
+                <th class="numeric">${T('MwSt')}</th>
                 <th>${T('Einheit')}</th>
                 <th>${T('Aktionen')}</th>
               </tr>
             </thead>
-            <tbody>${rows || ('<tr><td colspan="7" style="text-align:center; padding:24px;">' + T('Keine Produkte hinterlegt.') + '</td></tr>')}</tbody>
-          </table>
+            <tbody>${rows || ('<tr><td colspan="6" style="text-align:center; padding:24px;">' + T('Keine Produkte hinterlegt.') + '</td></tr>')}</tbody>
+          </table></div>
         </div>
       `;
       updateProductBulkBar();
@@ -3299,7 +3815,7 @@
       document.getElementById('modal-product-desc').value = '';
       document.getElementById('modal-product-price').value = '100.00';
       document.getElementById('modal-product-unit').value = T('Stunde');
-      document.getElementById('modal-product-vat').value = '19';
+      setVatSelect('modal-product-vat', 19);
       document.getElementById('modal-product').style.display = 'flex';
     }
 
@@ -3313,7 +3829,7 @@
       document.getElementById('modal-product-desc').value = p.description || '';
       document.getElementById('modal-product-price').value = p.price !== undefined ? p.price : 0;
       document.getElementById('modal-product-unit').value = p.unit_of_measure || T('Stunde');
-      document.getElementById('modal-product-vat').value = p.tax_rate_percent !== undefined ? p.tax_rate_percent : 19;
+      setVatSelect('modal-product-vat', p.tax_rate_percent !== undefined ? p.tax_rate_percent : 19);
       document.getElementById('modal-product').style.display = 'flex';
     }
 
@@ -3324,7 +3840,8 @@
       const price = parseDecimalInput(document.getElementById('modal-product-price').value);
       if (!Number.isFinite(price) || price < 0) return showToast(T('Bitte geben Sie einen gültigen, nicht negativen Preis ein.'), 'error');
       const unit_of_measure = document.getElementById('modal-product-unit').value;
-      const tax_rate_percent = parseDecimalInput(document.getElementById('modal-product-vat').value) || 0;
+      const tax_rate_percent = readVatSelect('modal-product-vat');
+      if (tax_rate_percent === null) return showToast(T('Bitte einen Steuersatz von 0 bis 100 % mit höchstens zwei Nachkommastellen eingeben.'), 'error');
 
       const productData = { name, description, price, unit_of_measure, tax_rate_percent };
       try {
@@ -3398,20 +3915,16 @@
       const rows = offers.map(o => {
         const client = clients.find(c => c.id === o.client_id) || { name: T('Unbekannter Kunde') };
         const converted = o.status === 'converted';
-        const expired = !converted && o.valid_until && o.valid_until < new Date().toISOString().slice(0, 10);
+        const expired = !converted && o.valid_until && o.valid_until < localToday();
         return `
           <tr>
-            <td><b>${esc(o.offer_number || o.id)}</b></td>
-            <td>${esc(client.name)}</td>
-            <td>${dateLabel(o.issue_date)}</td>
+            <td><b>${esc(o.offer_number || o.id)}</b><span class="cell-sub">${esc(client.name)}</span></td>
+            <td class="col-issue">${dateLabel(o.issue_date)}</td>
             <td style="${expired ? 'color:#dc2626; font-weight:600;' : ''}" title="${expired ? T('Gültigkeit abgelaufen') : ''}">${dateLabel(o.valid_until)}</td>
-            <td><b>${(o.total_gross || 0).toFixed(2)} €</b></td>
+            <td><b>${money(o.total_gross)}</b></td>
             <td>${offerStatusSelect(o)}</td>
             <td>
-              ${converted ? '' : `<button class="btn btn-secondary btn-sm" onclick="editOffer('${o.id}')">${T('✏️ Bearbeiten')}</button>`}
-              <button class="btn btn-secondary btn-sm" onclick="previewOffer('${o.id}')">${T('Drucken / PDF')}</button>
-              ${converted ? '' : `<button class="btn btn-primary btn-sm" onclick="convertOffer('${o.id}')">${T('In Rechnung umwandeln')}</button>`}
-              <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteOffer('${o.id}')">${T('Löschen')}</button>
+              <div class="row-actions">${offerRowActions(o)}</div>
             </td>
           </tr>
         `;
@@ -3421,22 +3934,22 @@
         <div class="page-header">
           <div>
             <div class="page-title">${T('Angebote & Kostenvoranschläge')}</div>
-            <div class="page-subtitle">${T('Angebote erstellen, als PDF versenden und nach Annahme in 1 Klick in eine GoBD-Rechnung umwandeln.')}</div>
+            <div class="page-subtitle">${T('Angebote erstellen, als PDF versenden und nach Annahme mit einem Klick in eine Rechnung umwandeln.')}</div>
           </div>
-          <button class="btn btn-primary" onclick="createNewOffer()">${T('➕ Neues Angebot')}</button>
+          <button class="btn btn-primary" onclick="createNewOffer()">${icon('plus') + T('Neues Angebot')}</button>
         </div>
         <div class="card">
           ${offers.length === 0 ? `
             <div style="text-align:center; padding: 36px 20px;">
-              <div style="font-size:32px; margin-bottom:8px;">📝</div>
+              <div class="empty-state-icon">${icon('file')}</div>
               <div style="font-weight:700; font-size:15px; margin-bottom:4px;">${T('Noch keine Angebote')}</div>
               <p style="color:#64748b; font-size:13px; margin-bottom:16px;">${T('Erstellen Sie Ihr erstes Angebot mit Positionen aus Ihren Leistungen & Artikeln.')}</p>
-              <button class="btn btn-primary" onclick="createNewOffer()">${T('➕ Neues Angebot erstellen')}</button>
+              <button class="btn btn-primary" onclick="createNewOffer()">${icon('plus') + T('Neues Angebot erstellen')}</button>
             </div>` : `
-            <table>
-              <thead><tr><th>${T('Nr.')}</th><th>${T('Kunde')}</th><th>${T('Datum')}</th><th>${T('Gültig bis')}</th><th>${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead>
+            <div class="table-scroll"><table>
+              <thead><tr><th>${T('Angebot / Kunde')}</th><th class="col-issue">${T('Datum')}</th><th>${T('Gültig bis')}</th><th>${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead>
               <tbody>${rows}</tbody>
-            </table>`}
+            </table></div>`}
         </div>
       `;
     }
@@ -3466,13 +3979,15 @@
       const exps = currentStore.expenses || [];
       const rows = exps.map(e => `
         <tr>
-          <td><b>${esc(e.vendor_name || '-')}</b>${e.project_id ? `<span class="cell-sub">${esc(currentStore.business?.projects.find(p=>p.id===e.project_id)?.name || T('Projekt'))}</span>` : ''}</td>
-          <td>${esc(e.category ? T(e.category) : '-')}</td>
-          <td>${esc(e.date || '-')}</td>
-          <td><b>${(e.amount_gross || 0).toFixed(2)} €</b></td>
-          <td style="display:flex; gap:6px;">
-            <button class="btn btn-secondary btn-sm" onclick="editExpense('${e.id}')">${T('✏️ Bearbeiten')}</button>
-            <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="deleteExpense('${e.id}')">✕</button>
+          <td><b>${esc(e.vendor_name || '—')}</b>${e.description ? `<span class="cell-sub">${esc(e.description)}</span>` : ''}${e.project_id ? `<span class="cell-sub">${esc(currentStore.business?.projects.find(p=>p.id===e.project_id)?.name || T('Projekt'))}</span>` : ''}</td>
+          <td>${esc(e.category ? T(e.category) : '—')}</td>
+          <td>${dateLabel(e.date)}</td>
+          <td class="numeric">${money(e.amount_gross)}</td>
+          <td>
+            <div class="row-actions">
+              <button class="btn btn-secondary btn-sm" onclick="editExpense('${esc(e.id)}')">${icon('edit') + T('Bearbeiten')}</button>
+              <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444" title="${T('Ausgabe löschen')}" aria-label="${T('Ausgabe löschen')}" onclick="deleteExpense('${esc(e.id)}')">${icon('trash')}</button>
+            </div>
           </td>
         </tr>
       `).join('');
@@ -3480,16 +3995,16 @@
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Ausgaben & Belege (Lokal)')}</div>
-            <div class="page-subtitle">${T('Erfasse Belege und Betriebsausgaben für die Steuererklärung.')}</div>
+            <div class="page-title">${T('Ausgaben & Belege')}</div>
+            <div class="page-subtitle">${T('Erfassen Sie Belege und Betriebsausgaben für die Steuererklärung.')}</div>
           </div>
           <button class="btn btn-primary" onclick="showNewExpenseModal()">${T('+ Beleg erfassen')}</button>
         </div>
         <div class="card">
-          <table>
-            <thead><tr><th>${T('Lieferant')}</th><th>${T('Kategorie')}</th><th>${T('Datum')}</th><th>${T('Betrag')}</th><th>${T('Aktionen')}</th></tr></thead>
+          <div class="table-scroll"><table>
+            <thead><tr><th>${T('Lieferant / Beschreibung')}</th><th>${T('Kategorie')}</th><th>${T('Datum')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Aktionen')}</th></tr></thead>
             <tbody>${rows || ('<tr><td colspan="5" style="text-align:center; padding:24px;">' + T('Keine Ausgaben erfasst.') + '</td></tr>')}</tbody>
-          </table>
+          </table></div>
         </div>
       `;
     }
@@ -3500,14 +4015,61 @@
       select.value = projectId;
     }
 
+    // ─── VAT rate selects (products, expenses) ───
+    // Fixed German rates plus "Anderer Satz …" for any rate from 0 to 100 % (e.g. 20 for
+    // Austrian VAT), like on the web. A saved rate that is not in the list shows as custom,
+    // so opening and saving never changes it.
+    function parseCustomVatRate(input) {
+      const text = String(input ?? '').trim().replace(/\s*%$/, '').replace(',', '.');
+      if (!/^\d{1,3}(\.\d{1,2})?$/.test(text)) return null;
+      const rate = Number(text);
+      return rate >= 0 && rate <= 100 ? rate : null;
+    }
+
+    function onVatSelectChange(selectId) {
+      const select = document.getElementById(selectId);
+      const custom = document.getElementById(selectId + '-custom');
+      if (!select || !custom) return;
+      const isCustom = select.value === 'custom';
+      custom.hidden = !isCustom;
+      custom.removeAttribute('aria-invalid');
+      if (isCustom) custom.focus();
+    }
+
+    function setVatSelect(selectId, rate) {
+      const select = document.getElementById(selectId);
+      const custom = document.getElementById(selectId + '-custom');
+      const value = Number(rate);
+      const listed = Array.from(select.options).find(o => o.value !== 'custom' && Number(o.value) === value);
+      select.value = listed ? listed.value : 'custom';
+      if (custom) {
+        custom.value = listed ? '' : String(Number.isFinite(value) ? value : '').replace('.', ',');
+        custom.hidden = Boolean(listed);
+        custom.removeAttribute('aria-invalid');
+      }
+    }
+
+    /** The chosen rate, or null (with the field marked) when "Anderer Satz" holds no valid rate. */
+    function readVatSelect(selectId) {
+      const select = document.getElementById(selectId);
+      if (select.value !== 'custom') return Number(select.value);
+      const custom = document.getElementById(selectId + '-custom');
+      const rate = parseCustomVatRate(custom?.value);
+      if (rate === null && custom) {
+        custom.setAttribute('aria-invalid', 'true');
+        custom.focus();
+      }
+      return rate;
+    }
+
     function showNewExpenseModal() {
       editingExpenseId = null;
       const title = document.getElementById('modal-expense-title');
       if (title) title.textContent = T('Ausgabe / Beleg erfassen');
       document.getElementById('modal-exp-vendor').value = '';
       document.getElementById('modal-exp-amount').value = '';
-      document.getElementById('modal-exp-vat').value = '19';
-      document.getElementById('modal-exp-date').value = new Date().toISOString().slice(0, 10);
+      setVatSelect('modal-exp-vat', 19);
+      document.getElementById('modal-exp-date').value = localToday();
       document.getElementById('modal-exp-cat').value = 'Software & Hosting';
       setExpenseProject();
       document.getElementById('modal-exp-description').value = '';
@@ -3522,7 +4084,7 @@
       if (title) title.textContent = T('Beleg bearbeiten');
       document.getElementById('modal-exp-vendor').value = e.vendor_name || '';
       document.getElementById('modal-exp-amount').value = e.amount_gross !== undefined ? e.amount_gross : '';
-      document.getElementById('modal-exp-vat').value = e.vat_rate !== undefined ? e.vat_rate : 19;
+      setVatSelect('modal-exp-vat', e.vat_rate !== undefined ? e.vat_rate : 19);
       document.getElementById('modal-exp-date').value = e.date || '';
       document.getElementById('modal-exp-cat').value = e.category || 'Sonstiges';
       setExpenseProject(e.project_id || '');
@@ -3536,8 +4098,9 @@
       if (!vendor_name) return alert(T('Bitte Lieferant angeben.'));
       const amount_gross = parseDecimalInput(document.getElementById('modal-exp-amount').value);
       if (!Number.isFinite(amount_gross) || amount_gross < 0) return showToast(T('Bitte einen gültigen Bruttobetrag angeben.'), 'error');
-      const vat_rate = Number(document.getElementById('modal-exp-vat').value);
-      const date = document.getElementById('modal-exp-date').value || new Date().toISOString().slice(0, 10);
+      const vat_rate = readVatSelect('modal-exp-vat');
+      if (vat_rate === null) return showToast(T('Bitte einen Steuersatz von 0 bis 100 % mit höchstens zwei Nachkommastellen eingeben.'), 'error');
+      const date = document.getElementById('modal-exp-date').value || localToday();
       const category = document.getElementById('modal-exp-cat').value;
 
       const project_id = document.getElementById('modal-exp-project').value;
@@ -3572,6 +4135,150 @@
     }
 
     // ─── View 7: DATEV Export ───
+    // ─── Kleinunternehmer monitor (§ 19 UStG) and tax reports (UStVA, EÜR) ───
+    /** Warning before issuing an invoice without VAT that crosses (or follows) the 100.000 € cap; null otherwise. */
+    function smallBusinessCrossingWarning(invoice) {
+      if (!currentStore.company?.is_small_business || !invoice || invoice.document_type === 'credit_note') return null;
+      const check = RechlyTax.checkCrossing({ ...invoice, status: 'sent' }, currentStore.invoices || []);
+      if (check.alreadyExceeded) {
+        return T('Ihr Umsatz {0} liegt bereits über 100.000 €. Rechnungen ohne Umsatzsteuer sind dann nicht mehr zulässig (§ 19 UStG). Bitte klären Sie das vorher mit Ihrer Steuerberatung.', [check.year]);
+      }
+      if (check.crosses) {
+        return T('Diese Rechnung überschreitet die 100.000-€-Grenze (§ 19 UStG): Ihr Umsatz {0} läge danach bei {1}. Die Kleinunternehmerregelung endet mit dem Umsatz, der die Grenze überschreitet, diese Rechnung ist also bereits umsatzsteuerpflichtig. Bitte klären Sie das vorher mit Ihrer Steuerberatung.', [check.year, money(check.after)]);
+      }
+      return null;
+    }
+
+    /** § 19 UStG card: previous year against 25.000 €, current year against 100.000 €. Empty for other companies. */
+    function smallBusinessMonitorHtml() {
+      if (!currentStore.company?.is_small_business) return '';
+      const monitor = RechlyTax.smallBusinessMonitor(currentStore.invoices || [], localToday());
+      const percent = (status) => Math.round(status.ratio * 100);
+      const row = (label, status) => `
+        <div class="ku-row">
+          <div class="ku-row-head"><span>${label}</span><span class="ku-amount">${money(status.amount)} / ${money(status.limit)} (${percent(status)} %)</span></div>
+          <div class="ku-bar ku-${status.level}" role="progressbar" aria-label="${esc(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, percent(status))}"><div style="width:${Math.min(100, Math.max(0, percent(status)))}%"></div></div>
+        </div>`;
+      const { currentYear, priorYear, projection } = monitor;
+      let warning = null;
+      if (currentYear.level === 'exceeded') warning = [T('100.000-€-Grenze überschritten'), T('Die Kleinunternehmerregelung endet mit dem Umsatz, der die Grenze überschritten hat. Ab dort müssen Sie Umsatzsteuer ausweisen. Bitte klären Sie das mit Ihrer Steuerberatung und stellen Sie in den Einstellungen auf Regelbesteuerung um.')];
+      else if (priorYear.level === 'exceeded') warning = [T('Vorjahresgrenze von 25.000 € überschritten'), T('Ihr Umsatz im Vorjahr lag über 25.000 €. Damit gilt die Kleinunternehmerregelung in diesem Jahr nicht mehr. Bitte klären Sie das mit Ihrer Steuerberatung.')];
+      else if (currentYear.level === 'warn90' || currentYear.level === 'warn80') warning = [currentYear.level === 'warn90' ? T('90 % der 100.000-€-Grenze erreicht') : T('80 % der 100.000-€-Grenze erreicht'), T('Bis zur Grenze bleiben noch {0}. Die 100.000 € sind eine feste Obergrenze: Schon der Umsatz, mit dem Sie sie überschreiten, ist umsatzsteuerpflichtig.', [money(currentYear.remaining)])];
+      else if (projection.exceeds) warning = [T('Hochrechnung liegt über 100.000 €'), T('Bei gleichbleibendem Umsatz erreichen Sie zum Jahresende etwa {0}. Planen Sie den Wechsel zur Regelbesteuerung rechtzeitig mit Ihrer Steuerberatung.', [money(projection.yearEnd)])];
+      const severe = currentYear.level === 'exceeded' || priorYear.level === 'exceeded';
+      return `
+        <section class="card ku-card" aria-label="${T('Kleinunternehmer-Grenzen (§ 19 UStG)')}">
+          <h2 class="ku-title">${icon('scale')}${T('Kleinunternehmer-Grenzen (§ 19 UStG)')}</h2>
+          ${row(T('Umsatz {0} (laufendes Jahr, Grenze 100.000 € netto)', [monitor.year]), currentYear)}
+          ${row(T('Umsatz {0} (Vorjahr, Grenze 25.000 € netto)', [monitor.year - 1]), priorYear)}
+          <p class="ku-projection">${T('Hochrechnung bis Ende {0}: {1}', [monitor.year, money(projection.yearEnd)])}</p>
+          ${warning ? `<div class="ku-alert${severe ? ' severe' : ''}" role="status"><b>${warning[0]}</b><span>${warning[1]}</span></div>` : ''}
+          <p class="ku-basis">${icon('info')}${T('Berechnet aus Ihren gestellten Rechnungen und Gutschriften in Rechly nach Rechnungsdatum (ohne Entwürfe). Rechtlich zählt der vereinnahmte Gesamtumsatz nach § 19 Abs. 2 UStG; Umsätze außerhalb von Rechly fehlen hier. Im Gründungsjahr gilt eine Grenze von 25.000 €. Keine Steuerberatung.')}</p>
+        </section>`;
+    }
+
+    const taxState = { year: null, part: null, basis: 'soll' };
+    const MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+    function taxPeriodLabel(part, year) {
+      if (/^Q[1-4]$/.test(part)) return `${part}/${year}`;
+      return `${T(MONTH_NAMES[Number(part) - 1])} ${year}`;
+    }
+
+    function setTaxReportOption(key, value) {
+      taxState[key] = key === 'year' ? Number(value) : value;
+      showView('tax');
+    }
+
+    function renderTaxView(container) {
+      const company = currentStore.company || {};
+      const invoices = currentStore.invoices || [];
+      const expenses = currentStore.expenses || [];
+      const today = localToday();
+      const thisYear = Number(today.slice(0, 4));
+      if (!taxState.year) taxState.year = thisYear;
+      if (!taxState.part) taxState.part = `Q${Math.floor((Number(today.slice(5, 7)) - 1) / 3) + 1}`;
+      const years = new Set([thisYear, taxState.year]);
+      for (const inv of invoices) { const y = Number(String(inv.issue_date || '').slice(0, 4)); if (y > 1999 && y <= thisYear + 1) years.add(y); }
+      for (const exp of expenses) { const y = Number(String(exp.date || '').slice(0, 4)); if (y > 1999 && y <= thisYear + 1) years.add(y); }
+      const yearOptions = [...years].sort((a, b) => b - a).map(y => `<option value="${y}" ${y === taxState.year ? 'selected' : ''}>${y}</option>`).join('');
+      const partOptions = [
+        ...['Q1', 'Q2', 'Q3', 'Q4'].map(q => [q, T('{0}. Quartal', [q[1]])]),
+        ...MONTH_NAMES.map((name, i) => [String(i + 1), T(name)]),
+      ].map(([value, label]) => `<option value="${value}" ${value === taxState.part ? 'selected' : ''}>${label}</option>`).join('');
+
+      const period = RechlyTax.periodFor(taxState.year, /^Q[1-4]$/.test(taxState.part) ? taxState.part : Number(taxState.part));
+      const ustva = RechlyTax.computeUstva(RechlyTax.revenueLines(invoices, company, taxState.basis), expenses, period);
+      const euer = RechlyTax.computeEuer(invoices, expenses, company, taxState.year);
+      const amountCell = (value, strong) => `<td class="numeric${strong ? ' tax-strong' : ''}">${money(value)}</td>`;
+      const ustvaRows = [
+        ['81', T('Steuerpflichtige Umsätze 19 % (netto)'), ustva.kz81Net],
+        ['', T('Umsatzsteuer 19 %'), ustva.kz81Tax],
+        ['86', T('Steuerpflichtige Umsätze 7 % (netto)'), ustva.kz86Net],
+        ['', T('Umsatzsteuer 7 %'), ustva.kz86Tax],
+        ...(ustva.flatRate24Net !== 0 ? [
+          ['–', T('Umsätze Durchschnittssatz § 24 UStG (netto, nur Info)'), ustva.flatRate24Net],
+          ['', T('Ausgewiesene Steuer § 24 UStG (verbleibt beim Betrieb)'), ustva.flatRate24Tax],
+        ] : []),
+        ...(ustva.otherRateNet !== 0 ? [
+          ['–', T('Umsätze zu anderen Steuersätzen, z. B. ausländische USt (netto, nicht in der UStVA)'), ustva.otherRateNet],
+          ['', T('Ausgewiesene Steuer zu anderen Sätzen (nur Info)'), ustva.otherRateTax],
+        ] : []),
+        ...(ustva.taxFreeNet !== 0 ? [['–', T('Steuerfreie Umsätze (netto)'), ustva.taxFreeNet]] : []),
+        ['66', T('Vorsteuer aus Ausgaben'), ustva.kz66Vorsteuer],
+        ['83', T('Zahllast (+) / Erstattung (−)'), ustva.kz83Zahllast, true],
+      ];
+      const euerRows = [
+        ...euer.incomeByRate.map(row => [T('Einnahmen {0} (netto)', [formatPercentLabel(row.rate)]), row.net]),
+        [T('Vereinnahmte Umsatzsteuer'), euer.collectedVat],
+        [T('Summe Betriebseinnahmen'), euer.totalIncome, true],
+        ...euer.expenseGroups.map(row => [T('Ausgaben: {0}', [esc(T(row.category))]), -row.net]),
+        [T('Gezahlte Vorsteuer'), -euer.paidVorsteuer],
+        [T('Gewinn / Verlust'), euer.profit, true],
+      ];
+      container.innerHTML = `
+        <div class="page-header">
+          <div>
+            <div class="page-title">${T('Steuerauswertung')}</div>
+            <div class="page-subtitle">${T('Umsatzsteuer-Voranmeldung und EÜR aus Ihren Rechnungen und Ausgaben.')}</div>
+          </div>
+        </div>
+        ${smallBusinessMonitorHtml()}
+        <div class="card tax-controls">
+          <label>${T('Jahr')} <select id="tax-year" onchange="setTaxReportOption('year', this.value)">${yearOptions}</select></label>
+          <label>${T('Zeitraum')} <select id="tax-part" onchange="setTaxReportOption('part', this.value)">${partOptions}</select></label>
+          <label>${T('Versteuerung')} <select id="tax-basis" onchange="setTaxReportOption('basis', this.value)">
+            <option value="soll" ${taxState.basis === 'soll' ? 'selected' : ''}>${T('Soll (nach Rechnungsdatum)')}</option>
+            <option value="ist" ${taxState.basis === 'ist' ? 'selected' : ''}>${T('Ist (nach Zahlungseingang)')}</option>
+          </select></label>
+        </div>
+        <div class="tax-grid">
+          <section class="card tax-card" id="tax-ustva">
+            <h2>${T('Umsatzsteuer-Voranmeldung {0}', [taxPeriodLabel(taxState.part, taxState.year)])}</h2>
+            <p class="tax-basis-note">${taxState.basis === 'ist'
+              ? T('Istversteuerung: bezahlte Rechnungen und Gutschriften nach Zahlungsdatum. Ältere Rechnungen ohne gespeichertes Zahlungsdatum zählen mit dem Rechnungsdatum. Vorsteuer nach Belegdatum.')
+              : T('Sollversteuerung: gestellte Rechnungen und Gutschriften nach Rechnungsdatum (ohne Entwürfe). Vorsteuer nach Belegdatum.')}</p>
+            ${company.is_small_business ? `<p class="tax-basis-note">${T('Kleinunternehmer (§ 19 UStG): Ihre Rechnungen enthalten keine Umsatzsteuer, daher erscheinen hier nur steuerfreie Umsätze.')}</p>` : ''}
+            <div class="table-scroll"><table>
+              <thead><tr><th style="width:56px;">${T('KZ')}</th><th>${T('Position')}</th><th class="numeric">${T('Betrag')}</th></tr></thead>
+              <tbody>${ustvaRows.map(([kz, label, value, strong]) => `<tr><td>${kz}</td><td>${label}</td>${amountCell(value, strong)}</tr>`).join('')}</tbody>
+            </table></div>
+          </section>
+          <section class="card tax-card" id="tax-euer">
+            <h2>${T('EÜR {0} (vereinfacht)', [taxState.year])}</h2>
+            <p class="tax-basis-note">${T('Einnahmen aus bezahlten Rechnungen nach Zahlungsdatum (ältere ohne Zahlungsdatum: Rechnungsdatum), Ausgaben nach Belegdatum. Abschreibungen, Privatanteile und Vorgänge außerhalb von Rechly fehlen.')}</p>
+            <div class="table-scroll"><table>
+              <thead><tr><th>${T('Position')}</th><th class="numeric">${T('Betrag')}</th></tr></thead>
+              <tbody>${euerRows.map(([label, value, strong]) => `<tr><td>${label}</td>${amountCell(value, strong)}</tr>`).join('')}</tbody>
+            </table></div>
+          </section>
+        </div>
+        <div class="card tax-note">
+          <b>${T('Werte für ELSTER')}</b>
+          <p>${T('Die Kennzahlen (KZ) entsprechen den Feldern der Umsatzsteuer-Voranmeldung in ELSTER. Rechly übermittelt nichts an das Finanzamt. Bitte prüfen Sie die Werte vor der Übernahme, im Zweifel mit Ihrer Steuerberatung. Keine Steuerberatung.')}</p>
+        </div>`;
+    }
+
     function renderDatevView(container) {
       container.innerHTML = `
         <div class="page-header">
@@ -3584,9 +4291,24 @@
           <p style="margin-bottom:16px; color:#475569; font-size:13px; line-height:1.6;">
             ${T('Exportiert alle gespeicherten Rechnungen im offiziellen')} <b>${T('DATEV EXTF Format 700 (Buchungsstapel CSV)')}</b>${T('. Die Datei kann von Steuerkanzleien direkt in')} <i>${T('DATEV Rechnungswesen / Kanzlei-Rechnungswesen')}</i> ${T('eingelesen werden.')}
           </p>
-          <button class="btn btn-primary" onclick="window.rechly.exportDatev()">${T('📁 DATEV Buchungsstapel exportieren…')}</button>
+          ${datevSummaryHtml(currentStore.invoices || [])}
+          <button class="btn btn-primary" onclick="window.rechly.exportDatev()"${(currentStore.invoices || []).length ? '' : ' disabled'}>${icon('folder') + T('DATEV Buchungsstapel exportieren…')}</button>
         </div>
       `;
+    }
+
+    /** What the DATEV export will contain: count, issue-date range and drafts among them. */
+    function datevSummaryHtml(invoices) {
+      if (!invoices.length) return `<p class="datev-summary">${T('Noch keine Rechnungen für den Export.')}</p>`;
+      const dates = invoices.map(i => String(i.issue_date || '').slice(0, 10)).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+      const drafts = invoices.filter(i => normalizeInvoiceStatus(i.status) === 'draft').length;
+      const range = dates.length
+        ? T('{0} Rechnungen von {1} bis {2}', [invoices.length, dateLabel(dates[0]), dateLabel(dates[dates.length - 1])])
+        : T('{0} Rechnungen', [invoices.length]);
+      const draftNote = drafts
+        ? ` <span class="datev-drafts">${icon('alert')}${drafts === 1 ? T('Darunter 1 Entwurf. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.') : T('Darunter {0} Entwürfe. Prüfen Sie Entwürfe vor der Übergabe an die Steuerberatung.', [drafts])}</span>`
+        : '';
+      return `<p class="datev-summary"><b>${range}</b>${draftNote}</p>`;
     }
 
     // ─── View 7b: Move to Rechly — Daten-Umzug & Komplett-Import / Backup ───
@@ -3885,7 +4607,7 @@
       if (migState.activePreviewTab === 'clients') {
         const invalidBanner = invalidClientRows.length > 0 ? `
           <div style="background:#fffbeb; border:1px solid #fcd34d; border-radius:8px; padding:10px 14px; font-size:12px; color:#92400e; margin-bottom:10px;">
-            <b>${T('⚠️ {0} fehlerhafte Kundenzeile(n) erkannt:', [invalidClientRows.length])}</b>
+            <b>${icon('alert') + T('{0} fehlerhafte Kundenzeile(n) erkannt:', [invalidClientRows.length])}</b>
             <ul style="margin:6px 0 0 18px; padding:0;">
               ${invalidClientRows.slice(0, 5).map(r => `<li>${esc(r.reason)}</li>`).join('')}
               ${invalidClientRows.length > 5 ? `<li>${T('… und {0} weitere', [invalidClientRows.length - 5])}</li>` : ''}
@@ -3924,7 +4646,7 @@
                   <tr>
                     <td><b>${esc(r.name)}</b></td>
                     <td>${esc(r.description || '—')}</td>
-                    <td>${Number(r.price || 0).toFixed(2)} €</td>
+                    <td>${money(r.price)}</td>
                     <td>${esc(r.tax_rate_percent)} %</td>
                     <td>${esc(r.unit_of_measure)}</td>
                   </tr>
@@ -3936,7 +4658,7 @@
       } else if (migState.activePreviewTab === 'invoices') {
         const invalidInvoiceBanner = invalidInvoiceRows.length > 0 ? `
           <div class="mig-invalid-invoices" role="alert" style="background:#fef2f2; border:1px solid #fca5a5; border-radius:8px; padding:10px 14px; font-size:12px; color:#991b1b; margin-bottom:10px;">
-            <b>${T('⚠️ {0} Rechnungszeile(n) werden nicht importiert:', [invalidInvoiceRows.length])}</b>
+            <b>${icon('alert') + T('{0} Rechnungszeile(n) werden nicht importiert:', [invalidInvoiceRows.length])}</b>
             <ul style="margin:6px 0 0 18px; padding:0;">
               ${invalidInvoiceRows.slice(0, 5).map(r => `<li>${esc(r.reason)}</li>`).join('')}
               ${invalidInvoiceRows.length > 5 ? `<li>${T('… und {0} weitere', [invalidInvoiceRows.length - 5])}</li>` : ''}
@@ -3948,7 +4670,7 @@
         } else {
           previewTableHtml = invalidInvoiceBanner + `
             <div style="background:#eff6ff; border:1px solid #bfdbfe; border-radius:8px; padding:10px 14px; font-size:12px; color:#1e40af; margin-bottom:10px;">
-              ℹ️ <b>${T('Kunden-Automatik aktiv:')}</b> ${T('Falls ein Rechnungsempfänger noch nicht in deiner Kundenliste existiert, legt Rechly ihn beim Import automatisch an.')}
+              ${icon('info')}<b>${T('Kunden-Automatik aktiv:')}</b> ${T('Falls ein Rechnungsempfänger noch nicht in Ihrer Kundenliste existiert, legt Rechly ihn beim Import automatisch an.')}
             </div>
             <table>
               <thead><tr><th>${T('Rechnungs-Nr.')}</th><th>${T('Datum')}</th><th>${T('Leistungszeitraum')}</th><th>${T('Kunde')}</th><th>${T('Netto')}</th><th>${T('MwSt.')}</th><th>${T('Brutto')}</th><th>${T('Status')}</th></tr></thead>
@@ -3956,12 +4678,12 @@
                 ${p.invoices.slice(0, 25).map(r => `
                   <tr>
                     <td><b>${esc(r.invoice_number)}</b></td>
-                    <td>${esc(r.issue_date)}</td>
+                    <td>${dateOrRaw(r.issue_date)}</td>
                     <td>${esc(formatServicePeriod(r.delivery_date, r.delivery_date_until) || '—')}</td>
                     <td>${esc(r.client_name)}</td>
-                    <td>${Number(r.subtotal || 0).toFixed(2)} €</td>
-                    <td>${Number(r.total_vat || 0).toFixed(2)} €</td>
-                    <td><b>${Number(r.total_gross || 0).toFixed(2)} €</b></td>
+                    <td>${money(r.subtotal)}</td>
+                    <td>${money(r.total_vat)}</td>
+                    <td><b>${money(r.total_gross)}</b></td>
                     <td><span class="badge" style="background:#e0f2fe; color:#0369a1;">${esc(r.status)}</span></td>
                   </tr>
                 `).join('')}
@@ -3979,12 +4701,12 @@
               <tbody>
                 ${p.expenses.slice(0, 25).map(r => `
                   <tr>
-                    <td>${esc(r.date)}</td>
+                    <td>${dateOrRaw(r.date)}</td>
                     <td><b>${esc(r.vendor_name)}</b></td>
                     <td>${esc(r.description)}</td>
                     <td><span class="badge" style="background:#f1f5f9; color:#334155;">${esc(r.category)}</span></td>
-                    <td>${Number(r.amount_net || 0).toFixed(2)} €</td>
-                    <td><b>${Number(r.amount_gross || 0).toFixed(2)} €</b></td>
+                    <td>${money(r.amount_net)}</td>
+                    <td><b>${money(r.amount_gross)}</b></td>
                   </tr>
                 `).join('')}
               </tbody>
@@ -3997,7 +4719,7 @@
         <div class="page-header">
           <div>
             <div class="page-title">${T('Daten-Umzug & Komplett-Import')}</div>
-            <div class="page-subtitle">${T('Wechsle in wenigen Minuten von Lexware Office, sevdesk, FastBill, DATEV oder Rechly Web Cloud zu Rechly Desktop.')}</div>
+            <div class="page-subtitle">${T('Wechseln Sie in wenigen Minuten von Lexware Office, sevdesk, FastBill, DATEV oder Rechly Web Cloud zu Rechly Desktop.')}</div>
           </div>
         </div>
 
@@ -4007,21 +4729,21 @@
             <div>
               <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px;">
                 <span class="badge" style="background:#dbeafe; color:#1d4ed8; font-weight:700;">${T('Web ⇄ Desktop')}</span>
-                <span style="font-weight:700; font-size:15px; color:#0f172a;">${T('100% Datenhoheit & Komplett-Backup')}</span>
+                <span style="font-weight:700; font-size:15px; color:#0f172a;">${T('Datenhoheit & Komplett-Backup')}</span>
               </div>
               <p style="font-size:13px; color:#475569; margin:0; max-width:720px; line-height:1.45;">
-                ${T('Sichere deinen gesamten Datenbestand (Firmendaten, Kunden, Produkte, Rechnungen, Angebote & Ausgaben) mit einem Klick oder ziehe nahtlos zwischen Rechly Cloud und der lokalen Rechly Desktop-App um.')}
+                ${T('Sichern Sie Ihren gesamten Datenbestand (Firmendaten, Kunden, Produkte, Rechnungen, Angebote & Ausgaben) mit einem Klick oder ziehen Sie zwischen Rechly Cloud und der lokalen Rechly Desktop-App um.')}
               </p>
             </div>
             <button class="btn btn-primary" onclick="exportFullRechlyBackupJson()">
-              ${T('☁️ Komplett-Backup herunterladen (.json)')}
+              ${icon('download') + T('Komplett-Backup herunterladen (.json)')}
             </button>
           </div>
         </div>
 
         <!-- Step 1: Source System Selector -->
         <div class="card">
-          <div class="card-title">${T('🔄 1. Quelle wählen: Von welchem Programm möchtest du wechseln?')}</div>
+          <div class="card-title">${icon('refresh') + T('1. Quelle wählen: Von welchem Programm möchten Sie wechseln?')}</div>
           <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:12px; margin-bottom:16px;">
             ${sources.map(source => {
               const active = migState.selectedSource === source.id;
@@ -4040,29 +4762,29 @@
 
           <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:16px;">
             <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:10px;">
-              <b style="font-size:13px; color:#0f172a;">${T('So exportierst du deine Daten aus {0}:', [esc(activeGuide.name)])}</b>
+              <b style="font-size:13px; color:#0f172a;">${T('So exportieren Sie Ihre Daten aus {0}:', [esc(activeGuide.name)])}</b>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('clients')">${T('⬇️ Muster Kunden.csv')}</button>
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('products')">${T('⬇️ Muster Produkte.csv')}</button>
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('invoices')">${T('⬇️ Muster Rechnungen.csv')}</button>
-                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('expenses')">${T('⬇️ Muster Ausgaben.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('clients')">${icon('download') + T('Muster Kunden.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('products')">${icon('download') + T('Muster Produkte.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('invoices')">${icon('download') + T('Muster Rechnungen.csv')}</button>
+                <button class="btn btn-secondary btn-sm" onclick="downloadMigrationSampleCsv('expenses')">${icon('download') + T('Muster Ausgaben.csv')}</button>
               </div>
             </div>
             <ol style="padding-left:20px; margin:0; font-size:13px; color:#334155; line-height:1.65;">
               ${((RechlyI18n.uiLanguage === 'en' && activeGuide.stepsEn?.length ? activeGuide.stepsEn : activeGuide.stepsDe) || []).map(step => `<li>${esc(step)}</li>`).join('')}
             </ol>
-            <div style="margin-top:10px; font-size:12px; color:#2563eb; font-weight:600;">
-              💡 ${esc((RechlyI18n.uiLanguage === 'en' && activeGuide.tipsEn ? activeGuide.tipsEn : activeGuide.tipsDe) || '')}
-            </div>
+            ${(tip => tip ? `<div style="margin-top:10px; font-size:12px; color:#2563eb; font-weight:600;">
+              ${icon('info')}${esc(tip)}
+            </div>` : '')((RechlyI18n.uiLanguage === 'en' && activeGuide.tipsEn ? activeGuide.tipsEn : activeGuide.tipsDe) || '')}
           </div>
         </div>
 
         <!-- Step 2: Upload & Preview -->
         <div class="card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
-            <div class="card-title" style="margin-bottom:0;">${T('📂 2. Dateien hochladen & Vorschau prüfen')}</div>
+            <div class="card-title" style="margin-bottom:0;">${icon('upload') + T('2. Dateien hochladen & Vorschau prüfen')}</div>
             ${(migState.csvFiles.length > 0 || migState.eInvoices.length > 0 || migState.backupBundle) ? `
-              <button class="btn btn-secondary btn-sm" onclick="resetMigrationWizard()">${T('🔄 Auswahl zurücksetzen')}</button>
+              <button class="btn btn-secondary btn-sm" onclick="resetMigrationWizard()">${icon('refresh') + T('Auswahl zurücksetzen')}</button>
             ` : ''}
           </div>
 
@@ -4075,14 +4797,14 @@
                ondragleave="this.style.borderColor='#cbd5e1'; this.style.background='#f8fafc';"
                ondrop="event.preventDefault(); this.style.borderColor='#cbd5e1'; this.style.background='#f8fafc'; handleMigrationFilesSelected(event.dataTransfer.files);"
                style="border: 2px dashed #cbd5e1; border-radius: 12px; padding: 28px 20px; text-align: center; background: #f8fafc; cursor: pointer; transition: all 0.15s ease;">
-            <div style="font-size:32px; margin-bottom:6px;">📥</div>
+            <div class="empty-state-icon">${icon('upload')}</div>
             <div style="font-size:15px; font-weight:700; color:#0f172a; margin-bottom:4px;">
               ${migState.parsingFiles
                 ? T('Dateien werden analysiert…')
                 : T('CSV-, XRechnung- (.xml), ZUGFeRD- (.pdf) oder Backup-Dateien (.json) hierher ziehen')}
             </div>
             <div style="font-size:12px; color:#64748b; margin-bottom:12px;">
-              ${T('Du kannst mehrere Dateien gleichzeitig auswählen (z. B. Kunden.csv + Artikel.csv + Rechnungen.csv oder mehrere E-Rechnungen).')}
+              ${T('Sie können mehrere Dateien gleichzeitig auswählen (z. B. Kunden.csv + Artikel.csv + Rechnungen.csv oder mehrere E-Rechnungen).')}
             </div>
             <button class="btn btn-primary btn-sm" type="button">${T('Dateien auswählen')}</button>
           </div>
@@ -4098,7 +4820,7 @@
                   <div style="border:1px solid #e2e8f0; border-radius:8px; padding:12px 14px; margin-bottom:10px; background:#ffffff;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
                       <div style="display:flex; align-items:center; gap:8px;">
-                        <span>📊 <b>${esc(entry.fileName)}</b></span>
+                        <span>${icon('file')}<b>${esc(entry.fileName)}</b></span>
                         <span class="badge" style="background:#e0e7ff; color:#3730a3;">${T('{0} Zeilen', [entry.rows.length])}</span>
                         ${entry.detectedSource !== 'generic' ? `<span class="badge" style="background:#f3e8ff; color:#6b21a8;">${T('{0} erkannt', [esc(entry.detectedSource.toUpperCase())])}</span>` : ''}
                       </div>
@@ -4110,12 +4832,12 @@
                           <option value="invoices" ${entry.entityType === 'invoices' ? 'selected' : ''}>${T('Ausgangsrechnungen')}</option>
                           <option value="expenses" ${entry.entityType === 'expenses' ? 'selected' : ''}>${T('Ausgaben / Belege')}</option>
                         </select>
-                        <button class="btn btn-secondary btn-sm" style="color:#ef4444;" onclick="removeMigCsvFile('${entry.id}')">✕</button>
+                        <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444;" title="${T('Datei entfernen')}" aria-label="${T('Datei entfernen')}" onclick="removeMigCsvFile('${entry.id}')">${icon('x')}</button>
                       </div>
                     </div>
                     <div style="margin-top:8px;">
                       <button class="btn btn-secondary btn-sm" onclick="toggleMigMappingOpen('${entry.id}')">
-                        ${T('⚙️ Spalten-Zuordnung')} ${isOpen ? T('ausblenden') : T('prüfen / anpassen')} ${T('({0} Spalten automatisch erkannt)', [Object.keys(entry.mapping).length])}
+                        ${icon('sliders') + T('Spalten-Zuordnung')} ${isOpen ? T('ausblenden') : T('prüfen / anpassen')} ${T('({0} Spalten automatisch erkannt)', [Object.keys(entry.mapping).length])}
                       </button>
                       ${isOpen ? `
                         <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:10px; margin-top:12px; padding-top:12px; border-top:1px solid #f1f5f9;">
@@ -4141,7 +4863,7 @@
           ${migState.eInvoices.length > 0 ? `
             <div style="margin-top:16px; border:1px solid #c7d2fe; background:#eef2ff; border-radius:10px; padding:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
               <div>
-                <b>${T('📄 {0} E-Rechnungen (XRechnung / ZUGFeRD) geladen', [migState.eInvoices.length])}</b>
+                <b>${icon('file') + T('{0} E-Rechnungen (XRechnung / ZUGFeRD) geladen', [migState.eInvoices.length])}</b>
                 <div style="font-size:12px; color:#475569;">${T('Wie sollen diese E-Rechnungen importiert werden?')}</div>
               </div>
               <div style="display:flex; gap:6px;">
@@ -4154,7 +4876,7 @@
           <!-- Loaded Full Backup Banner -->
           ${migState.backupBundle ? `
             <div style="margin-top:16px; border:1px solid #bae6fd; background:#f0f9ff; border-radius:10px; padding:14px;">
-              <b style="color:#0369a1;">${T('✅ Rechly Komplett-Backup vom')} ${new Date(migState.backupBundle.exportedAt || Date.now()).toLocaleDateString(uiLocale())} ${T('bereit zur Wiederherstellung')}</b>
+              <b style="color:#0369a1;">${icon('check') + T('Rechly Komplett-Backup vom')} ${new Date(migState.backupBundle.exportedAt || Date.now()).toLocaleDateString(uiLocale())} ${T('bereit zur Wiederherstellung')}</b>
               <div style="font-size:12px; color:#0c4a6e; margin-top:4px;">
                 ${T('Enthält {0} Kunden, {1} Produkte, {2} Rechnungen, {3} Angebote und {4} Ausgaben.', [migState.backupBundle.clients?.length || 0, migState.backupBundle.products?.length || 0, migState.backupBundle.invoices?.length || 0, migState.backupBundle.offers?.length || 0, migState.backupBundle.expenses?.length || 0])}
               </div>
@@ -4167,7 +4889,7 @@
               <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; margin-bottom:14px;">
                 <div>
                   <div style="font-weight:700; font-size:15px;">${T('Live-Vorschau der erkannten Daten')}</div>
-                  <div style="font-size:12px; color:#64748b;">${T('Prüfe vor dem Import deine erkannten Kunden, Produkte, Rechnungen und Ausgaben.')}</div>
+                  <div style="font-size:12px; color:#64748b;">${T('Prüfen Sie vor dem Import die erkannten Kunden, Produkte, Rechnungen und Ausgaben.')}</div>
                 </div>
                 <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap;">
                   <label style="font-size:12px; font-weight:600; display:flex; align-items:center; gap:6px; cursor:pointer;">
@@ -4175,23 +4897,23 @@
                     ${T('Duplikate automatisch überspringen (Empfohlen)')}
                   </label>
                   <button class="btn btn-primary" ${migState.importing ? 'disabled' : ''} onclick="executeMigrationNow()">
-                    🚀 ${migState.importing ? T('Importiere…') : T('Jetzt {0} Datensätze importieren', [p.totalItems])}
+                    ${icon('download')}${migState.importing ? T('Importiere…') : T('Jetzt {0} Datensätze importieren', [p.totalItems])}
                   </button>
                 </div>
               </div>
 
               <div class="ai-tabs" style="margin-bottom:12px;">
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'clients' ? 'active' : ''}" onclick="migState.activePreviewTab='clients'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('👥 Kunden ({0})', [p.clients.length])}
+                  ${icon('users') + T('Kunden ({0})', [p.clients.length])}
                 </button>
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'products' ? 'active' : ''}" onclick="migState.activePreviewTab='products'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('📦 Produkte ({0})', [p.products.length])}
+                  ${icon('package') + T('Produkte ({0})', [p.products.length])}
                 </button>
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'invoices' ? 'active' : ''}" onclick="migState.activePreviewTab='invoices'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('📄 Rechnungen ({0})', [p.invoices.length])}
+                  ${icon('file') + T('Rechnungen ({0})', [p.invoices.length])}
                 </button>
                 <button class="ai-tab-btn ${migState.activePreviewTab === 'expenses' ? 'active' : ''}" onclick="migState.activePreviewTab='expenses'; renderMigrationView(document.getElementById('content-container'))">
-                  ${T('🧾 Ausgaben ({0})', [p.expenses.length])}
+                  ${icon('receipt') + T('Ausgaben ({0})', [p.expenses.length])}
                 </button>
               </div>
 
@@ -4216,10 +4938,10 @@
           const headingColor = allFailed ? '#991b1b' : hasFailures ? '#92400e' : '#14532d';
           const subColor = allFailed ? '#b91c1c' : hasFailures ? '#b45309' : '#166534';
           const headingText = allFailed
-            ? T('❌ Import fehlgeschlagen – keine Datensätze importiert')
+            ? icon('x') + T('Import fehlgeschlagen – keine Datensätze importiert')
             : hasFailures
-              ? T('⚠️ Import mit Fehlern abgeschlossen')
-              : T('✅ Daten-Umzug erfolgreich abgeschlossen!');
+              ? icon('alert') + T('Import mit Fehlern abgeschlossen')
+              : icon('check') + T('Daten-Umzug erfolgreich abgeschlossen!');
           const errors = Array.isArray(r.errors) ? r.errors : [];
           const tile = (label, counters) => `
               <div style="background:#ffffff; border:1px solid ${cardBorder}; border-radius:8px; padding:12px;">
@@ -4299,14 +5021,14 @@
     function calcVat() {
       const net = parseDecimalInput(document.getElementById('calc-net').value) || 0;
       const vat = net * 0.19;
-      document.getElementById('calc-vat-res').innerHTML = `${T('19% MwSt:')} <b>${vat.toFixed(2)} €</b> ${T('| Brutto:')} <b>${(net + vat).toFixed(2)} €</b>`;
+      document.getElementById('calc-vat-res').innerHTML = `${T('19% MwSt:')} <b>${money(vat)}</b> ${T('| Brutto:')} <b>${money(net + vat)}</b>`;
     }
 
     function calcSkonto() {
       const gross = parseDecimalInput(document.getElementById('calc-skonto-gross').value) || 0;
       const pct = parseDecimalInput(document.getElementById('calc-skonto-pct').value) || 0;
       const discount = gross * (pct / 100);
-      document.getElementById('calc-skonto-res').innerHTML = `${T('Abzug:')} <b>${discount.toFixed(2)} €</b> ${T('| Zahlbetrag:')} <b>${(gross - discount).toFixed(2)} €</b>`;
+      document.getElementById('calc-skonto-res').innerHTML = `${T('Abzug:')} <b>${money(discount)}</b> ${T('| Zahlbetrag:')} <b>${money(gross - discount)}</b>`;
     }
 
     let currentSettingsLogo = null;
@@ -4367,6 +5089,8 @@
         }
         const removeBtn = document.getElementById('settings-logo-remove-btn');
         if (removeBtn) removeBtn.style.display = 'inline-block';
+        setSettingsDirty(true);
+        renderSettingsPreview();
         showToast(T('Firmenlogo geladen. Klicken Sie auf "Speichern", um die Änderung zu sichern.'));
       } catch (err) {
         showToast(err.message, 'error');
@@ -4383,186 +5107,54 @@
       }
       const removeBtn = document.getElementById('settings-logo-remove-btn');
       if (removeBtn) removeBtn.style.display = 'none';
+      setSettingsDirty(true);
+      renderSettingsPreview();
       showToast(T('Firmenlogo entfernt. Klicken Sie auf "Speichern", um die Änderung zu sichern.'));
     }
 
     // ─── View 9: Settings & AI Configuration ───
+    let settingsTab = 'company';
+    let settingsTextKind = 'invoice';
+    let settingsDirty = false;
+    let settingsPreviewTimer = null;
+    const SETTINGS_TABS = [
+      ['company', 'Unternehmen'],
+      ['design', 'Rechnungsdesign'],
+      ['ai', 'KI-Assistent'],
+      ['data', 'Sprache & Daten'],
+    ];
+
     function renderSettingsView(container) {
       const comp = currentStore.company || {};
       currentSettingsLogo = comp.logo_base64 || null;
       const ai = currentStore.aiSettings || {};
       const activeProvider = ai.active_provider || 'ollama';
+      selectedAiProvider = activeProvider;
+      settingsDirty = false;
+      const accentHex = RechlyDocStyle.resolveAccentColor(comp);
+      const accentChoice = RechlyDocStyle.ACCENT_PRESETS.some(preset => preset.hex === accentHex) ? accentHex : 'custom';
 
       container.innerHTML = `
         <div class="page-header">
           <div>
-            <div class="page-title">${T('Einstellungen & KI-Schnittstellen')}</div>
-            <div class="page-subtitle">${T('Firmendaten pflegen und KI-Anbieter (Lokal vs. Cloud) konfigurieren.')}</div>
+            <div class="page-title">${T('Einstellungen')}</div>
+            <div class="page-subtitle">${T('Firmendaten, Rechnungsdesign, KI-Assistent und Datensicherung.')}</div>
           </div>
           <div style="display:flex; gap:10px;">
-            <button class="btn btn-secondary" onclick="manualCheckForUpdates()">${T('🔄 Nach Updates suchen')}</button>
-            <button class="btn btn-secondary" onclick="showOnboarding()">${T('🚀 Einrichtungsassistent')}</button>
-            <button class="btn btn-primary" onclick="saveSettings()">${T('Speichern')}</button>
+            <button class="btn btn-secondary" onclick="manualCheckForUpdates()">${icon('refresh') + T('Nach Updates suchen')}</button>
+            <button class="btn btn-secondary" onclick="showOnboarding()">${icon('wand') + T('Einrichtungsassistent')}</button>
           </div>
         </div>
 
-        <!-- Language Card -->
-        <div class="card" id="settings-language-card">
-          <div class="card-title">🌐 ${T('Sprache')} / Language</div>
-          <p style="font-size:13px; color:#475569; margin-bottom:12px;">${T('Die App-Sprache gilt für Menüs, Ansichten und Meldungen. Die Dokumentsprache gilt für gedruckte Rechnungen, Angebote und Gutschriften sowie deren PDF. XRechnung- und ZUGFeRD-XML-Daten bleiben unverändert.')}</p>
-          <div class="form-grid">
-            <div class="form-group">
-              <label for="set-ui-language">${T('App-Sprache')}</label>
-              <select id="set-ui-language" onchange="changeUiLanguage(this.value)">${languageOptionsHtml(RechlyI18n.uiLanguage)}</select>
-            </div>
-            <div class="form-group">
-              <label for="set-document-language">${T('Dokumentsprache (PDF)')}</label>
-              <select id="set-document-language" onchange="setDocumentLanguage(this.value)">${languageOptionsHtml(RechlyI18n.documentLanguage)}</select>
-            </div>
-          </div>
+        <div class="filter-tabs settings-tabs" role="tablist" aria-label="${T('Bereiche der Einstellungen')}">
+          ${SETTINGS_TABS.map(([id, label]) => `<button type="button" role="tab" class="filter-tab ${settingsTab === id ? 'selected' : ''}" id="settings-tab-${id}" aria-controls="settings-panel-${id}" aria-selected="${settingsTab === id}" tabindex="${settingsTab === id ? '0' : '-1'}" onclick="selectSettingsTab('${id}')" onkeydown="onSettingsTabKey(event)">${T(label)}</button>`).join('')}
         </div>
 
-        <!-- AI Engine Configuration Card -->
-        <div class="card" style="border: 1px solid #bfdbfe;">
-          <div class="card-title">${T('🤖 KI-Modell & Anbieter wählen')}</div>
-          <p style="font-size:13px; color:#475569; margin-bottom:16px;">
-            ${T('Wähle, welche künstliche Intelligenz für')} <b>${T('Text-zu-Rechnung')}</b> ${T('und Beleg-Assistenten genutzt wird.')}
-          </p>
-
-          <div class="ai-tabs">
-            <button class="ai-tab-btn ${activeProvider === 'ollama' ? 'active' : ''}" onclick="selectAiTab('ollama')">
-              ${T('🖥️ Ollama (Lokal & Kostenlos)')}
-            </button>
-            <button class="ai-tab-btn ${activeProvider === 'openai' ? 'active' : ''}" onclick="selectAiTab('openai')">
-              ${T('⚡ OpenAI Cloud')}
-            </button>
-            <button class="ai-tab-btn ${activeProvider === 'anthropic' ? 'active' : ''}" onclick="selectAiTab('anthropic')">
-              ${T('🧠 Anthropic Claude Cloud')}
-            </button>
-          </div>
-
-          <!-- Tab Content: Ollama (Local Multi-Tier Model Family) -->
-          <div id="ai-tab-content-ollama" style="display: ${activeProvider === 'ollama' ? 'block' : 'none'};">
-            <!-- Hardware Detection Banner -->
-            <div id="settings-hw-banner" class="hw-banner">
-              💻 <span>${T('Lade Systemhardware & Empfehlung…')}</span>
-            </div>
-
-            <!-- Model Tiers Comparison Section -->
-            <div id="ai-model-selector" style="margin-bottom: 20px;">
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <h4 style="font-size:14px; font-weight:700; color:var(--text);">${T('Verfügbare Rechly-Modellstufen (3B / 1.5B / 0.5B)')}</h4>
-                <button class="btn btn-secondary btn-sm" onclick="loadSettingsOllamaInfo()">${T('🔄 Status aktualisieren')}</button>
-              </div>
-              <div id="settings-tiers-container">
-                <p style="font-size:12px; color:var(--text-muted);">${T('Prüfe installierte Ollama-Modelle…')}</p>
-              </div>
-            </div>
-
-            <!-- Host & Connection Settings -->
-            <div class="card" style="background:#f8fafc; border:1px solid var(--border); padding:14px; margin-bottom:14px;">
-              <div style="font-weight:600; font-size:13px; margin-bottom:8px;">${T('Ollama Verbindungseinstellungen')}</div>
-              <div class="form-grid">
-                <div class="form-group">
-                  <label>${T('Ollama Host URL')}</label>
-                  <input type="text" id="ai-ollama-host" value="${esc(ai.ollama_host || 'http://localhost:11434')}">
-                </div>
-                <div class="form-group">
-                  <label>${T('Aktiver Modell-Identifier (Ollama)')}</label>
-                  <input type="text" id="ai-ollama-model" value="${esc(ai.ollama_model || 'jonprompter/rechly-de-3b')}">
-                </div>
-              </div>
-              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
-                <button class="btn btn-secondary btn-sm" onclick="testOllama()">${T('🔄 Verbindung prüfen')}</button>
-                <div id="ollama-test-result" style="font-size:12px;"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Tab Content: OpenAI -->
-          <div id="ai-tab-content-openai" style="display: ${activeProvider === 'openai' ? 'block' : 'none'};">
-            <div class="form-grid">
-              <div class="form-group" style="grid-column: span 2;">
-                <label>${T('OpenAI API Key (sk-...)')}</label>
-                <div style="display:flex; gap:8px;">
-                  <input type="password" id="ai-openai-key" value="${ai.openai_key || ''}" placeholder="sk-proj-..." style="flex:1;">
-                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-openai-key')">👁️</button>
-                  <button class="btn btn-secondary btn-sm" onclick="testOpenAi()">${T('Verbindung testen')}</button>
-                </div>
-              </div>
-              <div class="form-group">
-                <label>${T('Modell')}</label>
-                <select id="ai-openai-model">
-                  <option value="gpt-4o-mini" ${ai.openai_model === 'gpt-4o-mini' ? 'selected' : ''}>${T('gpt-4o-mini (Empfohlen - Schnell & Günstig)')}</option>
-                  <option value="gpt-4o" ${ai.openai_model === 'gpt-4o' ? 'selected' : ''}>${T('gpt-4o (Maximale Intelligenz)')}</option>
-                  <option value="o3-mini" ${ai.openai_model === 'o3-mini' ? 'selected' : ''}>${T('o3-mini (Reasoning)')}</option>
-                </select>
-              </div>
-            </div>
-            <div id="openai-test-result" style="font-size:12px; margin-top:6px;"></div>
-            <p style="font-size:11px; color:#64748b; margin-top:8px;">
-              ${T('Ihr API-Schlüssel wird mit dem sicheren Betriebssystemspeicher geschützt und nur für Anfragen an OpenAI verwendet.')}
-            </p>
-          </div>
-
-          <!-- Tab Content: Anthropic Claude -->
-          <div id="ai-tab-content-anthropic" style="display: ${activeProvider === 'anthropic' ? 'block' : 'none'};">
-            <div class="form-grid">
-              <div class="form-group" style="grid-column: span 2;">
-                <label>${T('Anthropic API Key (sk-ant-...)')}</label>
-                <div style="display:flex; gap:8px;">
-                  <input type="password" id="ai-anthropic-key" value="${ai.anthropic_key || ''}" placeholder="sk-ant-api03-..." style="flex:1;">
-                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-anthropic-key')">👁️</button>
-                  <button class="btn btn-secondary btn-sm" onclick="testAnthropic()">${T('Verbindung testen')}</button>
-                </div>
-              </div>
-              <div class="form-group">
-                <label>${T('Modell')}</label>
-                <select id="ai-anthropic-model">
-                  <option value="claude-3-5-sonnet-20241022" ${ai.anthropic_model === 'claude-3-5-sonnet-20241022' ? 'selected' : ''}>${T('Claude 3.5 Sonnet (Höchste Text-Präzision)')}</option>
-                  <option value="claude-3-5-haiku-20241022" ${ai.anthropic_model === 'claude-3-5-haiku-20241022' ? 'selected' : ''}>${T('Claude 3.5 Haiku (Ultraschnell)')}</option>
-                </select>
-              </div>
-            </div>
-            <div id="anthropic-test-result" style="font-size:12px; margin-top:6px;"></div>
-            <p style="font-size:11px; color:#64748b; margin-top:8px;">
-              ${T('Ihr API-Schlüssel wird mit dem sicheren Betriebssystemspeicher geschützt und nur für Anfragen an Anthropic verwendet.')}
-            </p>
-          </div>
-        </div>
-
-        <!-- Company Logo Card -->
-        <div class="card">
-          <div class="card-title">${T('🖼️ Firmenlogo (Rechnungskopf)')}</div>
-          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
-            ${T('Laden Sie Ihr Firmenlogo hoch. Es wird automatisch in der Rechnungsvorschau und auf gedruckten PDFs (DIN 5008, Modern & Minimal) im Briefkopf dargestellt.')}
-          </p>
-          <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
-            <div id="settings-logo-preview-box" style="width:200px; height:80px; border:2px dashed #cbd5e1; border-radius:8px; display:flex; align-items:center; justify-content:center; background:#f8fafc; overflow:hidden; padding:6px;">
-              ${comp.logo_base64 ? `<img id="settings-logo-img" src="${comp.logo_base64}" alt="${T('Firmenlogo')}" style="max-width:100%; max-height:100%; object-fit:contain;">` : `<span id="settings-logo-placeholder" style="color:#94a3b8; font-size:12px; text-align:center;">${T('Kein Logo hinterlegt')}</span>`}
-            </div>
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <input type="file" id="settings-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="handleLogoFileSelect(event)">
-              <div style="display:flex; gap:8px;">
-                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('settings-logo-input').click()">${T('📁 Logo auswählen')}</button>
-                <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">${T('✕ Logo entfernen')}</button>
-              </div>
-              <span style="font-size:11px; color:#94a3b8;">${T('Format: PNG, JPG oder WebP (max. 5 MB). Wird automatisch für den Druck optimiert.')}</span>
-              <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
-                <label for="set-logo-size" style="font-size:12px; font-weight:600; color:#334155; margin:0;">${T('Logo-Größe im Dokument:')}</label>
-                <select id="set-logo-size" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
-                  <option value="small" ${comp.logo_size === 'small' ? 'selected' : ''}>${T('Klein')}</option>
-                  <option value="medium" ${!comp.logo_size || comp.logo_size === 'medium' ? 'selected' : ''}>${T('Mittel (Standard)')}</option>
-                  <option value="large" ${comp.logo_size === 'large' ? 'selected' : ''}>${T('Groß')}</option>
-                </select>
-              </div>
-            </div>
-          </div>
-        </div>
-
+        <div id="settings-body">
+        <section class="settings-panel" id="settings-panel-company" role="tabpanel" aria-labelledby="settings-tab-company" data-settings-tab="company" ${settingsTab === 'company' ? '' : 'hidden'}>
         <!-- Company Profile -->
         <div class="card">
-          <div class="card-title">${T('🏢 Unternehmensdaten & Bankverbindung')}</div>
+          <div class="card-title">${icon('building') + T('Unternehmensdaten & Bankverbindung')}</div>
           <div class="form-grid">
             <div class="form-group"><label>${T('Firmenname')}</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
             <div class="form-group"><label>${T('Rechtsform')}</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
@@ -4602,12 +5194,158 @@
             </label>
           </div>
         </div>
+        </section>
 
+        <section class="settings-panel" id="settings-panel-design" role="tabpanel" aria-labelledby="settings-tab-design" data-settings-tab="design" ${settingsTab === 'design' ? '' : 'hidden'}>
+          <div class="settings-design-grid">
+            <div class="settings-design-fields">
+        <div class="card" id="settings-layout-card">
+          <div class="card-title">${icon('palette') + T('Rechnungs-Design & Druckvorlage')}</div>
+          <p class="settings-card-hint">${T('Wählen Sie das Standard-Layout für Rechnungen, Druck und PDF-Exporte:')}</p>
+          <div class="settings-template-options">
+            ${[
+              ['classic', icon('landmark') + T('DIN 5008 Klassisch'), T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten-Fußzeile.')],
+              ['modern', icon('layout') + T('Modern'), T('Stilvolle Akzentleiste, Adress- und Datenkarten, hervorgehobener Brutto-Block.')],
+              ['minimal', icon('sparkles') + T('Minimal'), T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')],
+            ].map(([value, title, text]) => `
+            <label class="settings-template-option">
+              <input type="radio" name="set-tpl" value="${value}" ${(comp.invoice_template || 'classic') === value ? 'checked' : ''}>
+              <b>${title}</b>
+              <span>${text}</span>
+            </label>`).join('')}
+          </div>
+          <label style="display:flex; gap:8px; align-items:flex-start; margin-top:16px;">
+            <input type="checkbox" id="set-rechly-credit" ${comp.show_rechly_credit === false ? '' : 'checked'} style="margin-top:3px;">
+            <span>
+              <b>${T('Rechly-Hinweis im PDF')}</b>
+              <span style="display:block; font-size:12px; color:#64748b; margin-top:2px;">${T('Druckt unten eine kleine graue Zeile „Erstellt mit Rechly · rechly.de“ auf Rechnungen, Gutschriften und Angebote. Nur im PDF und Ausdruck, nicht in den E-Rechnungsdaten (XML).')}</span>
+            </span>
+          </label>
+        </div>
+        <!-- Company Logo Card -->
+        <div class="card">
+          <div class="card-title">${icon('image') + T('Firmenlogo (Rechnungskopf)')}</div>
+          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
+            ${T('Laden Sie Ihr Firmenlogo hoch. Es wird automatisch in der Rechnungsvorschau und auf gedruckten PDFs (DIN 5008, Modern & Minimal) im Briefkopf dargestellt.')}
+          </p>
+          <div style="display:flex; align-items:center; gap:20px; flex-wrap:wrap;">
+            <div id="settings-logo-preview-box" style="width:200px; height:80px; border:2px dashed #cbd5e1; border-radius:8px; display:flex; align-items:center; justify-content:center; background:#f8fafc; overflow:hidden; padding:6px;">
+              ${comp.logo_base64 ? `<img id="settings-logo-img" src="${comp.logo_base64}" alt="${T('Firmenlogo')}" style="max-width:100%; max-height:100%; object-fit:contain;">` : `<span id="settings-logo-placeholder" style="color:#94a3b8; font-size:12px; text-align:center;">${T('Kein Logo hinterlegt')}</span>`}
+            </div>
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <input type="file" id="settings-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="handleLogoFileSelect(event)">
+              <div style="display:flex; gap:8px;">
+                <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('settings-logo-input').click()">${icon('folder') + T('Logo auswählen')}</button>
+                <button type="button" id="settings-logo-remove-btn" class="btn btn-secondary btn-sm" style="color:#ef4444; ${comp.logo_base64 ? '' : 'display:none;'}" onclick="handleRemoveLogo()">${icon('x') + T('Logo entfernen')}</button>
+              </div>
+              <span style="font-size:11px; color:#94a3b8;">${T('Format: PNG, JPG oder WebP (max. 5 MB). Wird automatisch für den Druck optimiert.')}</span>
+              <div style="display:flex; align-items:center; gap:8px; margin-top:4px;">
+                <label for="set-logo-size" style="font-size:12px; font-weight:600; color:#334155; margin:0;">${T('Logo-Größe im Dokument:')}</label>
+                <select id="set-logo-size" style="padding:4px 8px; font-size:12px; border:1px solid #cbd5e1; border-radius:6px; background:#fff;">
+                  <option value="small" ${comp.logo_size === 'small' ? 'selected' : ''}>${T('Klein')}</option>
+                  <option value="medium" ${!comp.logo_size || comp.logo_size === 'medium' ? 'selected' : ''}>${T('Mittel (Standard)')}</option>
+                  <option value="large" ${comp.logo_size === 'large' ? 'selected' : ''}>${T('Groß')}</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="settings-accent-card">
+          <div class="card-title">${icon('palette') + T('Akzentfarbe')}</div>
+          <p class="settings-card-hint">${T('Klassisch: Dokumenttitel und Linie am Zahlungshinweis. Modern: Kopfzeile, Überschriften und Gesamtbetrag. Minimal: Dokumenttitel. Sehr helle Farben sind gesperrt, damit der Ausdruck lesbar bleibt.')}</p>
+          <div class="accent-swatches" role="radiogroup" aria-label="${T('Akzentfarbe')}">
+            ${RechlyDocStyle.ACCENT_PRESETS.map(preset => `
+            <label class="accent-swatch" title="${T(preset.name)}">
+              <input type="radio" name="set-accent" value="${preset.hex}" ${accentChoice === preset.hex ? 'checked' : ''}>
+              <span class="accent-dot" style="--swatch:${preset.hex}"></span>
+              <span class="accent-name">${T(preset.name)}</span>
+            </label>`).join('')}
+            <label class="accent-swatch" title="${T('Eigene Farbe')}">
+              <input type="radio" name="set-accent" value="custom" ${accentChoice === 'custom' ? 'checked' : ''}>
+              <span class="accent-dot accent-dot-custom" id="set-accent-custom-dot" style="--swatch:${esc(accentHex)}"></span>
+              <span class="accent-name">${T('Eigene Farbe')}</span>
+            </label>
+          </div>
+          <div class="accent-custom-row" id="set-accent-custom-row" ${accentChoice === 'custom' ? '' : 'hidden'}>
+            <input type="color" id="set-accent-picker" value="${esc(accentHex)}" aria-label="${T('Farbe wählen')}">
+            <input type="text" id="set-accent-hex" value="${esc(accentHex)}" maxlength="7" spellcheck="false" aria-label="${T('Farbcode (#RRGGBB)')}" aria-describedby="set-accent-error">
+          </div>
+          <p class="field-error" id="set-accent-error" role="alert" hidden></p>
+        </div>
+        <div class="card" id="settings-texts-card">
+          <div class="settings-card-head">
+            <div class="card-title" style="margin:0;">${icon('mail') + T('Texte')}</div>
+            <div class="filter-tabs" role="group" aria-label="${T('Dokumentart')}">
+              <button type="button" class="filter-tab ${settingsTextKind === 'invoice' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'invoice'}" data-text-kind="invoice" onclick="setSettingsTextKind('invoice')">${T('Rechnungen')}</button>
+              <button type="button" class="filter-tab ${settingsTextKind === 'offer' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'offer'}" data-text-kind="offer" onclick="setSettingsTextKind('offer')">${T('Angebote')}</button>
+            </div>
+          </div>
+          <p class="settings-card-hint">${T('Stehen über und unter den Positionen. Den Einleitungstext können Sie in jeder Rechnung und jedem Angebot noch ändern. Gutschriften erhalten keinen Schlusstext.')}</p>
+          ${['invoice', 'offer'].map(kind => `
+          <div class="settings-texts" data-kind="${kind}" ${settingsTextKind === kind ? '' : 'hidden'}>
+            ${kind === 'invoice' ? `
+            <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-invoice" style="margin:0;">${T('Standard-Einleitungstext für Rechnungen')}</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-wir" onclick="applySettingsIntroPreset('invoice', 'wir')">${T('Wir-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-ich" onclick="applySettingsIntroPreset('invoice', 'ich')">${T('Ich-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-none" onclick="applySettingsIntroPreset('invoice', 'none')">${T('Kein Einleitungstext')}</button>
+              </div>
+            </div>
+            <textarea id="set-intro-invoice" rows="3" maxlength="1000" data-counter="set-intro-invoice-count" placeholder="${T('Leer lassen für Rechnungen ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('invoice', undefined, comp))}</textarea>
+              <div class="settings-text-meta"><span>${T('Erscheint im Layout DIN 5008 Klassisch.')}</span><span id="set-intro-invoice-count" class="char-count" aria-hidden="true"></span></div>
+            </div>` : `
+            <div class="form-group">
+            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
+              <label for="set-intro-offer" style="margin:0;">${T('Standard-Einleitungstext für Angebote')}</label>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-wir" onclick="applySettingsIntroPreset('offer', 'wir')">${T('Wir-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-ich" onclick="applySettingsIntroPreset('offer', 'ich')">${T('Ich-Variante')}</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-none" onclick="applySettingsIntroPreset('offer', 'none')">${T('Kein Einleitungstext')}</button>
+              </div>
+            </div>
+            <textarea id="set-intro-offer" rows="3" maxlength="1000" data-counter="set-intro-offer-count" placeholder="${T('Leer lassen für Angebote ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('offer', undefined, comp))}</textarea>
+              <div class="settings-text-meta"><span>${T('Erscheint im Layout DIN 5008 Klassisch.')}</span><span id="set-intro-offer-count" class="char-count" aria-hidden="true"></span></div>
+            </div>`}
+            <div class="form-group">
+              <label for="set-closing-${kind}">${T('Schlusstext (am Ende)')}</label>
+              <textarea id="set-closing-${kind}" rows="3" maxlength="1000" data-counter="set-closing-${kind}-count" placeholder="${esc(DT(CLOSING_PRESETS[kind]))}">${esc(kind === 'offer' ? (comp.closing_text_offer || '') : (comp.closing_text_invoice || ''))}</textarea>
+              <div class="settings-text-meta">
+                <span>
+                  <button type="button" class="link-button" data-closing-suggest="${kind}" onclick="setSettingsClosingText('${kind}', true)">${T('Vorschlag einsetzen')}</button>
+                  <button type="button" class="link-button muted" data-closing-clear="${kind}" onclick="setSettingsClosingText('${kind}', false)">${T('Text leeren')}</button>
+                </span>
+                <span id="set-closing-${kind}-count" class="char-count" aria-hidden="true"></span>
+              </div>
+            </div>
+          </div>`).join('')}
+        </div>
+        <div class="card" id="settings-payment-card">
+          <div class="card-title">${icon('euro') + T('Zahlung')}</div>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set-payment-days">${T('Zahlungsziel in Tagen')}</label>
+              <input type="number" id="set-payment-days" min="0" max="365" step="1" inputmode="numeric" value="${RechlyDocStyle.companyPaymentDays(comp)}" aria-describedby="set-payment-days-hint">
+              <small id="set-payment-days-hint" class="settings-field-hint">${T('Für das Fälligkeitsdatum neuer Rechnungen. Ein Standardtext daneben wird automatisch angepasst.')}</small>
+            </div>
+            <div class="form-group">
+              <label for="set-payment-terms">${T('Zahlungsbedingungen (Standard)')}</label>
+              <textarea id="set-payment-terms" rows="2" maxlength="500">${esc(comp.payment_terms_default ?? '')}</textarea>
+              <small class="settings-field-hint">${T('Steht auf jeder neuen Rechnung. In der Rechnung selbst können Sie den Text noch ändern.')}</small>
+            </div>
+          </div>
+          <div class="settings-subsection">
+            <div class="settings-subtitle">${T('Zahlungs-QR-Code (optional)')}</div>
+            <label><input type="checkbox" id="set-payment-qr" ${comp.show_payment_qr ? 'checked' : ''}> ${T('GiroCode auf unbezahlten Rechnungen anzeigen')}</label>
+          <p style="font-size:13px;color:#64748b;margin-top:10px">${T('Kunden können die Überweisung in ihrer Banking-App vorausfüllen. Benötigt eine gültige IBAN und den Kontoinhaber als Firmenname. Die Erstellung erfolgt vollständig lokal; Angebote und bezahlte Rechnungen erhalten keinen Code.')}</p>
+          </div>
+        </div>
         <!-- Invoice Numbering Sequence & Format -->
         <div class="card" style="border: 1px solid #bfdbfe;">
-          <div class="card-title">${T('🔢 Rechnungsnummernkreis & Format (GoBD-konform)')}</div>
+          <div class="card-title">${icon('hash') + T('Rechnungsnummernkreis & Format')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:14px;">
-            ${T('Lückenlose und einmalige Nummernvergabe gemäß GoBD und § 14 UStG. Passen Sie das Präfix, Datums-Platzhalter und den Zähler an.')}
+            ${T('Fortlaufende, einmalige Rechnungsnummern (§ 14 UStG). Passen Sie das Präfix, Datums-Platzhalter und den Zähler an.')}
           </p>
           <div class="form-grid">
             <div class="form-group">
@@ -4630,101 +5368,189 @@
             <code id="settings-pattern-preview" style="font-size:14px; font-weight:700; color:#1e3a8a;">RE-${new Date().getFullYear()}-001</code>
           </div>
         </div>
-
-        <!-- Invoice Design Template -->
-        <div class="card">
-          <div class="card-title">${T('🎨 Rechnungs-Design & Druckvorlage')}</div>
-          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
-            ${T('Wähle das Standard-Layout für Rechnungen, Druck und PDF-Exporte:')}
-          </p>
-          <div style="display:grid; grid-template-columns: repeat(3, 1fr); gap:14px;">
-            <label style="cursor:pointer; border:2px solid ${comp.invoice_template === 'classic' || !comp.invoice_template ? '#2563eb' : '#e2e8f0'}; border-radius:8px; padding:14px; background:${comp.invoice_template === 'classic' || !comp.invoice_template ? '#eff6ff' : '#ffffff'};">
-              <input type="radio" name="set-tpl" value="classic" ${comp.invoice_template === 'classic' || !comp.invoice_template ? 'checked' : ''} style="margin-right:6px;">
-              <b>${T('🏛️ DIN 5008 Klassisch')}</b>
-              <div style="font-size:12px; color:#64748b; margin-top:4px;">${T('Deutscher Geschäftsstandard, Absenderzeile, 45mm Adressfenster, 3-Spalten GoBD-Fußzeile.')}</div>
-            </label>
-            <label style="cursor:pointer; border:2px solid ${comp.invoice_template === 'modern' ? '#2563eb' : '#e2e8f0'}; border-radius:8px; padding:14px; background:${comp.invoice_template === 'modern' ? '#eff6ff' : '#ffffff'};">
-              <input type="radio" name="set-tpl" value="modern" ${comp.invoice_template === 'modern' ? 'checked' : ''} style="margin-right:6px;">
-              <b>${T('💎 Modern')}</b>
-              <div style="font-size:12px; color:#64748b; margin-top:4px;">${T('Stilvolle Akzentleiste, Adress- und Datenkarten, hervorgehobener Brutto-Block.')}</div>
-            </label>
-            <label style="cursor:pointer; border:2px solid ${comp.invoice_template === 'minimal' ? '#2563eb' : '#e2e8f0'}; border-radius:8px; padding:14px; background:${comp.invoice_template === 'minimal' ? '#eff6ff' : '#ffffff'};">
-              <input type="radio" name="set-tpl" value="minimal" ${comp.invoice_template === 'minimal' ? 'checked' : ''} style="margin-right:6px;">
-              <b>${T('✨ Minimal')}</b>
-              <div style="font-size:12px; color:#64748b; margin-top:4px;">${T('Viel Weißraum, dezente Haarlinien-Trenner, puristische Eleganz.')}</div>
-            </label>
+            </div>
+            <aside class="card settings-preview" aria-label="${T('Vorschau')}">
+              <div class="settings-preview-head">
+                <div class="settings-preview-title">${T('Vorschau')}</div>
+                <div class="filter-tabs" role="group" aria-label="${T('Dokumentart der Vorschau')}">
+                  <button type="button" class="filter-tab ${settingsTextKind === 'invoice' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'invoice'}" data-text-kind="invoice" onclick="setSettingsTextKind('invoice')">${T('Rechnung')}</button>
+                  <button type="button" class="filter-tab ${settingsTextKind === 'offer' ? 'selected' : ''}" aria-pressed="${settingsTextKind === 'offer'}" data-text-kind="offer" onclick="setSettingsTextKind('offer')">${T('Angebot')}</button>
+                </div>
+              </div>
+              <div class="settings-preview-hint">${T('Beispiel mit Musterdaten und Ihren aktuellen Eingaben, auch vor dem Speichern.')}</div>
+              <div class="settings-preview-frame" id="settings-preview-frame" aria-hidden="true">
+                <div class="settings-preview-scaler" id="settings-preview-scaler"></div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm settings-preview-large" onclick="openSettingsPreviewLarge()">${T('Größer anzeigen')}</button>
+            </aside>
           </div>
-          <label style="display:flex; gap:8px; align-items:flex-start; margin-top:16px;">
-            <input type="checkbox" id="set-rechly-credit" ${comp.show_rechly_credit === false ? '' : 'checked'} style="margin-top:3px;">
-            <span>
-              <b>${T('Rechly-Hinweis im PDF')}</b>
-              <span style="display:block; font-size:12px; color:#64748b; margin-top:2px;">${T('Druckt unten eine kleine graue Zeile „Erstellt mit Rechly · rechly.de“ auf Rechnungen, Gutschriften und Angebote. Nur im PDF und Ausdruck, nicht in den E-Rechnungsdaten (XML).')}</span>
-            </span>
-          </label>
-        </div>
+        </section>
 
-        <!-- Default Intro Text (DIN 5008 Klassisch) -->
-        <div class="card">
-          <div class="card-title">${T('✉️ Standard-Einleitungstext (DIN 5008 Klassisch)')}</div>
-          <p style="font-size:13px; color:#64748b; margin-bottom:14px;">
-            ${T('Legen Sie fest, ob und welcher Einleitungstext auf neuen Rechnungen und Angeboten im DIN-5008-Layout erscheint. Sie können diesen Text zusätzlich in jedem Dokument individuell bearbeiten oder ganz entfernen.')}
+        <section class="settings-panel" id="settings-panel-ai" role="tabpanel" aria-labelledby="settings-tab-ai" data-settings-tab="ai" ${settingsTab === 'ai' ? '' : 'hidden'}>
+        <!-- AI Engine Configuration Card -->
+        <div class="card" style="border: 1px solid #bfdbfe;">
+          <div class="card-title">${icon('cpu') + T('KI-Modell & Anbieter wählen')}</div>
+          <p style="font-size:13px; color:#475569; margin-bottom:16px;">
+            ${T('Wählen Sie, welche künstliche Intelligenz für')} <b>${T('Text-zu-Rechnung')}</b> ${T('und Beleg-Assistenten genutzt wird.')}
           </p>
-          <div class="form-group" style="margin-bottom:14px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-              <label for="set-intro-invoice" style="margin:0;">${T('Standard-Einleitungstext für Rechnungen')}</label>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-wir" onclick="applySettingsIntroPreset('invoice', 'wir')">${T('Wir-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-ich" onclick="applySettingsIntroPreset('invoice', 'ich')">${T('Ich-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-invoice-none" onclick="applySettingsIntroPreset('invoice', 'none')">${T('Kein Einleitungstext')}</button>
+
+          <div class="ai-tabs">
+            <button class="ai-tab-btn ${activeProvider === 'ollama' ? 'active' : ''}" onclick="selectAiTab('ollama')">
+              ${icon('monitor') + T('Ollama (Lokal & Kostenlos)')}
+            </button>
+            <button class="ai-tab-btn ${activeProvider === 'openai' ? 'active' : ''}" onclick="selectAiTab('openai')">
+              ${icon('zap') + T('OpenAI Cloud')}
+            </button>
+            <button class="ai-tab-btn ${activeProvider === 'anthropic' ? 'active' : ''}" onclick="selectAiTab('anthropic')">
+              ${icon('cpu') + T('Anthropic Claude Cloud')}
+            </button>
+          </div>
+
+          <!-- Tab Content: Ollama (Local Multi-Tier Model Family) -->
+          <div id="ai-tab-content-ollama" style="display: ${activeProvider === 'ollama' ? 'block' : 'none'};">
+            <!-- Hardware Detection Banner -->
+            <div id="settings-hw-banner" class="hw-banner">
+              ${icon('monitor')}<span>${T('Lade Systemhardware & Empfehlung…')}</span>
+            </div>
+
+            <!-- Model Tiers Comparison Section -->
+            <div id="ai-model-selector" style="margin-bottom: 20px;">
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+                <h4 style="font-size:14px; font-weight:700; color:var(--text);">${T('Verfügbare Rechly-Modellstufen (3B / 1.5B / 0.5B)')}</h4>
+                <button class="btn btn-secondary btn-sm" onclick="loadSettingsOllamaInfo()">${icon('refresh') + T('Status aktualisieren')}</button>
+              </div>
+              <div id="settings-tiers-container">
+                <p style="font-size:12px; color:var(--text-muted);">${T('Prüfe installierte Ollama-Modelle…')}</p>
               </div>
             </div>
-            <textarea id="set-intro-invoice" rows="2" maxlength="1000" placeholder="${T('Leer lassen für Rechnungen ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('invoice', undefined, comp))}</textarea>
-          </div>
-          <div class="form-group">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:6px;">
-              <label for="set-intro-offer" style="margin:0;">${T('Standard-Einleitungstext für Angebote')}</label>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-wir" onclick="applySettingsIntroPreset('offer', 'wir')">${T('Wir-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-ich" onclick="applySettingsIntroPreset('offer', 'ich')">${T('Ich-Variante')}</button>
-                <button type="button" class="btn btn-secondary btn-sm" id="set-intro-offer-none" onclick="applySettingsIntroPreset('offer', 'none')">${T('Kein Einleitungstext')}</button>
+
+            <!-- Host & Connection Settings -->
+            <div class="card" style="background:#f8fafc; border:1px solid var(--border); padding:14px; margin-bottom:14px;">
+              <div style="font-weight:600; font-size:13px; margin-bottom:8px;">${T('Ollama Verbindungseinstellungen')}</div>
+              <div class="form-grid">
+                <div class="form-group">
+                  <label>${T('Ollama Host URL')}</label>
+                  <input type="text" id="ai-ollama-host" value="${esc(ai.ollama_host || 'http://localhost:11434')}">
+                </div>
+                <div class="form-group">
+                  <label>${T('Aktiver Modell-Identifier (Ollama)')}</label>
+                  <input type="text" id="ai-ollama-model" value="${esc(ai.ollama_model || 'jonprompter/rechly-de-3b')}">
+                </div>
+              </div>
+              <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
+                <button class="btn btn-secondary btn-sm" onclick="testOllama()">${icon('refresh') + T('Verbindung prüfen')}</button>
+                <div id="ollama-test-result" style="font-size:12px;"></div>
               </div>
             </div>
-            <textarea id="set-intro-offer" rows="2" maxlength="1000" placeholder="${T('Leer lassen für Angebote ohne Anrede / Einleitungstext')}">${esc(resolveDocumentIntroText('offer', undefined, comp))}</textarea>
+          </div>
+
+          <!-- Tab Content: OpenAI -->
+          <div id="ai-tab-content-openai" style="display: ${activeProvider === 'openai' ? 'block' : 'none'};">
+            <div class="form-grid">
+              <div class="form-group" style="grid-column: span 2;">
+                <label>${T('OpenAI API Key (sk-...)')}</label>
+                <div style="display:flex; gap:8px;">
+                  <input type="password" id="ai-openai-key" value="${ai.openai_key || ''}" placeholder="sk-proj-..." style="flex:1;">
+                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-openai-key')" aria-label="${T('Schlüssel anzeigen')}" title="${T('Schlüssel anzeigen')}">${icon('eye')}</button>
+                  <button class="btn btn-secondary btn-sm" onclick="testOpenAi()">${T('Verbindung testen')}</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>${T('Modell')}</label>
+                <select id="ai-openai-model">
+                  <option value="gpt-4o-mini" ${ai.openai_model === 'gpt-4o-mini' ? 'selected' : ''}>${T('gpt-4o-mini (Empfohlen - Schnell & Günstig)')}</option>
+                  <option value="gpt-4o" ${ai.openai_model === 'gpt-4o' ? 'selected' : ''}>${T('gpt-4o (Maximale Intelligenz)')}</option>
+                  <option value="o3-mini" ${ai.openai_model === 'o3-mini' ? 'selected' : ''}>${T('o3-mini (Reasoning)')}</option>
+                </select>
+              </div>
+            </div>
+            <div id="openai-test-result" style="font-size:12px; margin-top:6px;"></div>
+            <p style="font-size:11px; color:#64748b; margin-top:8px;">
+              ${T('Ihr API-Schlüssel wird mit dem sicheren Betriebssystemspeicher geschützt und nur für Anfragen an OpenAI verwendet.')}
+            </p>
+          </div>
+
+          <!-- Tab Content: Anthropic Claude -->
+          <div id="ai-tab-content-anthropic" style="display: ${activeProvider === 'anthropic' ? 'block' : 'none'};">
+            <div class="form-grid">
+              <div class="form-group" style="grid-column: span 2;">
+                <label>${T('Anthropic API Key (sk-ant-...)')}</label>
+                <div style="display:flex; gap:8px;">
+                  <input type="password" id="ai-anthropic-key" value="${ai.anthropic_key || ''}" placeholder="sk-ant-api03-..." style="flex:1;">
+                  <button class="btn btn-secondary btn-sm" onclick="togglePasswordVisibility('ai-anthropic-key')" aria-label="${T('Schlüssel anzeigen')}" title="${T('Schlüssel anzeigen')}">${icon('eye')}</button>
+                  <button class="btn btn-secondary btn-sm" onclick="testAnthropic()">${T('Verbindung testen')}</button>
+                </div>
+              </div>
+              <div class="form-group">
+                <label>${T('Modell')}</label>
+                <select id="ai-anthropic-model">
+                  <option value="claude-3-5-sonnet-20241022" ${ai.anthropic_model === 'claude-3-5-sonnet-20241022' ? 'selected' : ''}>${T('Claude 3.5 Sonnet (Höchste Text-Präzision)')}</option>
+                  <option value="claude-3-5-haiku-20241022" ${ai.anthropic_model === 'claude-3-5-haiku-20241022' ? 'selected' : ''}>${T('Claude 3.5 Haiku (Ultraschnell)')}</option>
+                </select>
+              </div>
+            </div>
+            <div id="anthropic-test-result" style="font-size:12px; margin-top:6px;"></div>
+            <p style="font-size:11px; color:#64748b; margin-top:8px;">
+              ${T('Ihr API-Schlüssel wird mit dem sicheren Betriebssystemspeicher geschützt und nur für Anfragen an Anthropic verwendet.')}
+            </p>
           </div>
         </div>
+        </section>
 
-        <div class="card">
-          <div class="card-title">${T('Zahlungs-QR-Code (optional)')}</div>
-          <label><input type="checkbox" id="set-payment-qr" ${comp.show_payment_qr ? 'checked' : ''}> ${T('GiroCode auf unbezahlten Rechnungen anzeigen')}</label>
-          <p style="font-size:13px;color:#64748b;margin-top:10px">${T('Kunden können die Überweisung in ihrer Banking-App vorausfüllen. Benötigt eine gültige IBAN und den Kontoinhaber als Firmenname. Die Erstellung erfolgt vollständig lokal; Angebote und bezahlte Rechnungen erhalten keinen Code.')}</p>
+        <section class="settings-panel" id="settings-panel-data" role="tabpanel" aria-labelledby="settings-tab-data" data-settings-tab="data" ${settingsTab === 'data' ? '' : 'hidden'}>
+        <!-- Language Card -->
+        <div class="card" id="settings-language-card">
+          <div class="card-title">${icon('globe')}${T('Sprache')} / Language</div>
+          <p style="font-size:13px; color:#475569; margin-bottom:12px;">${T('Die App-Sprache gilt für Menüs, Ansichten und Meldungen. Die Dokumentsprache gilt für gedruckte Rechnungen, Angebote und Gutschriften sowie deren PDF. XRechnung- und ZUGFeRD-XML-Daten bleiben unverändert.')}</p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set-ui-language">${T('App-Sprache')}</label>
+              <select id="set-ui-language" data-no-dirty onchange="changeUiLanguage(this.value)">${languageOptionsHtml(RechlyI18n.uiLanguage)}</select>
+            </div>
+            <div class="form-group">
+              <label for="set-document-language">${T('Dokumentsprache (PDF)')}</label>
+              <select id="set-document-language" data-no-dirty onchange="setDocumentLanguage(this.value)">${languageOptionsHtml(RechlyI18n.documentLanguage)}</select>
+            </div>
+          </div>
         </div>
         <!-- Move to Rechly: Web <-> Desktop Backup & Competitor Migration -->
         <div class="card" style="border: 1px solid #c7d2fe; background: linear-gradient(135deg, #eef2ff 0%, #ffffff 100%);">
-          <div class="card-title">${T('🔄 Daten-Umzug & Komplett-Backup (Web ⇄ Desktop)')}</div>
+          <div class="card-title">${icon('refresh') + T('Daten-Umzug & Komplett-Backup (Web ⇄ Desktop)')}</div>
           <p style="font-size:13px; color:#475569; margin-bottom:14px;">
-            ${T('Importiere Kunden, Produkte, Rechnungen und Ausgaben aus')} <b>${T('Lexware Office, sevdesk, FastBill, DATEV, XRechnung/ZUGFeRD')}</b> ${T('oder ziehe mit 1 Klick zwischen')} <b>${T('Rechly Cloud (Web)')}</b> ${T('und')} <b>Rechly Desktop</b> ${T('um.')}
+            ${T('Importieren Sie Kunden, Produkte, Rechnungen und Ausgaben aus')} <b>${T('Lexware Office, sevdesk, FastBill, DATEV, XRechnung/ZUGFeRD')}</b> ${T('oder ziehen Sie mit einem Klick zwischen')} <b>${T('Rechly Cloud (Web)')}</b> ${T('und')} <b>Rechly Desktop</b> ${T('um.')}
           </p>
           <div style="display:flex; gap:10px; flex-wrap:wrap;">
-            <button class="btn btn-primary" onclick="showView('migration')">${T('🔄 Daten-Umzug & Import-Assistent öffnen')}</button>
-            <button class="btn btn-secondary" onclick="exportFullRechlyBackupJson()">${T('☁️ Komplett-Backup herunterladen (.json)')}</button>
+            <button class="btn btn-primary" onclick="showView('migration')">${icon('refresh') + T('Daten-Umzug & Import-Assistent öffnen')}</button>
+            <button class="btn btn-secondary" onclick="exportFullRechlyBackupJson()">${icon('download') + T('Komplett-Backup herunterladen (.json)')}</button>
           </div>
         </div>
-
         <!-- Database Backup & Restore -->
         <div class="card">
-          <div class="card-title">${T('💾 Lokale Daten & Sicherungen')}</div>
+          <div class="card-title">${icon('save') + T('Lokale Daten & Sicherungen')}</div>
           <p style="font-size:13px; color:#64748b; margin-bottom:16px;">
             ${T('Ihre Geschäftsdaten liegen in einer lokalen SQLite-Datenbank. Exportieren Sie regelmäßig eine passwortverschlüsselte Sicherung auf ein separates Laufwerk.')}
           </p>
           <div id="storage-status" role="status"></div>
           <div style="display:flex; gap:12px;">
-            <button class="btn btn-secondary" onclick="StorageUI.exportBackup()">${T('💾 Tresor-Backup exportieren…')}</button>
-            <button class="btn btn-secondary" onclick="importBackup()">${T('📂 Tresor aus Datei wiederherstellen…')}</button>
+            <button class="btn btn-secondary" onclick="StorageUI.exportBackup()">${icon('download') + T('Tresor-Backup exportieren…')}</button>
+            <button class="btn btn-secondary" onclick="importBackup()">${icon('upload') + T('Tresor aus Datei wiederherstellen…')}</button>
           </div>
         </div>
+        </section>
+        </div>
+
+        <div class="settings-savebar">
+          <span class="settings-dirty-hint" id="settings-dirty-hint" role="status" hidden>${T('Nicht gespeicherte Änderungen')}</span>
+          <button class="btn btn-primary" id="settings-save-btn" onclick="saveSettings()">${T('Speichern')}</button>
+        </div>
       `;
+      const body = document.getElementById('settings-body');
+      body.addEventListener('input', onSettingsEdited);
+      body.addEventListener('change', onSettingsEdited);
+      updateSettingsTextCounters();
       setTimeout(loadSettingsOllamaInfo, 0);
       setTimeout(updateSettingsPatternPreview, 0);
+      setTimeout(renderSettingsPreview, 0);
     }
 
     function updateSettingsPatternPreview() {
@@ -4735,9 +5561,336 @@
       if (el) el.innerText = preview;
     }
 
+    // ─── Settings: tabs, unsaved changes, document design and live preview ───
+    function selectSettingsTab(tab, focusTab = false) {
+      if (!SETTINGS_TABS.some(([id]) => id === tab)) return;
+      settingsTab = tab;
+      document.querySelectorAll('.settings-tabs [role="tab"]').forEach(btn => {
+        const active = btn.id === `settings-tab-${tab}`;
+        btn.classList.toggle('selected', active);
+        btn.setAttribute('aria-selected', String(active));
+        btn.tabIndex = active ? 0 : -1;
+        if (active && focusTab) btn.focus();
+      });
+      document.querySelectorAll('.settings-panel').forEach(panel => {
+        panel.hidden = panel.dataset.settingsTab !== tab;
+      });
+      if (tab === 'design') renderSettingsPreview();
+      if (tab === 'ai') loadSettingsOllamaInfo();
+    }
+
+    /** Arrow keys, Home and End move between the settings tabs (WAI-ARIA tabs pattern). */
+    function onSettingsTabKey(event) {
+      const ids = SETTINGS_TABS.map(([id]) => id);
+      const index = ids.indexOf(settingsTab);
+      const next = event.key === 'ArrowRight' ? ids[(index + 1) % ids.length]
+        : event.key === 'ArrowLeft' ? ids[(index - 1 + ids.length) % ids.length]
+        : event.key === 'Home' ? ids[0]
+        : event.key === 'End' ? ids[ids.length - 1] : null;
+      if (!next) return;
+      event.preventDefault();
+      selectSettingsTab(next, true);
+    }
+
+    function setSettingsDirty(dirty) {
+      settingsDirty = dirty;
+      const hint = document.getElementById('settings-dirty-hint');
+      if (hint) hint.hidden = !dirty;
+    }
+
+    /** Every edit in the settings: mark unsaved, keep dependent fields in step, refresh the preview. */
+    function onSettingsEdited(event) {
+      const target = event?.target;
+      if (target?.closest?.('[data-no-dirty]') || target?.id === 'settings-logo-input') return;
+      if (target?.name === 'set-accent' || target?.id === 'set-accent-picker' || target?.id === 'set-accent-hex') onSettingsAccentInput(target);
+      if (target?.id === 'set-payment-days') onSettingsPaymentDaysInput(target);
+      if (target?.dataset?.counter) updateSettingsTextCounters();
+      setSettingsDirty(true);
+      scheduleSettingsPreview();
+    }
+
+    function updateSettingsTextCounters() {
+      const fmt = new Intl.NumberFormat(RechlyI18n.uiLanguage === 'en' ? 'en-GB' : 'de-DE');
+      document.querySelectorAll('#settings-body textarea[data-counter]').forEach(el => {
+        const counter = document.getElementById(el.dataset.counter);
+        if (counter) counter.textContent = `${fmt.format(el.value.length)} / ${fmt.format(Number(el.maxLength) || 1000)}`;
+      });
+      // Closing texts: offer the suggestion while empty, "Text leeren" once there is text.
+      for (const kind of ['invoice', 'offer']) {
+        const filled = Boolean(document.getElementById(`set-closing-${kind}`)?.value.trim());
+        const suggest = document.querySelector(`[data-closing-suggest="${kind}"]`);
+        const clear = document.querySelector(`[data-closing-clear="${kind}"]`);
+        if (suggest) suggest.hidden = filled;
+        if (clear) clear.hidden = !filled;
+      }
+    }
+
+    /** Rechnung / Angebot switch: shows that kind's texts and previews that kind. */
+    function setSettingsTextKind(kind) {
+      settingsTextKind = kind === 'offer' ? 'offer' : 'invoice';
+      document.querySelectorAll('#settings-body [data-text-kind]').forEach(btn => {
+        const active = btn.dataset.textKind === settingsTextKind;
+        btn.classList.toggle('selected', active);
+        btn.setAttribute('aria-pressed', String(active));
+      });
+      document.querySelectorAll('#settings-body .settings-texts').forEach(group => {
+        group.hidden = group.dataset.kind !== settingsTextKind;
+      });
+      renderSettingsPreview();
+    }
+
+    function setSettingsClosingText(kind, useSuggestion) {
+      const el = document.getElementById(`set-closing-${kind === 'offer' ? 'offer' : 'invoice'}`);
+      if (!el) return;
+      el.value = useSuggestion ? DT(CLOSING_PRESETS[kind === 'offer' ? 'offer' : 'invoice']) : '';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.focus();
+    }
+
+    /** The accent colour currently chosen in the form (preset or own colour), lower-case #rrggbb or the raw text. */
+    function settingsAccentValue() {
+      const choice = document.querySelector('input[name="set-accent"]:checked')?.value;
+      if (!choice) return currentStore.company?.accent_color || RechlyDocStyle.DEFAULT_ACCENT_COLOR;
+      if (choice !== 'custom') return choice;
+      return (document.getElementById('set-accent-hex')?.value || '').trim().toLowerCase();
+    }
+
+    function onSettingsAccentInput(target) {
+      const hexInput = document.getElementById('set-accent-hex');
+      const picker = document.getElementById('set-accent-picker');
+      const customRadio = document.querySelector('input[name="set-accent"][value="custom"]');
+      if (target.id === 'set-accent-picker' && hexInput) {
+        hexInput.value = picker.value;
+        if (customRadio) customRadio.checked = true;
+      } else if (target.id === 'set-accent-hex') {
+        if (customRadio) customRadio.checked = true;
+        const hex = RechlyDocStyle.normalizeHexColor(hexInput.value.startsWith('#') ? hexInput.value : `#${hexInput.value}`);
+        if (hex && picker) picker.value = hex;
+      } else if (target.name === 'set-accent' && target.value !== 'custom' && hexInput && picker) {
+        hexInput.value = target.value;
+        picker.value = target.value;
+      }
+      const custom = document.querySelector('input[name="set-accent"]:checked')?.value === 'custom';
+      const row = document.getElementById('set-accent-custom-row');
+      if (row) row.hidden = !custom;
+      const dot = document.getElementById('set-accent-custom-dot');
+      const valid = RechlyDocStyle.normalizeHexColor(settingsAccentValue());
+      if (dot && valid) dot.style.setProperty('--swatch', valid);
+      showSettingsAccentError();
+    }
+
+    /** Error text for the chosen accent colour, or '' when it can be printed. */
+    function settingsAccentError() {
+      const raw = settingsAccentValue();
+      const value = raw && !raw.startsWith('#') ? `#${raw}` : raw;
+      if (!RechlyDocStyle.normalizeHexColor(value)) return T('Bitte eine Farbe im Format #RRGGBB wählen.');
+      if (!RechlyDocStyle.isReadableAccent(value)) return T('Diese Farbe ist auf weißem Papier zu hell. Bitte eine dunklere Farbe wählen.');
+      return '';
+    }
+
+    function showSettingsAccentError() {
+      const el = document.getElementById('set-accent-error');
+      if (!el) return;
+      const message = settingsAccentError();
+      el.textContent = message;
+      el.hidden = !message;
+      document.getElementById('set-accent-hex')?.setAttribute('aria-invalid', String(Boolean(message)));
+    }
+
+    /** Typing a number of days rewrites the payment terms text, as long as it is still a standard sentence. */
+    function onSettingsPaymentDaysInput(input) {
+      const days = RechlyDocStyle.normalizePaymentDays(input.value);
+      input.setAttribute('aria-invalid', String(days === null));
+      if (days === null) return;
+      const terms = document.getElementById('set-payment-terms');
+      if (terms && RechlyDocStyle.isStandardPaymentTerms(terms.value)) {
+        terms.value = RechlyDocStyle.standardPaymentTerms(days);
+      }
+    }
+
+    /** Company record as the settings form currently shows it (unsaved edits included). */
+    function collectSettingsCompany() {
+      const value = id => document.getElementById(id)?.value;
+      const text = id => (value(id) ?? '').replace(/\r\n?/g, '\n').trim();
+      const base = currentStore.company || {};
+      const accentRaw = settingsAccentValue();
+      const accent = RechlyDocStyle.normalizeHexColor(accentRaw && !accentRaw.startsWith('#') ? `#${accentRaw}` : accentRaw);
+      const days = RechlyDocStyle.normalizePaymentDays(value('set-payment-days'));
+      const comp = {
+        ...base,
+        name: value('set-name') ?? base.name,
+        legal_form: value('set-legal') ?? base.legal_form,
+        address_line1: value('set-addr') ?? base.address_line1,
+        postal_code: value('set-plz') ?? base.postal_code,
+        city: value('set-city') ?? base.city,
+        country: value('set-country')?.trim() || base.country || 'DE',
+        email: value('set-email')?.trim() || base.email || '',
+        phone: value('set-phone')?.trim() || base.phone || '',
+        fax: value('set-fax')?.trim() ?? base.fax ?? '',
+        website: value('set-website')?.trim() ?? base.website ?? '',
+        vat_id: value('set-vat') ?? base.vat_id,
+        tax_number: value('set-tax') ?? base.tax_number,
+        bank_iban: value('set-iban') ?? base.bank_iban,
+        bank_bic: value('set-bic') ?? base.bank_bic,
+        bank_name: value('set-bank') ?? base.bank_name,
+        bank2_iban: value('set-iban2')?.trim() ?? base.bank2_iban ?? '',
+        bank2_bic: value('set-bic2')?.trim() ?? base.bank2_bic ?? '',
+        bank2_name: value('set-bank2')?.trim() ?? base.bank2_name ?? '',
+        is_small_business: document.getElementById('set-smallbiz')?.checked ?? Boolean(base.is_small_business),
+        show_payment_qr: document.getElementById('set-payment-qr')?.checked ?? Boolean(base.show_payment_qr),
+        show_rechly_credit: document.getElementById('set-rechly-credit')?.checked ?? base.show_rechly_credit !== false,
+        invoice_number_pattern: value('set-invoice-pattern')?.trim() || 'RE-{YYYY}-{###}',
+        next_invoice_number: parseInt(value('set-next-invoice-num'), 10) || 1,
+        nextInvoiceNumber: parseInt(value('set-next-invoice-num'), 10) || 1,
+        invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || base.invoice_template || 'classic',
+        intro_text_invoice: text('set-intro-invoice'),
+        intro_text_offer: text('set-intro-offer'),
+        closing_text_invoice: text('set-closing-invoice'),
+        closing_text_offer: text('set-closing-offer'),
+        accent_color: accent && accent !== RechlyDocStyle.DEFAULT_ACCENT_COLOR ? accent : undefined,
+        payment_days: days ?? base.payment_days,
+        payment_terms_default: text('set-payment-terms') || RechlyDocStyle.standardPaymentTerms(days ?? RechlyDocStyle.companyPaymentDays(base)),
+        logo_size: value('set-logo-size') || base.logo_size || 'medium',
+        logo_base64: currentSettingsLogo || undefined,
+      };
+      if (!comp.accent_color) delete comp.accent_color;
+      if (!currentSettingsLogo) delete comp.logo_base64;
+      if (comp.payment_days === undefined) delete comp.payment_days;
+      return comp;
+    }
+
+    /** First invalid settings field as { id, message }, or null. */
+    function settingsValidationError(comp) {
+      if (comp.bank2_iban && !isValidIban(comp.bank2_iban)) {
+        return { id: 'set-iban2', message: T('Die IBAN der zweiten Bankverbindung ist ungültig (Prüfsumme stimmt nicht).') };
+      }
+      if (!comp.bank2_iban && (comp.bank2_bic || comp.bank2_name)) {
+        return { id: 'set-iban2', message: T('Bitte für die zweite Bankverbindung auch die IBAN angeben.') };
+      }
+      const accentError = settingsAccentError();
+      if (accentError) return { id: 'set-accent-hex', message: accentError };
+      if (RechlyDocStyle.normalizePaymentDays(document.getElementById('set-payment-days')?.value) === null) {
+        return { id: 'set-payment-days', message: T('Zahlungsziel: Bitte eine ganze Zahl von 0 bis {0} Tagen eingeben.', [RechlyDocStyle.PAYMENT_DAYS_MAX]) };
+      }
+      return null;
+    }
+
+    /** Opens the tab that holds the field, then scrolls to and focuses it. */
+    function focusSettingsField(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      const panel = el.closest('[data-settings-tab]');
+      if (panel && panel.hidden) selectSettingsTab(panel.dataset.settingsTab);
+      if (el.closest('.accent-custom-row')?.hidden) el.closest('.accent-custom-row').hidden = false;
+      el.scrollIntoView({ block: 'center' });
+      el.focus();
+    }
+
+    function scheduleSettingsPreview() {
+      clearTimeout(settingsPreviewTimer);
+      settingsPreviewTimer = setTimeout(renderSettingsPreview, 120);
+    }
+
+    /** Sample invoice or offer for the preview (demo data only), dated today with the chosen payment term. */
+    function settingsSampleDocument(kind, comp) {
+      const today = localToday();
+      const vat = comp.is_small_business ? 0 : 19;
+      const items = [
+        { description: DT('Beratung und Konzeption'), quantity: 6, unit_of_measure: 'Stunde', price: 95, tax_rate_percent: vat },
+        { description: DT('Gestaltung Geschäftsausstattung'), quantity: 1, unit_of_measure: 'Pauschal', price: 480, tax_rate_percent: vat },
+      ];
+      const subtotal = 1050;
+      const totalVat = Math.round(subtotal * vat) / 100;
+      const terms = comp.payment_terms_default;
+      return {
+        id: 'settings-preview',
+        invoice_number: kind === 'offer' ? 'AN-' + today.slice(0, 4) + '-001' : formatInvoiceNumberString(comp.invoice_number_pattern || 'RE-{YYYY}-{###}', comp.next_invoice_number || 1, new Date()),
+        client_id: 'settings-preview-client',
+        issue_date: today,
+        due_date: kind === 'offer' ? RechlyDocStyle.addIsoDays(today, 30) : RechlyDocStyle.addIsoDays(today, RechlyDocStyle.companyPaymentDays(comp)),
+        status: 'sent',
+        items,
+        subtotal,
+        total_vat: totalVat,
+        total_gross: subtotal + totalVat,
+        payment_terms: terms,
+      };
+    }
+
+    /** HTML of the sample document with the given (unsaved) company settings, in the real template. */
+    function settingsPreviewHtml(kind) {
+      let comp;
+      try { comp = collectSettingsCompany(); } catch { comp = { ...(currentStore.company || {}) }; }
+      if (!RechlyDocStyle.isReadableAccent(comp.accent_color)) delete comp.accent_color;
+      const client = { id: 'settings-preview-client', name: 'Beispielkunde AG', contact_person: 'Erika Mustermann', address_line1: 'Beispielweg 2', postal_code: '54321', city: 'Beispielstadt', country: 'DE' };
+      const savedLabels = printLabels;
+      const savedKind = activePreviewKind;
+      try {
+        printLabels = buildPrintLabels()[kind];
+        activePreviewKind = kind;
+        return buildDocumentTemplateHtml(settingsSampleDocument(kind, comp), comp, client);
+      } finally {
+        printLabels = savedLabels;
+        activePreviewKind = savedKind;
+      }
+    }
+
+    /** Draws the to-scale preview of an A4 page and fits it into the preview column. */
+    function renderSettingsPreview() {
+      const frame = document.getElementById('settings-preview-frame');
+      const scaler = document.getElementById('settings-preview-scaler');
+      if (!frame || !scaler || frame.offsetParent === null) return;
+      scaler.innerHTML = `<div class="print-sheet settings-preview-sheet">${settingsPreviewHtml(settingsTextKind)}</div>`;
+      fitSettingsPreview();
+    }
+
+    function fitSettingsPreview() {
+      const frame = document.getElementById('settings-preview-frame');
+      const scaler = document.getElementById('settings-preview-scaler');
+      if (!frame || !scaler || !scaler.firstElementChild) return;
+      scaler.style.transform = 'none';
+      const naturalWidth = scaler.firstElementChild.offsetWidth || 840;
+      const naturalHeight = scaler.firstElementChild.offsetHeight || 1188;
+      const scale = Math.min(1, frame.clientWidth / naturalWidth);
+      scaler.style.transform = `scale(${scale})`;
+      frame.style.height = `${Math.ceil(naturalHeight * scale)}px`;
+    }
+    window.addEventListener('resize', () => { if (currentView === 'settings' && settingsTab === 'design') fitSettingsPreview(); });
+
+    /** Large preview in the document viewer (sample data, nothing is saved). */
+    function openSettingsPreviewLarge() {
+      paymentPreviewVersion++;
+      activePreviewInvoiceId = null;
+      const sheet = document.getElementById('print-sheet-content');
+      sheet.innerHTML = `
+        <div class="no-print" style="display:flex; justify-content:space-between; align-items:center; margin-bottom:24px; border-bottom:1px solid #e2e8f0; padding-bottom:16px; gap:10px;">
+          <div><b>${T('Vorschau mit Musterdaten')}</b><div style="font-size:12px; color:#64748b;">${T('Noch nicht gespeicherte Einstellungen sind schon enthalten.')}</div></div>
+          <button class="btn btn-secondary" onclick="closePrintModal()">${icon('x') + T('Schließen')}</button>
+        </div>
+        ${settingsPreviewHtml(settingsTextKind)}
+      `;
+      document.getElementById('print-modal').style.display = 'flex';
+    }
+
+    /** Opens the settings on one tab (e.g. from the dashboard backup hint). */
+    function openSettingsTab(tab) {
+      if (currentView === 'settings') { selectSettingsTab(tab); return; }
+      settingsTab = tab;
+      showView('settings');
+    }
+
+    /** Asks before unsaved settings are thrown away (switching views or reloading for the app language). */
+    function confirmDiscardSettings() {
+      if (currentView !== 'settings' || !settingsDirty) return true;
+      if (!confirm(T('Sie haben Änderungen in den Einstellungen nicht gespeichert. Verwerfen?'))) return false;
+      setSettingsDirty(false);
+      return true;
+    }
+
     let selectedAiProvider = 'ollama';
 
     function selectAiTab(provider) {
+      if (provider !== selectedAiProvider && currentView === 'settings') setSettingsDirty(true);
       selectedAiProvider = provider;
       document.querySelectorAll('.ai-tab-btn').forEach(b => b.classList.remove('active'));
       const activeBtn = Array.from(document.querySelectorAll('.ai-tab-btn')).find(b => b.getAttribute('onclick')?.includes(`'${provider}'`));
@@ -4758,7 +5911,7 @@
 
       const hwBanner = document.getElementById('settings-hw-banner');
       if (hwBanner && profile) {
-        hwBanner.innerHTML = `${T('💻 Erkanntes System:')} <b>${esc(profile.cpuModel)}</b> • <b>${T('{0} GB RAM', [profile.totalRamGb])}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">⭐ ${esc(RECHLY_MODEL_FAMILY[profile.recommendedTier]?.name || T('Rechly-DE-3B (Flagship)'))}</span>`;
+        hwBanner.innerHTML = `${icon('monitor') + T('Erkanntes System:')} <b>${esc(profile.cpuModel)}</b> • <b>${T('{0} GB RAM', [profile.totalRamGb])}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">${icon('star')}${esc(RECHLY_MODEL_FAMILY[profile.recommendedTier]?.name || T('Rechly-DE-3B (Flagship)'))}</span>`;
       }
 
       const tiersContainer = document.getElementById('settings-tiers-container');
@@ -4777,21 +5930,21 @@
           let actionButtons = '';
 
           if (isActive) {
-            statusBadge = ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">' + T('Aktiv 🟢') + '</span>');
+            statusBadge = ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">' + T('Aktiv') + '</span>');
             actionButtons = `
               <button class="btn btn-sm" disabled style="background:#dcfce7; color:#15803d; font-weight:700; border:1px solid #86efac;">${T('Aktives Modell')}</button>
-              ${isInstalled ? `<button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${T('🗑️ Entfernen')}</button>` : ''}
+              ${isInstalled ? `<button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${icon('trash') + T('Entfernen')}</button>` : ''}
             `;
           } else if (isInstalled) {
-            statusBadge = ('<span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; border:1px solid #cbd5e1;">' + T('Installiert (Bereit) ⚪') + '</span>');
+            statusBadge = ('<span class="badge" style="background:#f1f5f9; color:#475569; font-weight:600; border:1px solid #cbd5e1;">' + T('Installiert (Bereit)') + '</span>');
             actionButtons = `
-              <button class="btn btn-primary btn-sm" onclick="activateModelTier('${tier.id}')">${T('⚡ 1-Klick Aktivieren')}</button>
-              <button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${T('🗑️ Entfernen')}</button>
+              <button class="btn btn-primary btn-sm" onclick="activateModelTier('${tier.id}')">${icon('zap') + T('1-Klick Aktivieren')}</button>
+              <button class="btn btn-secondary btn-sm" style="color:var(--danger); border-color:#fecaca;" onclick="deleteModelTier('${tier.id}')" title="${T('Modell löschen, um Speicherplatz freizugeben')}">${icon('trash') + T('Entfernen')}</button>
             `;
           } else {
-            statusBadge = ('<span class="badge" style="background:#fef2f2; color:#b91c1c; font-weight:600; border:1px solid #fecaca;">' + T('Nicht geladen 📥') + '</span>');
+            statusBadge = ('<span class="badge" style="background:#fef2f2; color:#b91c1c; font-weight:600; border:1px solid #fecaca;">' + T('Nicht geladen') + '</span>');
             actionButtons = `
-              <button class="btn btn-primary btn-sm" ${!status.connected ? `disabled title="${T('Ollama muss laufen')}"` : ''} onclick="downloadModelTier('${tier.id}')">${T('📥 Herunterladen')}</button>
+              <button class="btn btn-primary btn-sm" ${!status.connected ? `disabled title="${T('Ollama muss laufen')}"` : ''} onclick="downloadModelTier('${tier.id}')">${icon('download') + T('Herunterladen')}</button>
             `;
           }
 
@@ -4802,14 +5955,14 @@
                   <div class="tier-card-title">
                     ${esc(tier.name)}
                     <span class="tier-badge-tag tag-${tier.id.replace('.', '')}">${tier.tag}</span>
-                    ${isRecommended ? ('<span class="hw-badge-rec">' + T('⭐ Empfohlen') + '</span>') : ''}
+                    ${isRecommended ? ('<span class="hw-badge-rec">' + icon('star') + T('Empfohlen') + '</span>') : ''}
                   </div>
                   <div class="tier-badge-highlight">${esc(tier.badge)}</div>
                 </div>
                 <div>${statusBadge}</div>
               </div>
               <div class="tier-meta">
-                <div class="tier-meta-item"><span>📐 <b>${esc(tier.paramSize)}</b></span> • <span>${T('💾 Download:')} <b>${esc(tier.downloadSize)}</b></span> • <span>🧠 RAM: <b>${esc(tier.ramRequired)}</b></span></div>
+                <div class="tier-meta-item"><span>${icon('ruler')}<b>${esc(tier.paramSize)}</b></span> • <span>${icon('download') + T('Download:')} <b>${esc(tier.downloadSize)}</b></span> • <span>${icon('cpu')}RAM: <b>${esc(tier.ramRequired)}</b></span></div>
               </div>
               <div class="tier-desc">${esc(tier.description)}</div>
               <div class="tier-rec-hw"><b>${T('Empfohlen für:')}</b> ${esc(tier.recommendedFor)}</div>
@@ -4916,16 +6069,16 @@
     async function testOllama() {
       const host = document.getElementById('ai-ollama-host')?.value || 'http://localhost:11434';
       const out = document.getElementById('ollama-test-result');
-      out.innerHTML = T('⏳ Prüfe lokale Ollama-Verbindung...');
+      out.innerHTML = icon('clock') + T('Prüfe lokale Ollama-Verbindung...');
       try {
         const res = await window.rechly.checkOllama(host);
         if (res.connected) {
-          out.innerHTML = `<span style="color:#15803d; font-weight:600;">${T('✅ Ollama aktiv! Verfügbare Modelle:')} ${(res.models || []).join(', ') || T('keine')}</span>`;
+          out.innerHTML = `<span style="color:#15803d; font-weight:600;">${icon('check') + T('Ollama aktiv! Verfügbare Modelle:')} ${(res.models || []).join(', ') || T('keine')}</span>`;
         } else {
-          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${T('❌ Keine Verbindung:')} ${res.error || T('Server offline')}${T('. Führe \'ollama serve\' aus.')}</span>`;
+          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${icon('x') + T('Keine Verbindung:')} ${res.error || T('Server offline')}${T('. Führe \'ollama serve\' aus.')}</span>`;
         }
       } catch (err) {
-        out.innerHTML = `<span style="color:#ef4444;">${T('❌ Fehler: {0}', [err.message])}</span>`;
+        out.innerHTML = `<span style="color:#ef4444;">${icon('x') + T('Fehler: {0}', [err.message])}</span>`;
       }
     }
 
@@ -4933,16 +6086,16 @@
       const key = document.getElementById('ai-openai-key')?.value;
       const model = document.getElementById('ai-openai-model')?.value || 'gpt-4o-mini';
       const out = document.getElementById('openai-test-result');
-      out.innerHTML = T('⏳ Prüfe OpenAI API-Key...');
+      out.innerHTML = icon('clock') + T('Prüfe OpenAI API-Key...');
       try {
         const res = await window.rechly.testOpenAi(key, model);
         if (res.success) {
-          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + T('✅ OpenAI Verbindung erfolgreich!') + '</span>');
+          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + icon('check') + T('OpenAI Verbindung erfolgreich!') + '</span>');
         } else {
-          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${T('❌ Fehler: {0}', [res.error])}</span>`;
+          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${icon('x') + T('Fehler: {0}', [res.error])}</span>`;
         }
       } catch (err) {
-        out.innerHTML = `<span style="color:#ef4444;">${T('❌ Fehler: {0}', [err.message])}</span>`;
+        out.innerHTML = `<span style="color:#ef4444;">${icon('x') + T('Fehler: {0}', [err.message])}</span>`;
       }
     }
 
@@ -4950,72 +6103,41 @@
       const key = document.getElementById('ai-anthropic-key')?.value;
       const model = document.getElementById('ai-anthropic-model')?.value || 'claude-3-5-sonnet-20241022';
       const out = document.getElementById('anthropic-test-result');
-      out.innerHTML = T('⏳ Prüfe Anthropic Claude API-Key...');
+      out.innerHTML = icon('clock') + T('Prüfe Anthropic Claude API-Key...');
       try {
         const res = await window.rechly.testAnthropic(key, model);
         if (res.success) {
-          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + T('✅ Anthropic Claude Verbindung erfolgreich!') + '</span>');
+          out.innerHTML = ('<span style="color:#15803d; font-weight:600;">' + icon('check') + T('Anthropic Claude Verbindung erfolgreich!') + '</span>');
         } else {
-          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${T('❌ Fehler: {0}', [res.error])}</span>`;
+          out.innerHTML = `<span style="color:#ef4444; font-weight:600;">${icon('x') + T('Fehler: {0}', [res.error])}</span>`;
         }
       } catch (err) {
-        out.innerHTML = `<span style="color:#ef4444;">${T('❌ Fehler: {0}', [err.message])}</span>`;
+        out.innerHTML = `<span style="color:#ef4444;">${icon('x') + T('Fehler: {0}', [err.message])}</span>`;
       }
     }
 
     async function saveSettings() {
       try {
-        const updatedComp = {
-          ...currentStore.company,
-          name: document.getElementById('set-name').value,
-          legal_form: document.getElementById('set-legal').value,
-          address_line1: document.getElementById('set-addr').value,
-          postal_code: document.getElementById('set-plz').value,
-          city: document.getElementById('set-city').value,
-          country: document.getElementById('set-country')?.value.trim() || currentStore.company?.country || 'DE',
-          email: document.getElementById('set-email')?.value.trim() || currentStore.company?.email || '',
-          phone: document.getElementById('set-phone')?.value.trim() || currentStore.company?.phone || '',
-          fax: document.getElementById('set-fax')?.value.trim() ?? currentStore.company?.fax ?? '',
-          website: document.getElementById('set-website')?.value.trim() ?? currentStore.company?.website ?? '',
-          vat_id: document.getElementById('set-vat').value,
-          tax_number: document.getElementById('set-tax').value,
-          bank_iban: document.getElementById('set-iban').value,
-          bank_bic: document.getElementById('set-bic').value,
-          bank_name: document.getElementById('set-bank').value,
-          bank2_iban: document.getElementById('set-iban2')?.value.trim() ?? currentStore.company?.bank2_iban ?? '',
-          bank2_bic: document.getElementById('set-bic2')?.value.trim() ?? currentStore.company?.bank2_bic ?? '',
-          bank2_name: document.getElementById('set-bank2')?.value.trim() ?? currentStore.company?.bank2_name ?? '',
-          is_small_business: document.getElementById('set-smallbiz').checked,
-          show_payment_qr: document.getElementById('set-payment-qr').checked,
-          show_rechly_credit: document.getElementById('set-rechly-credit')?.checked ?? currentStore.company?.show_rechly_credit !== false,
-          invoice_number_pattern: document.getElementById('set-invoice-pattern')?.value.trim() || 'RE-{YYYY}-{###}',
-          next_invoice_number: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
-          nextInvoiceNumber: parseInt(document.getElementById('set-next-invoice-num')?.value, 10) || 1,
-          invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || currentStore.company?.invoice_template || 'classic',
-          intro_text_invoice: (document.getElementById('set-intro-invoice')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
-          intro_text_offer: (document.getElementById('set-intro-offer')?.value ?? '').replace(/\r\n?/g, '\n').trim(),
-          logo_size: document.getElementById('set-logo-size')?.value || currentStore.company?.logo_size || 'medium',
-          logo_base64: currentSettingsLogo || undefined,
-        };
-        if (updatedComp.bank2_iban && !isValidIban(updatedComp.bank2_iban)) {
-          showToast(T('Die IBAN der zweiten Bankverbindung ist ungültig (Prüfsumme stimmt nicht).'), 'error');
-          document.getElementById('set-iban2')?.focus();
-          return;
-        }
-        if (!updatedComp.bank2_iban && (updatedComp.bank2_bic || updatedComp.bank2_name)) {
-          showToast(T('Bitte für die zweite Bankverbindung auch die IBAN angeben.'), 'error');
-          document.getElementById('set-iban2')?.focus();
+        const updatedComp = collectSettingsCompany();
+        const invalid = settingsValidationError(updatedComp);
+        if (invalid) {
+          showToast(invalid.message, 'error');
+          focusSettingsField(invalid.id);
+          if (invalid.id === 'set-accent-hex') showSettingsAccentError();
           return;
         }
         const sellerGlnVal = document.getElementById('set-seller-gln-value')?.value.trim() || '';
         const sellerGlnScheme = document.getElementById('set-seller-gln-scheme')?.value || '';
         if (sellerGlnVal) {
-          updatedComp.seller_identifier = validatePartyIdentifierInput(sellerGlnVal, sellerGlnScheme);
+          try {
+            updatedComp.seller_identifier = validatePartyIdentifierInput(sellerGlnVal, sellerGlnScheme);
+          } catch (err) {
+            showToast(err?.message || T('Verkäuferkennung ungültig.'), 'error');
+            focusSettingsField('set-seller-gln-value');
+            return;
+          }
         } else {
           delete updatedComp.seller_identifier;
-        }
-        if (!currentSettingsLogo) {
-          delete updatedComp.logo_base64;
         }
 
         const customModel = document.getElementById('ai-ollama-model')?.value || '';
@@ -5048,9 +6170,11 @@
         await window.rechly.saveCompany(updatedComp);
         await window.rechly.saveAiSettings(updatedAi);
         currentStore = await window.rechly.getStore();
+        setSettingsDirty(false);
         updateSidebarCompany();
         updateAiStatusPill();
-        showToast(T('Einstellungen & KI erfolgreich gespeichert!'));
+        renderSettingsPreview();
+        showToast(T('Einstellungen gespeichert.'));
       } catch (err) { showToast(err?.message || T('Einstellungen konnten nicht gespeichert werden.'), 'error'); }
     }
 
@@ -5067,8 +6191,13 @@
     }
 
     function showAiSettingsModal() {
-      showView('settings');
-      selectAiTab('ollama');
+      if (currentView === 'settings') {
+        selectSettingsTab('ai');
+      } else {
+        settingsTab = 'ai';
+        showView('settings');
+        if (currentView !== 'settings') return;
+      }
       setTimeout(() => {
         const el = document.getElementById('ai-model-selector') || document.getElementById('ai-tab-content-ollama');
         if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -5193,7 +6322,7 @@
       document.getElementById('onb-error').innerText = '';
       document.getElementById('onb-back').style.visibility = onb.step === 0 ? 'hidden' : 'visible';
       const next = document.getElementById('onb-next');
-      next.innerText = onbStepId() === 'welcome' ? T('Einrichtung starten') : onbStepId() === 'done' ? T('Rechly starten 🚀') : T('Weiter');
+      next.innerText = onbStepId() === 'welcome' ? T('Einrichtung starten') : onbStepId() === 'done' ? T('Rechly starten') : T('Weiter');
       next.disabled = false;
 
       const body = document.getElementById('onb-body');
@@ -5214,18 +6343,18 @@
 
     function renderOnbWelcome() {
       const features = [
-        ['📄', T('Rechnungen & Angebote'), T('GoBD-konforme Rechnungen erstellen, Angebote mit einem Klick umwandeln, Status verfolgen.')],
-        ['🏛️', T('E-Rechnung & DATEV'), T('XRechnung 3.0, ZUGFeRD 2.3 (PDF/A-3) und DATEV-Buchungsstapel für Ihre Steuerberatung.')],
-        ['🤖', T('KI-Schnellerfassung'), T('Rechnung als Satz eintippen, die KI füllt den Entwurf aus. Lokal mit Rechly-DE-3B oder per Cloud.')],
-        ['🔒', T('100% Offline'), T('Keine Anmeldung, kein Cloud-Server. Alle Daten bleiben in einer Datei auf diesem Gerät.')],
+        [icon('file'), T('Rechnungen & Angebote'), T('Rechnungen mit fortlaufenden Nummern erstellen, Angebote mit einem Klick umwandeln, Status verfolgen.')],
+        [icon('landmark'), T('E-Rechnung & DATEV'), T('XRechnung 3.0, ZUGFeRD 2.3 (PDF/A-3) und DATEV-Buchungsstapel für Ihre Steuerberatung.')],
+        [icon('sparkles'), T('KI-Schnellerfassung'), T('Rechnung als Satz eintippen, die KI füllt den Entwurf aus. Lokal mit Rechly-DE-3B oder per Cloud.')],
+        [icon('lock'), T('Lokal gespeichert'), T('Keine Anmeldung, kein Cloud-Server: Ihre Daten liegen in einer Datei auf diesem Gerät. Internet brauchen nur die optionale Cloud-KI und die Update-Prüfung.')],
       ];
       return `
         <div class="onb-title" style="display:flex; align-items:center; gap:12px;">
           <img class="onb-brand-logo" src="logo.png" alt="Rechly" width="44" height="44" style="border-radius:10px; object-fit:contain; background:#fff; border:1px solid #e2e8f0; flex-shrink:0;">
-          <span>${T('Willkommen bei Rechly 👋')}</span>
+          <span>${T('Willkommen bei Rechly')}</span>
         </div>
         <div class="onb-language" role="group" aria-label="Sprache / Language" style="display:flex; align-items:center; gap:8px; margin:-4px 0 12px;">
-          <span style="font-size:12px; font-weight:600; color:#475569;">🌐 Sprache / Language:</span>
+          <span style="font-size:12px; font-weight:600; color:#475569;">${icon('globe')}Sprache / Language:</span>
           <button type="button" class="btn btn-sm ${RechlyI18n.uiLanguage === 'en' ? 'btn-secondary' : 'btn-primary'}" aria-pressed="${RechlyI18n.uiLanguage !== 'en'}" onclick="onbSetLanguage('de')">Deutsch</button>
           <button type="button" class="btn btn-sm ${RechlyI18n.uiLanguage === 'en' ? 'btn-primary' : 'btn-secondary'}" aria-pressed="${RechlyI18n.uiLanguage === 'en'}" onclick="onbSetLanguage('en')">English</button>
         </div>
@@ -5237,7 +6366,7 @@
         </div>
         <div class="onb-section" style="margin-top:20px; display:flex; align-items:center; justify-content:space-between; gap:16px;">
           <p>${T('Sie nutzen Rechly bereits auf einem anderen Gerät? Stellen Sie Ihr Backup wieder her, dann sind Ihre Firmendaten schon ausgefüllt.')}</p>
-          <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onbRestoreBackup()">${T('📂 Backup wiederherstellen…')}</button>
+          <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onbRestoreBackup()">${icon('upload') + T('Backup wiederherstellen…')}</button>
         </div>
       `;
     }
@@ -5272,7 +6401,7 @@
         <div class="onb-lead">${T('Rechly braucht keine Systemberechtigungen wie Kamera, Mikrofon, Kontakte oder Standort. Bitte bestätigen Sie, wie Ihre Daten behandelt werden.')}</div>
 
         <div class="onb-section">
-          <h4>${T('💾 Lokale Speicherung')} <span style="color:var(--danger)">*</span></h4>
+          <h4>${icon('save') + T('Lokale Speicherung')} <span style="color:var(--danger)">*</span></h4>
           <p>${T('Rechnungen, Kunden und Einstellungen werden in dieser lokalen SQLite-Datenbank gespeichert. Die Geschäftsdatenbank ist nicht verschlüsselt; nutzen Sie FileVault oder BitLocker zum Schutz Ihres Geräts:')}</p>
           <span class="onb-path">${esc(onb.info?.vaultPath || 'rechly.sqlite')}</span>
           <label class="onb-check">
@@ -5282,7 +6411,7 @@
         </div>
 
         <div class="onb-section">
-          <h4>${T('🌐 Internetzugriff')}</h4>
+          <h4>${icon('globe') + T('Internetzugriff')}</h4>
           <p>${T('Rechly funktioniert ohne Internet. Eine Verbindung wird nur für Folgendes genutzt: die lokale KI über')} <code>localhost</code>${T(', den einmaligen Download des KI-Modells und – falls Sie es unten erlauben – Cloud-KI-Anbieter.')}</p>
           <label class="onb-check">
             <input type="checkbox" id="onb-cloud" ${onb.cloudOptIn ? 'checked' : ''} onchange="onb.cloudOptIn = this.checked; if (!this.checked && onb.aiChoice !== 'ollama') onb.aiChoice = 'ollama';">
@@ -5291,7 +6420,7 @@
         </div>
 
         <div class="onb-section">
-          <h4>${T('📁 Dateizugriff')}</h4>
+          <h4>${icon('folder') + T('Dateizugriff')}</h4>
           <p>${T('PDFs, XRechnungen, DATEV-Exporte und Backups werden nur dort gespeichert, wo Sie es im Speichern-Dialog auswählen. Rechly liest oder schreibt keine anderen Dateien.')}</p>
         </div>
       `;
@@ -5401,10 +6530,10 @@
 
     async function onbTestCloud() {
       const key = onb.cloudKey[onb.aiChoice];
-      onb.cloudTest = T('⏳ Prüfe Verbindung…');
+      onb.cloudTest = T('Prüfe Verbindung…');
       renderOnboarding();
       const res = onb.aiChoice === 'openai' ? await window.rechly.testOpenAi(key) : await window.rechly.testAnthropic(key);
-      onb.cloudTest = res.success ? T('✅ Verbindung erfolgreich') : `❌ ${res.error}`;
+      onb.cloudTest = res.success ? T('Verbindung erfolgreich') : T('Fehler: {0}', [res.error]);
       renderOnboarding();
     }
 
@@ -5416,16 +6545,16 @@
       const profile = onb.systemProfile;
       const cloudDisabled = !onb.cloudOptIn;
       const choices = [
-        ['ollama', T('🖥️ Lokale KI (Ollama)'), T('Empfohlen. Läuft direkt auf deinem Rechner. 100% DSGVO-konform, kein Datenabfluss.')],
-        ['openai', T('⚡ OpenAI'), T('Cloud. Benötigt einen API-Key.')],
-        ['anthropic', T('🧠 Anthropic Claude'), T('Cloud. Benötigt einen API-Key.')],
+        ['ollama', icon('monitor') + T('Lokale KI (Ollama)'), T('Empfohlen. Läuft direkt auf Ihrem Rechner, Rechnungstexte werden nicht an einen KI-Anbieter gesendet.')],
+        ['openai', icon('zap') + T('OpenAI'), T('Cloud. Benötigt einen API-Key.')],
+        ['anthropic', icon('cpu') + T('Anthropic Claude'), T('Cloud. Benötigt einen API-Key.')],
       ];
 
       let detail = '';
       if (onb.aiChoice === 'ollama') {
         let runtimeRow = '';
         if (!o) {
-          runtimeRow = `<p class="onb-hint" style="margin-bottom:12px;">${T('⏳ Prüfe installierte Komponenten…')}</p>`;
+          runtimeRow = `<p class="onb-hint" style="margin-bottom:12px;">${icon('clock') + T('Prüfe installierte Komponenten…')}</p>`;
         } else if (!o.installed) {
           runtimeRow = `
             <div style="background:#fffbeb; border:1px solid #fef3c7; border-radius:var(--radius); padding:12px 16px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center;">
@@ -5443,7 +6572,7 @@
                 <b>${T('Ollama starten')}</b>
                 <div style="font-size:12px; color:#92400e; margin-top:2px;">${T('Der lokale KI-Dienst ist installiert, aber aktuell offline.')}</div>
               </div>
-              <button class="btn btn-primary btn-sm" ${onb.launching ? 'disabled' : ''} onclick="onbLaunchOllama()">${onb.launching ? T('⏳ Starte…') : T('Dienst starten')}</button>
+              <button class="btn btn-primary btn-sm" ${onb.launching ? 'disabled' : ''} onclick="onbLaunchOllama()">${onb.launching ? icon('clock') + T('Starte…') : T('Dienst starten')}</button>
             </div>
           `;
         }
@@ -5452,7 +6581,7 @@
         const hwBanner = `
           <div class="hw-banner">
             <div>
-              ${T('💻 Erkanntes System:')} <b>${esc(profile?.cpuModel || T('Prozessor'))}</b> • <b>${profile?.totalRamGb ?? '?'} ${T('GB RAM')}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">⭐ ${esc(recommendedTierObj.name)}</span>
+              ${icon('monitor') + T('Erkanntes System:')} <b>${esc(profile?.cpuModel || T('Prozessor'))}</b> • <b>${profile?.totalRamGb ?? '?'} ${T('GB RAM')}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">${icon('star')}${esc(recommendedTierObj.name)}</span>
               <div style="font-size:11.5px; margin-top:3px; color:#15803d;">${esc(profile?.recommendationReason || '')}</div>
             </div>
           </div>
@@ -5483,16 +6612,16 @@
               } else if (isInstalled) {
                 actionHtml = `
                   <div style="display:flex; justify-content:space-between; align-items:center; width:100%;">
-                    <span style="color:#15803d; font-weight:700; font-size:12px;">${T('✅ Installiert')}</span>
+                    <span style="color:#15803d; font-weight:700; font-size:12px;">${icon('check') + T('Installiert')}</span>
                     ${isActive
-                      ? ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700;">' + T('🟢 Aktiv') + '</span>')
+                      ? ('<span class="badge" style="background:#dcfce7; color:#15803d; font-weight:700;">' + T('Aktiv') + '</span>')
                       : `<button class="btn btn-primary btn-sm" onclick="event.stopPropagation(); onbActivateTier('${tier.id}')">${T('Aktivieren')}</button>`}
                   </div>
                 `;
               } else {
                 actionHtml = `
                   <button class="btn btn-primary btn-sm" style="width:100%;" ${!o?.connected ? `disabled title="${T('Ollama starten')}"` : ''} onclick="event.stopPropagation(); onbPullTierModel('${tier.id}')">
-                    ${T('📥 Herunterladen ({0})', [tier.downloadSize])}
+                    ${icon('download') + T('Herunterladen ({0})', [tier.downloadSize])}
                   </button>
                 `;
               }
@@ -5505,15 +6634,15 @@
                         <input type="radio" name="onb-tier-sel" ${isSelected ? 'checked' : ''} style="cursor:pointer;" onchange="onb.selectedTier = '${tier.id}'; renderOnboarding();">
                         <span>${esc(tier.name)}</span>
                       </div>
-                      ${isRecommended ? ('<span class="hw-badge-rec" style="margin-top:4px;">' + T('⭐ Empfohlen für dein Gerät') + '</span>') : ''}
+                      ${isRecommended ? ('<span class="hw-badge-rec" style="margin-top:4px;">' + icon('star') + T('Empfohlen für Ihr Gerät') + '</span>') : ''}
                     </div>
                     <span class="tier-badge-tag tag-${tier.id.replace('.', '')}">${tier.tag}</span>
                   </div>
                   <div class="tier-badge-highlight">${esc(tier.badge)}</div>
                   <div class="tier-meta">
-                    <div class="tier-meta-item">📐 <b>${esc(tier.paramSize)}</b></div>
-                    <div class="tier-meta-item">${T('💾 Download:')} <b>${esc(tier.downloadSize)}</b></div>
-                    <div class="tier-meta-item">🧠 RAM: <b>${esc(tier.ramRequired)}</b></div>
+                    <div class="tier-meta-item">${icon('ruler')}<b>${esc(tier.paramSize)}</b></div>
+                    <div class="tier-meta-item">${icon('download') + T('Download:')} <b>${esc(tier.downloadSize)}</b></div>
+                    <div class="tier-meta-item">${icon('cpu')}RAM: <b>${esc(tier.ramRequired)}</b></div>
                   </div>
                   <div class="tier-desc">${esc(tier.description)}</div>
                   <div class="tier-rec-hw"><b>${T('Geeignet für:')}</b> ${esc(tier.recommendedFor)}</div>
@@ -5531,8 +6660,8 @@
           ${hwBanner}
           ${tierCards}
           <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
-            <span class="onb-hint">${T('Tipp: Du kannst das Modell auch später jederzeit unter „Einstellungen & KI“ mit 1 Klick wechseln oder nachladen.')}</span>
-            <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onb.ollama = null; onbRefreshOllama();">${T('🔄 Erneut prüfen')}</button>
+            <span class="onb-hint">${T('Tipp: Sie können das Modell auch später jederzeit unter „Einstellungen & KI“ mit einem Klick wechseln oder nachladen.')}</span>
+            <button class="btn btn-secondary btn-sm" style="flex-shrink:0;" onclick="onb.ollama = null; onbRefreshOllama();">${icon('refresh') + T('Erneut prüfen')}</button>
           </div>
         `;
       } else {
@@ -5550,7 +6679,7 @@
 
       return `
         <div class="onb-title">${T('KI-Modell & Hardware')}</div>
-        <div class="onb-lead">${T('Wähle das passende KI-Modell für dein System. Dank der optimierten Rechly-Modellfamilie läuft die Rechnungs-KI direkt auf deinem Computer.')}</div>
+        <div class="onb-lead">${T('Wählen Sie das passende KI-Modell für Ihr System. Die Rechly-Modelle laufen direkt auf Ihrem Computer.')}</div>
         <div class="onb-choices">
           ${choices.map(([id, title, text]) => {
             const disabled = id !== 'ollama' && cloudDisabled;
@@ -5602,8 +6731,8 @@
             </div>
             <div>
               <input type="file" id="onb-logo-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" style="display:none;" onchange="onbHandleLogoSelect(event)">
-              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('onb-logo-input').click()">${T('📁 Logo auswählen')}</button>
-              ${c.logo_base64 ? `<button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444; margin-left:6px;" onclick="onbRemoveLogo()">✕</button>` : ''}
+              <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('onb-logo-input').click()">${icon('folder') + T('Logo auswählen')}</button>
+              ${c.logo_base64 ? `<button type="button" class="btn btn-secondary btn-sm" style="color:#ef4444; margin-left:6px;" onclick="onbRemoveLogo()" aria-label="${T('Logo entfernen')}">${icon('x')}</button>` : ''}
             </div>
           </div>
         </div>
@@ -5660,13 +6789,13 @@
         : T('{0} (Cloud) ist ausgewählt.', [onb.aiChoice === 'openai' ? 'OpenAI' : T('Anthropic Claude')]);
       const hasSamples = (currentStore.invoices || []).some(i => i.id === 'inv-sample-1') || (currentStore.clients || []).some(c => c.id === 'client-sample-1');
       return `
-        <div class="onb-title">${T('Alles bereit! 🎉')}</div>
+        <div class="onb-title">${T('Alles bereit!')}</div>
         <div class="onb-lead">${T('Rechly ist eingerichtet. Hier ist eine Zusammenfassung:')}</div>
         <ul class="onb-checklist">
-          <li><span class="state">✅</span><div class="text"><b>${T('Lokaler Tresor')}</b><small>${esc(onb.info?.vaultPath || '')}</small></div></li>
-          <li><span class="state">${onb.cloudOptIn ? '🌐' : '🔒'}</span><div class="text"><b>${T('Cloud-KI')} ${onb.cloudOptIn ? T('erlaubt') : T('nicht erlaubt')}</b><small>${onb.cloudOptIn ? T('Änderbar unter „Einstellungen & KI“.') : T('Es verlassen keine Rechnungsdaten Ihr Gerät.')}</small></div></li>
-          <li><span class="state">${onb.aiChoice !== 'ollama' || isInstalled ? '✅' : '⚠️'}</span><div class="text"><b>${T('KI-Schnellerfassung')}</b><small>${aiText}</small></div></li>
-          <li><span class="state">✅</span><div class="text"><b>${esc(onb.company.name)}</b><small>${esc(onb.company.address_line1)}, ${esc(onb.company.postal_code)} ${esc(onb.company.city)}</small></div></li>
+          <li><span class="state">${icon('check')}</span><div class="text"><b>${T('Lokaler Tresor')}</b><small>${esc(onb.info?.vaultPath || '')}</small></div></li>
+          <li><span class="state">${onb.cloudOptIn ? icon('globe') : icon('lock')}</span><div class="text"><b>${T('Cloud-KI')} ${onb.cloudOptIn ? T('erlaubt') : T('nicht erlaubt')}</b><small>${onb.cloudOptIn ? T('Änderbar unter „Einstellungen & KI“.') : T('Es verlassen keine Rechnungsdaten Ihr Gerät.')}</small></div></li>
+          <li><span class="state">${onb.aiChoice !== 'ollama' || isInstalled ? icon('check') : icon('alert')}</span><div class="text"><b>${T('KI-Schnellerfassung')}</b><small>${aiText}</small></div></li>
+          <li><span class="state">${icon('check')}</span><div class="text"><b>${esc(onb.company.name)}</b><small>${esc(onb.company.address_line1)}, ${esc(onb.company.postal_code)} ${esc(onb.company.city)}</small></div></li>
         </ul>
         ${hasSamples ? `
         <label class="onb-check" style="margin-top:18px;">

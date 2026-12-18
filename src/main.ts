@@ -9,8 +9,11 @@ import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, do
 import { randomUUID } from "node:crypto";
 import { stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { normalizeIntroText } from "./introText";
+import { createDunningNotice } from "./dunning";
+import { assertInvoiceDeletable, assertInvoiceUpdateAllowed, assertVatRate } from "./invoiceRules";
+import { normalizeDocumentOptions, dueDateFor, localIsoDate as localDocumentDate } from "./documentStyle";
 import { parseCountryCode, parseDeliveryLocations, parseIdentifier } from "./identifiers";
-import { invoicePaymentQr } from "./invoicePayment";
+import { invoicePaymentQr, dunningPaymentQr } from "./invoicePayment";
 import {
     app,
     Notification,
@@ -294,7 +297,7 @@ async function exportDatevHandler(): Promise<ExportResult> {
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: T("DATEV Buchungsstapel exportieren"),
-        defaultPath: T('EXTF_DATEV_Buchungen_{0}.csv', [new Date().toISOString().slice(0, 10)]),
+        defaultPath: T('EXTF_DATEV_Buchungen_{0}.csv', [localIsoDate()]),
         filters: [{ name: "CSV / DATEV", extensions: ["csv", "txt"] }],
     });
 
@@ -315,7 +318,7 @@ async function exportBackupHandler(password: string): Promise<ExportResult> {
         const active = profileManager.activeProfile();
         const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
             title: T('Sicherung der Firma „{0}“', [active.name]),
-            defaultPath: T('Rechly_Backup_{0}_{1}.rechly-backup', [companySlug(active.name), new Date().toISOString().slice(0, 10)]),
+            defaultPath: T('Rechly_Backup_{0}_{1}.rechly-backup', [companySlug(active.name), localIsoDate()]),
             filters: [{ name: T("Rechly Backup"), extensions: ["rechly-backup"] }],
         });
 
@@ -524,7 +527,7 @@ ipcMain.handle("business:export", async (_e, id: string, format: unknown): Promi
 ipcMain.handle("store:get", () => store.getAll());
 ipcMain.handle("company:get", () => store.get("company"));
 ipcMain.handle("company:save", (_e, data: Company) => {
-    const cleaned: Company = { ...data };
+    const cleaned: Company = normalizeDocumentOptions({ ...data });
     const invIntro = normalizeIntroText(cleaned.intro_text_invoice);
     if (invIntro !== undefined) cleaned.intro_text_invoice = invIntro;
     else delete cleaned.intro_text_invoice;
@@ -569,6 +572,7 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
     const invoices = store.get("invoices") || [];
     const idx = invoices.findIndex((i) => i.id === id);
     if (idx !== -1) {
+        assertInvoiceUpdateAllowed(invoices[idx], data);
         invoices[idx] = validateInvoice(
             stampPaymentDate(invoices[idx], { ...invoices[idx], ...data, id, updated_at: Date.now() }, localIsoDate()),
             invoices,
@@ -579,8 +583,21 @@ ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
     }
     return null;
 });
+ipcMain.handle("invoices:createDunningNotice", (_e, id: unknown, input: unknown) => {
+    if (typeof id !== "string") throw new Error(T("Ungültige Rechnung."));
+    const invoices = store.get("invoices") || [];
+    const idx = invoices.findIndex((i) => i.id === id);
+    if (idx === -1) throw new Error(T("Rechnung nicht gefunden."));
+    const notice = createDunningNotice(invoices[idx], invoices, (input && typeof input === "object" ? input : {}) as { fee?: unknown; notes?: unknown }, localIsoDate());
+    invoices[idx] = { ...invoices[idx], dunning_notices: [...(invoices[idx].dunning_notices || []), notice], updated_at: Date.now() };
+    store.set("invoices", invoices);
+    return notice;
+});
 ipcMain.handle("invoices:delete", (_e, id: string) => {
-    store.transaction(draft => deleteInvoiceAndUnlink(draft, id));
+    store.transaction(draft => {
+        assertInvoiceDeletable(draft.invoices.find((i) => i.id === id));
+        deleteInvoiceAndUnlink(draft, id);
+    });
     return true;
 });
 
@@ -668,6 +685,7 @@ ipcMain.handle("clients:delete", (_e, id: string) => {
 ipcMain.handle("products:getAll", () => store.get("products") || []);
 ipcMain.handle("products:create", (_e, data: Draft<Product>) => {
     const products = store.get("products") || [];
+    assertVatRate(data?.tax_rate_percent);
     const newProduct: Product = {
         id: `prod-${Date.now()}`,
         ...data,
@@ -679,6 +697,7 @@ ipcMain.handle("products:create", (_e, data: Draft<Product>) => {
 ipcMain.handle("products:update", (_e, id: string, data: Draft<Product>) => {
     const products = store.get("products") || [];
     const idx = products.findIndex((p) => p.id === id);
+    assertVatRate(data?.tax_rate_percent);
     if (idx !== -1) {
         products[idx] = { ...products[idx], ...data };
         store.set("products", products);
@@ -735,14 +754,16 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
     const nextNumber = getNextInvoiceNumber({ company, invoices });
     advanceInvoiceNumberCounter(company, nextNumber);
     store.set("company", company);
+    const issueDate = localDocumentDate();
 
     const newInvoice: Invoice = {
         id: `inv-${Date.now()}`,
         invoice_number: nextNumber,
         client_id: offer.client_id,
-        issue_date: new Date().toISOString().slice(0, 10),
-        due_date: new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10),
+        issue_date: issueDate,
+        due_date: dueDateFor(issueDate, offer.payment_terms, company),
         status: "draft",
+        ...(offer.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
         items: offer.items || [],
         subtotal: offer.subtotal || 0,
         total_vat: offer.total_vat || 0,
@@ -768,6 +789,7 @@ ipcMain.handle("offers:convert", (_e, id: string) => {
 ipcMain.handle("expenses:getAll", () => store.get("expenses") || []);
 ipcMain.handle("expenses:create", (_e, data: Draft<Expense>) => {
     const expenses = store.get("expenses") || [];
+    assertVatRate(data?.vat_rate);
     const newExpense: Expense = { ...data, id: `exp-${randomUUID()}` };
     validateProjectExpense(newExpense, store.getAll());
     expenses.unshift(newExpense);
@@ -777,6 +799,7 @@ ipcMain.handle("expenses:create", (_e, data: Draft<Expense>) => {
 ipcMain.handle("expenses:update", (_e, id: string, data: Draft<Expense>) => {
     const expenses = store.get("expenses") || [];
     const idx = expenses.findIndex((e) => e.id === id);
+    assertVatRate(data?.vat_rate);
     if (idx !== -1) {
         expenses[idx] = { ...expenses[idx], ...data, id };
         validateProjectExpense(expenses[idx], store.getAll());
@@ -893,10 +916,15 @@ ipcMain.handle("i18n:set", (_e, patch: unknown) => {
 });
 
 // Native Exports
-ipcMain.handle("invoice:paymentQr", async (_e, invoiceId: unknown) => {
+ipcMain.handle("invoice:paymentQr", async (_e, invoiceId: unknown, noticeNumber?: unknown) => {
     if (typeof invoiceId !== "string") throw new Error(T("Ungültige Rechnung."));
     const invoice = (store.get("invoices") || []).find(row => row.id === invoiceId);
     if (!invoice) throw new Error(T("Rechnung nicht gefunden."));
+    if (typeof noticeNumber === "string") {
+        const notice = (invoice.dunning_notices || []).find(n => n.notice_number === noticeNumber);
+        if (!notice) throw new Error(T("Mahnung nicht gefunden."));
+        return dunningPaymentQr(invoice, store.get("company") || {}, notice);
+    }
     return invoicePaymentQr(invoice, store.get("company") || {});
 });
 async function renderMainWindowPdfBuffer(): Promise<Buffer> {
@@ -916,16 +944,19 @@ async function renderMainWindowPdfBuffer(): Promise<Buffer> {
     }
 }
 
-ipcMain.handle("export:pdf", async (_e, invoiceId: string): Promise<ExportResult> => {
+ipcMain.handle("export:pdf", async (_e, invoiceId: string, noticeNumber?: unknown): Promise<ExportResult> => {
     if (!mainWindow) return { success: false };
     const inv = (store.get("invoices") || []).find((i) => i.id === invoiceId);
     const offer = inv ? undefined : (store.get("offers") || []).find((o) => o.id === invoiceId);
-    const filename = offer
+    const notice = inv && typeof noticeNumber === "string" ? (inv.dunning_notices || []).find((n) => n.notice_number === noticeNumber) : undefined;
+    const filename = notice
+        ? `${notice.notice_number}_${inv?.invoice_number || DT("Rechnung")}.pdf`.replace(/[\\/:*?"<>|]/g, "-")
+        : offer
         ? DT('Angebot_{0}.pdf', [offer.offer_number || offer.id])
         : `${inv?.invoice_number || DT("Rechnung")}.pdf`;
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-        title: offer ? T("Angebot als PDF speichern") : T("Rechnung als PDF speichern"),
+        title: notice ? T("Mahnung als PDF speichern") : offer ? T("Angebot als PDF speichern") : T("Rechnung als PDF speichern"),
         defaultPath: filename,
         filters: [{ name: "PDF", extensions: ["pdf"] }],
     });
@@ -1208,7 +1239,7 @@ ipcMain.handle(
 ipcMain.handle("migration:exportBackupJson", async (): Promise<ExportResult> => {
     if (!mainWindow) return { success: false };
     const bundle = createRechlyBackupBundle(store.getAll());
-    const dateStamp = new Date().toISOString().slice(0, 10);
+    const dateStamp = localIsoDate();
 
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
         title: T("Rechly Komplett-Backup (.json) speichern"),

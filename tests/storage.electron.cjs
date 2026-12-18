@@ -49,6 +49,7 @@ const launch = () =>
     assert.ok(fs.existsSync(path.join(profile, "rechly.sqlite")));
     assert.ok(fs.existsSync(path.join(profile, "rechly_vault.json")));
     await page.locator("#nav-settings").click();
+    await page.locator("#settings-tab-data").click();
     await page.waitForFunction(() =>
       document.getElementById("storage-status")?.textContent.includes("SQLite"),
     );
@@ -133,6 +134,7 @@ const launch = () =>
         .some((n) => n.startsWith("before-restore-")),
     );
     await page.locator("#nav-settings").click();
+    await page.locator("#settings-tab-data").click();
     await page.locator("#storage-status").scrollIntoViewIfNeeded();
     await page.waitForFunction(() =>
       document.getElementById("storage-status")?.textContent.includes("SQLite"),

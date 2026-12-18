@@ -40,7 +40,7 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-intro-"));
                 client_id: "client-sample-1",
                 issue_date: "2026-12-04",
                 due_date: "2026-12-18",
-                status: "sent",
+                status: "draft", // drafts stay editable (issued invoices are locked)
                 items: [{ description: "Leistung", quantity: 1, price: 100, tax_rate_percent: 19 }],
             });
             currentStore = await window.rechly.getStore();
@@ -178,11 +178,13 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-intro-"));
         // 5. Offer with intro_text: "" and Settings Ich-Variante preset
         await page.evaluate(async () => {
             closePrintModal();
+            settingsTab = "design";
             showView("settings");
         });
         await page.click("#set-intro-invoice-ich");
         const ichVal = await page.locator("#set-intro-invoice").inputValue();
         assert.match(ichVal, /ich bedanke mich für Ihren Auftrag/);
+        await page.evaluate(() => setSettingsTextKind("offer"));
         await page.click("#set-intro-offer-none");
         assert.equal(await page.locator("#set-intro-offer").inputValue(), "");
 

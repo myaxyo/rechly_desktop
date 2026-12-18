@@ -3,6 +3,7 @@ import { getDefaultStore } from "./storeDefaults";
 import { MAX_INTRO_TEXT_LENGTH } from "./introText";
 import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
 import { T } from "./i18n";
+import { validateDunningNotices } from "./dunning";
 
 export const collectionNames = [
   "invoices",
@@ -137,9 +138,13 @@ export function validateStore(raw: unknown): StoreData {
     "invoiceNumberPrefix",
     "intro_text_invoice",
     "intro_text_offer",
+    "closing_text_invoice",
+    "closing_text_offer",
+    "accent_color",
   ], [
     "next_invoice_number",
     "nextInvoiceNumber",
+    "payment_days",
   ]);
   for (const key of ["intro_text_invoice", "intro_text_offer"] as const) {
     const val = data.company[key];
@@ -221,6 +226,7 @@ export function validateStore(raw: unknown): StoreData {
           "contract_ref",
           "buyer_reference",
           "document_type",
+          "price_mode",
           "preceding_invoice_number",
           "preceding_invoice_date",
           "body",
@@ -294,7 +300,17 @@ export function validateStore(raw: unknown): StoreData {
           fail(err instanceof Error ? err.message : T("E-Rechnungsdaten ungültig."));
         }
       }
+      if ((name === "invoices" || name === "offers") && r.price_mode !== undefined && r.price_mode !== "net" && r.price_mode !== "gross") {
+        fail(T("Preiseingabe ungültig."));
+      }
       if (name === "invoices") {
+        if (r.dunning_notices !== undefined && r.dunning_notices !== null) {
+          try {
+            r.dunning_notices = validateDunningNotices(r.dunning_notices);
+          } catch (err) {
+            fail(err instanceof Error ? err.message : T("Ungültige Mahnung."));
+          }
+        }
         if (r.document_type !== undefined && r.document_type !== "invoice" && r.document_type !== "credit_note") {
           fail(T("Dokumenttyp ungültig."));
         }

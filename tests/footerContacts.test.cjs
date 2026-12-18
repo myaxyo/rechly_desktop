@@ -100,7 +100,8 @@ describe("A4: footer contents", () => {
   it("settings offer the new fields and validate the second IBAN with the existing helper", () => {
     const ui = readLoadedUiSource();
     for (const id of ["set-fax", "set-website", "set-iban2", "set-bic2", "set-bank2"]) assert.ok(ui.includes(`id="${id}"`), id);
-    assert.match(ui, /updatedComp\.bank2_iban && !isValidIban\(updatedComp\.bank2_iban\)/);
+    // The check lives in settingsValidationError(comp) since the settings got tabs.
+    assert.match(ui, /comp\.bank2_iban && !isValidIban\(comp\.bank2_iban\)/);
   });
 });
 

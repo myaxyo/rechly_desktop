@@ -45,7 +45,9 @@ async function render(kind, doc, template, documentLanguage) {
   const html = await ui.renderDocument({ kind, doc, company, clients: [client], template });
   // Only the printed sheet, not the (UI-language) preview toolbar.
   const start = html.indexOf("Musterfirma GmbH");
-  return textOf(html.slice(start));
+  // Screen-only notes above the sheet (locked invoice, payment reminders) are UI language too.
+  const sheet = html.slice(start).replace(/<(p|div) class="no-print [^"]*"[^>]*>[\s\S]*?<\/\1>/g, "");
+  return textOf(sheet);
 }
 
 describe("English document language", () => {
