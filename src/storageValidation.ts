@@ -1,4 +1,4 @@
-import type { StoreData } from "./types";
+import { MODEL_TIER_IDS, type StoreData } from "./types";
 import { getDefaultStore } from "./storeDefaults";
 import { MAX_INTRO_TEXT_LENGTH } from "./introText";
 import { parseDeliveryLocations, parseEInvoiceData, parseIdentifier } from "./identifiers";
@@ -188,7 +188,7 @@ export function validateStore(raw: unknown): StoreData {
     fail(T("KI-Anbieter ungültig."));
   if (
     data.aiSettings.selected_tier !== undefined &&
-    !["3b", "1.5b", "0.5b"].includes(data.aiSettings.selected_tier)
+    !MODEL_TIER_IDS.includes(data.aiSettings.selected_tier)
   )
     fail(T("KI-Modellstufe ungültig."));
   for (const name of collectionNames) {

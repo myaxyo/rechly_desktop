@@ -220,10 +220,13 @@ export interface Expense {
 
 export type AiProvider = "ollama" | "openai" | "anthropic";
 
-export type ModelTierId = "3b" | "1.5b" | "0.5b";
+export type ModelTierId = "2b" | "3b" | "1.5b" | "0.5b";
+
+/** Lookup order: the current model first, then the older ones. */
+export const MODEL_TIER_IDS: readonly ModelTierId[] = ["2b", "1.5b", "3b", "0.5b"];
 
 export interface ModelTier {
-    id: "3b" | "1.5b" | "0.5b";
+    id: ModelTierId;
     name: string;
     tag: string;
     modelIdentifier: string; // Ollama pull identifier
@@ -235,50 +238,69 @@ export interface ModelTier {
     recommendedFor: string;
     hfUrl: string;
     minRamGb: number;
+    /** Older model: keeps working where it is installed, but is no longer offered for download. */
+    legacy?: boolean;
 }
 
 export const RECHLY_MODEL_FAMILY: Record<ModelTierId, ModelTier> = {
+    "2b": {
+        id: "2b",
+        name: "Rechly V6 (2B)",
+        tag: "Aktuell",
+        modelIdentifier: "jonprompter/rechly-v6-2b",
+        paramSize: "2B Parameter",
+        downloadSize: "2.0 GB",
+        ramRequired: "~1.7 GB RAM",
+        badge: "Für Rechly trainiert",
+        description: "Erstellt Rechnungsentwürfe aus einem Satz. Kann Fehler machen: Bitte jeden Entwurf prüfen. Keine Steuerberatung.",
+        recommendedFor: "Macs mit Apple Silicon und PCs ab 8 GB RAM",
+        hfUrl: "https://huggingface.co/jonprompter/rechly-v6-2b",
+        minRamGb: 4,
+    },
     "3b": {
         id: "3b",
-        name: "Rechly-DE-3B (Flagship)",
-        tag: "Flagship",
+        name: "Rechly-DE-3B",
+        tag: "Älter",
         modelIdentifier: "jonprompter/rechly-de-3b",
         paramSize: "3B Parameter",
         downloadSize: "1.93 GB",
-        ramRequired: "~2.5 GB RAM",
-        badge: "Maximale Präzision (100% Benchmark)",
-        description: "Vollständige deutsche Steuer- & GoBD-Prüfung, komplexe XRechnung/ZUGFeRD-Parsing-Fälle und DATEV-Kontierung.",
+        ramRequired: "~3.4 GB RAM",
+        badge: "Älteres Modell",
+        description: "Älteres Modell, nicht für Rechly trainiert. Lizenz nur für Forschung und Tests, keine gewerbliche Nutzung.",
         recommendedFor: "Apple Silicon (M1–M4), Workstations, PCs mit ≥ 8 GB RAM",
         hfUrl: "https://huggingface.co/jonprompter/rechly-de-3b",
         minRamGb: 8,
+        legacy: true,
     },
     "1.5b": {
         id: "1.5b",
-        name: "Rechly-DE-1.5B (Slim)",
-        tag: "Slim",
+        name: "Rechly-DE-1.5B",
+        tag: "Älter",
         modelIdentifier: "jonprompter/rechly-de-1.5b",
         paramSize: "1.5B Parameter",
         downloadSize: "986 MB",
-        ramRequired: "~1.1 GB RAM",
-        badge: "Ausgewogen & Schnell",
-        description: "Optimiert für Standard-Rechnungen, UStG-Pflichtangaben und DATEV SKR03/04 Kontierung.",
+        ramRequired: "~2.1 GB RAM",
+        badge: "Älteres Modell",
+        description: "Älteres Modell, nicht für Rechly trainiert. Deutlich ungenauer als Rechly V6.",
         recommendedFor: "Laptops, Intel MacBooks, PCs mit 4–8 GB RAM, 1 GB VPS",
         hfUrl: "https://huggingface.co/jonprompter/rechly-de-1.5b",
         minRamGb: 4,
+        legacy: true,
     },
     "0.5b": {
         id: "0.5b",
-        name: "Rechly-DE-0.5B (Nano)",
-        tag: "Nano",
+        name: "Rechly-DE-0.5B",
+        tag: "Älter",
         modelIdentifier: "jonprompter/rechly-de-0.5b",
         paramSize: "0.5B Parameter",
         downloadSize: "398 MB",
-        ramRequired: "~512 MB RAM",
-        badge: "Ultra-Leicht & Sparsam",
-        description: "Extrem sparsam im Arbeitsspeicher, blitzschnelle Antwortzeiten für Basis-Rechnungserfassung.",
+        ramRequired: "~0.9 GB RAM",
+        badge: "Älteres Modell",
+        description: "Älteres Modell, nicht für Rechly trainiert. Deutlich ungenauer als Rechly V6.",
         recommendedFor: "Ältere Geräte, Thin Clients, Micro-Instanzen, RAM < 4 GB",
         hfUrl: "https://huggingface.co/jonprompter/rechly-de-0.5b",
         minRamGb: 2,
+        legacy: true,
     },
 };
 
@@ -288,7 +310,7 @@ export interface SystemProfile {
     platform: string;
     cpuModel: string;
     isAppleSilicon: boolean;
-    recommendedTier: "3b" | "1.5b" | "0.5b";
+    recommendedTier: ModelTierId;
     recommendationReason: string;
 }
 
@@ -296,7 +318,7 @@ export interface AiSettings {
     active_provider: AiProvider;
     ollama_host: string;
     ollama_model: string;
-    selected_tier?: "3b" | "1.5b" | "0.5b";
+    selected_tier?: ModelTierId;
     openai_key: string;
     openai_model: string;
     anthropic_key: string;
@@ -309,8 +331,8 @@ export interface AiSettings {
 export interface OllamaStatus {
     connected: boolean;
     models?: string[];
-    installedTiers: Record<"3b" | "1.5b" | "0.5b", boolean>;
-    activeTier?: "3b" | "1.5b" | "0.5b";
+    installedTiers: Record<ModelTierId, boolean>;
+    activeTier?: ModelTierId;
     hasFeaturedModel?: boolean;
     featuredModelName?: string;
     ollamaUrl?: string;

@@ -567,6 +567,11 @@
   color: var(--text);
 }
 
+:where(html[data-theme="dark"]) .tier-badge-tag.tag-2b:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  background: hsl(140.6 45% 16.1%);
+  color: hsl(142.8 64.2% 75.9%);
+}
+
 :where(html[data-theme="dark"]) .tier-badge-tag.tag-3b:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
   background: hsl(214.3 45% 16%);
   color: hsl(225.9 70% 68%);

@@ -4,107 +4,69 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 // Load compiled modules from out/ (built via tsc)
-const { RECHLY_MODEL_FAMILY } = require("../out/types");
+const { MODEL_TIER_IDS, RECHLY_MODEL_FAMILY } = require("../out/types");
 const { getSystemProfile } = require("../out/setup");
 const { matchModelToTier, FEATURED_MODEL } = require("../out/ai");
 const { getDefaultStore } = require("../out/storeDefaults");
 const { validateStore } = require("../out/storageValidation");
 const { DatabaseStore } = require("../out/databaseStore");
 
-test("RECHLY_MODEL_FAMILY defines the 3-tier production model registry", () => {
-  assert.ok(RECHLY_MODEL_FAMILY["3b"], "3b tier exists");
-  assert.ok(RECHLY_MODEL_FAMILY["1.5b"], "1.5b tier exists");
-  assert.ok(RECHLY_MODEL_FAMILY["0.5b"], "0.5b tier exists");
-
-  const tier3b = RECHLY_MODEL_FAMILY["3b"];
-  assert.equal(tier3b.id, "3b");
-  assert.equal(tier3b.name, "Rechly-DE-3B (Flagship)");
-  assert.equal(tier3b.tag, "Flagship");
-  assert.equal(tier3b.modelIdentifier, "jonprompter/rechly-de-3b");
-  assert.equal(tier3b.paramSize, "3B Parameter");
-  assert.equal(tier3b.downloadSize, "1.93 GB");
-  assert.equal(tier3b.ramRequired, "~2.5 GB RAM");
-  assert.equal(tier3b.minRamGb, 8);
-  assert.ok(tier3b.badge.includes("100% Benchmark"));
-
-  const tier15b = RECHLY_MODEL_FAMILY["1.5b"];
-  assert.equal(tier15b.id, "1.5b");
-  assert.equal(tier15b.name, "Rechly-DE-1.5B (Slim)");
-  assert.equal(tier15b.tag, "Slim");
-  assert.equal(tier15b.modelIdentifier, "jonprompter/rechly-de-1.5b");
-  assert.equal(tier15b.paramSize, "1.5B Parameter");
-  assert.equal(tier15b.downloadSize, "986 MB");
-  assert.equal(tier15b.ramRequired, "~1.1 GB RAM");
-  assert.equal(tier15b.minRamGb, 4);
-
-  const tier05b = RECHLY_MODEL_FAMILY["0.5b"];
-  assert.equal(tier05b.id, "0.5b");
-  assert.equal(tier05b.name, "Rechly-DE-0.5B (Nano)");
-  assert.equal(tier05b.tag, "Nano");
-  assert.equal(tier05b.modelIdentifier, "jonprompter/rechly-de-0.5b");
-  assert.equal(tier05b.paramSize, "0.5B Parameter");
-  assert.equal(tier05b.downloadSize, "398 MB");
-  assert.equal(tier05b.ramRequired, "~512 MB RAM");
-  assert.equal(tier05b.minRamGb, 2);
+test("Rechly V6 is the current model; the older ones are marked as legacy", () => {
+  const current = RECHLY_MODEL_FAMILY["2b"];
+  assert.equal(current.modelIdentifier, "jonprompter/rechly-v6-2b");
+  assert.equal(current.hfUrl, "https://huggingface.co/jonprompter/rechly-v6-2b");
+  assert.equal(current.legacy, undefined);
+  for (const [id, model] of [["3b", "rechly-de-3b"], ["1.5b", "rechly-de-1.5b"], ["0.5b", "rechly-de-0.5b"]]) {
+    assert.equal(RECHLY_MODEL_FAMILY[id].id, id);
+    assert.equal(RECHLY_MODEL_FAMILY[id].modelIdentifier, `jonprompter/${model}`);
+    assert.equal(RECHLY_MODEL_FAMILY[id].legacy, true);
+  }
+  assert.match(RECHLY_MODEL_FAMILY["3b"].description, /keine gewerbliche Nutzung/);
+  assert.deepEqual([...MODEL_TIER_IDS].sort(), Object.keys(RECHLY_MODEL_FAMILY).sort());
 });
 
-test("Hardware auto-detection recommends optimal model tier based on system specs", () => {
-  // 1. Apple Silicon (macOS arm64) -> Recommend 3B even if RAM is 8 GB
-  const appleSiliconProfile = getSystemProfile({
-    platform: "darwin",
-    arch: "arm64",
-    totalmem: () => 16 * 1024 ** 3,
-    cpus: () => [{ model: "Apple M2 Pro" }],
-  });
-  assert.equal(appleSiliconProfile.isAppleSilicon, true);
-  assert.equal(appleSiliconProfile.recommendedTier, "3b");
-  assert.equal(appleSiliconProfile.totalRamGb, 16);
-  assert.equal(appleSiliconProfile.cpuModel, "Apple M2 Pro");
-  assert.ok(appleSiliconProfile.recommendationReason.includes("Apple Silicon"));
+test("The renderer's model list matches the one in the main process", () => {
+  const ui = fs.readFileSync(path.join(__dirname, "../ui/app.js"), "utf8").replace(/\r\n/g, "\n"); // Windows checkouts
+  for (const tier of Object.values(RECHLY_MODEL_FAMILY)) {
+    const start = ui.indexOf(`'${tier.id}': {\n        id: '${tier.id}',`);
+    assert.ok(start > 0, `${tier.id} is in ui/app.js`);
+    const block = ui.slice(start, ui.indexOf("\n      },", start));
+    for (const key of ["name", "modelIdentifier", "downloadSize", "ramRequired", "badge", "description", "recommendedFor", "hfUrl"]) {
+      assert.ok(block.includes(`'${tier[key]}'`), `${tier.id}.${key}`);
+    }
+    assert.equal(block.includes("legacy: true"), Boolean(tier.legacy));
+  }
+});
 
-  // 2. High-RAM x64 PC (Windows/Linux >= 8 GB RAM) -> Recommend 3B
-  const highRamPcProfile = getSystemProfile({
-    platform: "win32",
-    arch: "x64",
-    totalmem: () => 32 * 1024 ** 3,
-    cpus: () => [{ model: "AMD Ryzen 9 5950X" }],
-  });
-  assert.equal(highRamPcProfile.isAppleSilicon, false);
-  assert.equal(highRamPcProfile.recommendedTier, "3b");
-  assert.equal(highRamPcProfile.totalRamGb, 32);
-  assert.ok(highRamPcProfile.recommendationReason.includes("≥ 8 GB"));
+test("Hardware check recommends Rechly V6 and warns on computers with little memory", () => {
+  const profile = (platform, arch, gb, model) =>
+    getSystemProfile({ platform, arch, totalmem: () => gb * 1024 ** 3, cpus: () => [{ model }] });
 
-  // 3. Mid-range PC / Laptop (4 - 7 GB RAM, e.g. 6 GB) -> Recommend 1.5B
-  const midRamProfile = getSystemProfile({
-    platform: "linux",
-    arch: "x64",
-    totalmem: () => 6 * 1024 ** 3,
-    cpus: () => [{ model: "Intel Core i5-8250U" }],
-  });
-  assert.equal(midRamProfile.recommendedTier, "1.5b");
-  assert.equal(midRamProfile.totalRamGb, 6);
-  assert.ok(midRamProfile.recommendationReason.includes("1.5B (Slim)"));
+  const mac = profile("darwin", "arm64", 16, "Apple M2 Pro");
+  assert.equal(mac.isAppleSilicon, true);
+  assert.equal(mac.recommendedTier, "2b");
+  assert.match(mac.recommendationReason, /Apple Silicon/);
 
-  // 4. Low-spec device / VPS (< 4 GB RAM, e.g. 2 GB) -> Recommend 0.5B
-  const lowRamProfile = getSystemProfile({
-    platform: "linux",
-    arch: "x64",
-    totalmem: () => 2 * 1024 ** 3,
-    cpus: () => [{ model: "Intel Celeron N4020" }],
-  });
-  assert.equal(lowRamProfile.recommendedTier, "0.5b");
-  assert.equal(lowRamProfile.totalRamGb, 2);
-  assert.ok(lowRamProfile.recommendationReason.includes("0.5B (Nano)"));
+  const pc = profile("win32", "x64", 16, "Intel Core i7");
+  assert.equal(pc.recommendedTier, "2b");
+  assert.match(pc.recommendationReason, /^16 GB RAM verfügbar/);
 
-  // 5. Native host inspection runs without errors and returns valid SystemProfile
-  const nativeProfile = getSystemProfile();
-  assert.ok(["3b", "1.5b", "0.5b"].includes(nativeProfile.recommendedTier));
-  assert.ok(nativeProfile.totalRamGb > 0);
-  assert.equal(typeof nativeProfile.cpuModel, "string");
-  assert.equal(typeof nativeProfile.isAppleSilicon, "boolean");
+  const small = profile("linux", "x64", 4, "Intel Celeron N4020");
+  assert.equal(small.recommendedTier, "2b");
+  assert.equal(small.totalRamGb, 4);
+  assert.match(small.recommendationReason, /langsam/);
+
+  const native = getSystemProfile();
+  assert.equal(native.recommendedTier, "2b");
+  assert.ok(native.totalRamGb > 0);
+  assert.equal(typeof native.cpuModel, "string");
 });
 
 test("Model identifier tier matcher correctly maps strings to tiers", () => {
+  assert.equal(matchModelToTier("2b"), "2b");
+  assert.equal(matchModelToTier("jonprompter/rechly-v6-2b:latest"), "2b");
+  assert.equal(matchModelToTier("hf.co/jonprompter/rechly-v6-2b"), "2b");
+  assert.equal(matchModelToTier("qwen3.5:2b"), undefined);
   assert.equal(matchModelToTier("3b"), "3b");
   assert.equal(matchModelToTier("1.5b"), "1.5b");
   assert.equal(matchModelToTier("0.5b"), "0.5b");
@@ -125,22 +87,27 @@ test("Model identifier tier matcher correctly maps strings to tiers", () => {
 test("Database store defaults and validation support multi-tier model configuration", () => {
   const defaults = getDefaultStore();
   assert.equal(defaults.aiSettings.active_provider, "ollama");
-  assert.equal(defaults.aiSettings.selected_tier, "3b");
-  assert.equal(defaults.aiSettings.ollama_model, "jonprompter/rechly-de-3b");
+  assert.equal(defaults.aiSettings.selected_tier, "2b");
+  assert.equal(defaults.aiSettings.ollama_model, "jonprompter/rechly-v6-2b");
+  assert.equal(defaults.aiSettings.featured_model, "jonprompter/rechly-v6-2b");
+  assert.equal(defaults.aiSettings.ollama_url, "https://ollama.com/jonprompter/rechly-v6-2b");
+  assert.equal(defaults.aiSettings.hf_url, "https://huggingface.co/jonprompter/rechly-v6-2b");
+  assert.equal(FEATURED_MODEL, "jonprompter/rechly-v6-2b");
 
   // validateStore accepts valid selected_tier
   const validated = validateStore(defaults);
-  assert.equal(validated.aiSettings.selected_tier, "3b");
+  assert.equal(validated.aiSettings.selected_tier, "2b");
 
-  const validated15 = validateStore({
+  // Vaults that already use 3B stay valid
+  const validated3 = validateStore({
     ...defaults,
     aiSettings: {
       ...defaults.aiSettings,
-      selected_tier: "1.5b",
-      ollama_model: "jonprompter/rechly-de-1.5b",
+      selected_tier: "3b",
+      ollama_model: "jonprompter/rechly-de-3b",
     },
   });
-  assert.equal(validated15.aiSettings.selected_tier, "1.5b");
+  assert.equal(validated3.aiSettings.selected_tier, "3b");
 
   // validateStore rejects invalid tier
   assert.throws(
@@ -166,15 +133,24 @@ test("Database store allows hot-switching and persisting model tiers", () => {
   store.initialize();
 
   const initialAi = store.getAiSettings();
-  assert.equal(initialAi.selected_tier, "3b");
+  assert.equal(initialAi.selected_tier, "2b");
+  assert.equal(initialAi.ollama_model, "jonprompter/rechly-v6-2b");
 
-  // Switch to 1.5b tier
-  const updated15 = store.saveAiSettings({
-    selected_tier: "1.5b",
-    ollama_model: RECHLY_MODEL_FAMILY["1.5b"].modelIdentifier,
+  // Switch to the older 3b model
+  const updated3 = store.saveAiSettings({
+    selected_tier: "3b",
+    ollama_model: RECHLY_MODEL_FAMILY["3b"].modelIdentifier,
   });
-  assert.equal(updated15.selected_tier, "1.5b");
-  assert.equal(updated15.ollama_model, "jonprompter/rechly-de-1.5b");
+  assert.equal(updated3.selected_tier, "3b");
+  assert.equal(updated3.ollama_model, "jonprompter/rechly-de-3b");
+  assert.equal(store.getAiSettings().selected_tier, "3b", "a saved 3B choice is kept");
+
+  // An existing vault that saved 3B keeps it after reopening with the new default
+  const reopened = new DatabaseStore(tmpDir, dummySecrets);
+  reopened.initialize();
+  assert.equal(reopened.getAiSettings().selected_tier, "3b");
+  assert.equal(reopened.getAiSettings().ollama_model, "jonprompter/rechly-de-3b");
+  reopened.close?.();
 
   // Switch to 0.5b tier
   const updated05 = store.saveAiSettings({
@@ -270,6 +246,7 @@ test("Ollama API mock: check tags, pull streaming progress with percent, and del
     // 1. checkOllama returns installed tiers
     const status = await checkOllama(mockHost);
     assert.equal(status.connected, true);
+    assert.equal(status.installedTiers["2b"], false);
     assert.equal(status.installedTiers["3b"], true);
     assert.equal(status.installedTiers["1.5b"], false);
     assert.equal(status.installedTiers["0.5b"], true);
@@ -279,7 +256,7 @@ test("Ollama API mock: check tags, pull streaming progress with percent, and del
     const progressUpdates = [];
     const pullResult = await pullOllamaModel(
       mockHost,
-      "jonprompter/rechly-de-1.5b",
+      "jonprompter/rechly-v6-2b",
       (p) => progressUpdates.push(p)
     );
     assert.equal(pullResult.success, true);
@@ -312,7 +289,7 @@ test("Ollama draft request turns thinking off and uses the JSON answer", async (
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({
         response: JSON.stringify({
-          client_id: null, client_name: "Musterfirma GmbH", due_days: 14, payment_terms: null,
+          client_id: null, client_name: "Musterfirma GmbH", due_days: 14, payment_terms: "Zahlbar innerhalb von 14 Tagen ohne Abzug.",
           items: [{ description: "Webdesign", quantity: 2, unit_of_measure: "Stunde", price: 80, tax_rate_percent: 19 }],
         }),
       }));
@@ -322,15 +299,19 @@ test("Ollama draft request turns thinking off and uses the JSON answer", async (
   try {
     const host = `http://127.0.0.1:${server.address().port}`;
     const result = await parseInvoiceDraft("2 Stunden Webdesign für Musterfirma GmbH", [], false, {
-      active_provider: "ollama", ollama_host: host, ollama_model: "rechly-v4-2b",
+      active_provider: "ollama", ollama_host: host, ollama_model: "jonprompter/rechly-v6-2b",
     });
     assert.equal(received.url, "/api/generate");
     assert.equal(received.body.think, false);
     assert.equal(received.body.stream, false);
     assert.equal(received.body.format, "json");
-    assert.equal(received.body.model, "rechly-v4-2b");
+    assert.equal(received.body.model, "jonprompter/rechly-v6-2b");
     assert.equal(result.source, "ollama");
     assert.equal(result.parsed.items[0].description, "Webdesign");
+    const discount = await parseInvoiceDraft("2 Stunden Webdesign, zahlbar in 14 Tagen mit 2% Skonto", [], false, {
+      active_provider: "ollama", ollama_host: host, ollama_model: "jonprompter/rechly-v6-2b",
+    });
+    assert.equal(discount.parsed.payment_terms, "Zahlbar innerhalb von 14 Tagen. 2 % Skonto.", "an agreed discount is never lost");
   } finally {
     server.close();
   }

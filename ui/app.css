@@ -801,7 +801,7 @@
     }
     .tier-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 12px;
       margin-bottom: 16px;
     }
@@ -851,6 +851,7 @@
       text-transform: uppercase;
       letter-spacing: 0.3px;
     }
+    .tier-badge-tag.tag-2b { background: #dcfce7; color: #166534; }
     .tier-badge-tag.tag-3b { background: #dbeafe; color: #1e40af; }
     .tier-badge-tag.tag-15b { background: #fef3c7; color: #92400e; }
     .tier-badge-tag.tag-05b { background: #f3e8ff; color: #6b21a8; }

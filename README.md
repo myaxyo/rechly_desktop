@@ -31,14 +31,17 @@ All versions: [Releases](https://github.com/myaxyo/rechly_desktop/releases).
   - All invoices, clients, products, offers, expenses, and company profiles are stored locally in SQLite (`rechly.sqlite`) with atomic transactions and startup integrity checks. Existing JSON data migrates automatically; the original files are retained.
   - No internet connection, cloud login, or remote Appwrite server required for business workflows. Optional cloud AI requires opt-in; local Ollama can be used instead.
   - The business database is not encrypted; use FileVault or BitLocker for device protection. API keys use OS-protected storage. Portable backups require a password and use authenticated encryption. Offline storage alone does not establish GoBD or DSGVO compliance.
-* **Featured AI Model: [`jonprompter/Rechly-DE-3B`](https://ollama.com/jonprompter/Rechly-DE-3B):**
+* **Default AI model: [`jonprompter/rechly-v6-2b`](https://ollama.com/jonprompter/rechly-v6-2b):**
   - Pre-configured to connect to local Ollama on `http://localhost:11434`.
   - Natural Language **"Text-zu-Rechnung"** (type e.g. *"Rechnung an Müller GmbH: 10 Std. Beratung à 120€, zahlbar in 14 Tagen mit 2% Skonto"* and the AI populates the invoice draft in 1 click).
-  - Also available on [Hugging Face](https://huggingface.co/jonprompter/rechly-de-3b).
+  - Also available on [Hugging Face](https://huggingface.co/jonprompter/rechly-v6-2b).
   - Terminal 1-liner to run:
     ```bash
-    ollama run jonprompter/Rechly-DE-3B
+    ollama run jonprompter/rechly-v6-2b
     ```
+  - Fine-tuned for Rechly from Qwen3.5-2B, Apache 2.0, 2.0 GB download. In an internal test with 203 synthetic app tasks, 185 were fully correct. [All results and limits](https://huggingface.co/jonprompter/rechly-v6-2b).
+  - **The model can be wrong.** Check every draft before you use it. It is not tax advice (keine Steuerberatung).
+  - The older `rechly-de-*` models keep working where they are installed, but are no longer offered for download.
 * **Electronic invoice XML:**
   - CII XML export intended for XRechnung workflows. Validate exported files against the applicable schema and business rules before submission; automated conformance certification and hybrid PDF/A-3 invoices are not established by this repository.
   - Native file save dialog directly to your preferred folder.
