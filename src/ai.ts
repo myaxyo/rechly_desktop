@@ -2,7 +2,7 @@ import { T } from "./i18n";
 /**
  * Rechly Desktop AI Engine
  * Supports:
- * 1. Local On-Device Ollama (featuring jonprompter/Rechly-DE-3B)
+ * 1. Local On-Device Ollama (default: jonprompter/rechly-v6-2b; older models keep working where installed)
  * 2. OpenAI Cloud API (GPT-4o-mini, GPT-4o, etc.)
  * 3. Anthropic Claude Cloud API (Claude 3.5 Sonnet, Claude 3.5 Haiku)
  * 4. Deterministic German Regex / Rule-Based Heuristic Fallback
@@ -16,6 +16,7 @@ import {
     type ModelTierId,
     type OllamaPullProgress,
     type OllamaStatus,
+    MODEL_TIER_IDS,
     RECHLY_MODEL_FAMILY,
 } from "./types";
 
@@ -63,6 +64,8 @@ interface HttpResponse {
 interface RequestOptions {
     method?: string;
     headers?: Record<string, string>;
+    /** Milliseconds without any data before giving up (default 15 s). */
+    timeout?: number;
 }
 
 export interface ConnectionTestResult {
@@ -75,23 +78,24 @@ const errorMessage = (err: unknown): string =>
     err instanceof Error ? err.message : String(err);
 
 export const DEFAULT_OLLAMA_HOST = "http://localhost:11434";
-export const FEATURED_MODEL = RECHLY_MODEL_FAMILY["3b"].modelIdentifier;
+const OLLAMA_GENERATE_TIMEOUT_MS = 120_000;
+/** Default local model: fine-tuned for this app's prompts, Apache 2.0. */
+export const DEFAULT_TIER: ModelTierId = "2b";
+export const FEATURED_MODEL = RECHLY_MODEL_FAMILY[DEFAULT_TIER].modelIdentifier;
 export const OLLAMA_URL = `https://ollama.com/${FEATURED_MODEL}`;
-export const HF_URL = RECHLY_MODEL_FAMILY["3b"].hfUrl;
+export const HF_URL = RECHLY_MODEL_FAMILY[DEFAULT_TIER].hfUrl;
 
 export function matchModelToTier(name: string): ModelTierId | undefined {
     if (!name) return undefined;
     const lower = name.toLowerCase().trim();
-    if (lower === "3b" || lower === "1.5b" || lower === "0.5b") {
-        return lower as ModelTierId;
-    }
-    for (const tierId of ["3b", "1.5b", "0.5b"] as const) {
+    for (const tierId of MODEL_TIER_IDS) {
+        if (lower === tierId) return tierId;
         const id = RECHLY_MODEL_FAMILY[tierId].modelIdentifier.toLowerCase();
         if (
             lower === id ||
             lower === `${id}:latest` ||
             lower.startsWith(`${id}:`) ||
-            lower.includes(`rechly-de-${tierId}`) ||
+            lower.includes(id.split("/")[1]) ||
             lower.includes(`rechly-${tierId}`)
         ) {
             return tierId;
@@ -122,7 +126,7 @@ function makeHttpRequest(
                 path: parsed.pathname + parsed.search,
                 method: options.method || "GET",
                 headers,
-                timeout: 15000,
+                timeout: options.timeout ?? 15000,
             };
 
             const req = client.request(reqOptions, (res) => {
@@ -138,7 +142,7 @@ function makeHttpRequest(
             req.on("error", (err) => reject(err));
             req.on("timeout", () => {
                 req.destroy();
-                reject(new Error(T("Timeout bei der Verbindung zur KI-Schnittstelle (15s)")));
+                reject(new Error(T("Timeout bei der Verbindung zur KI-Schnittstelle ({0}s)", [Math.round((options.timeout ?? 15000) / 1000)])));
             });
 
             if (payload) {
@@ -158,6 +162,7 @@ export async function checkOllama(
     activeTierOrModel?: string
 ): Promise<OllamaStatus> {
     const defaultInstalledTiers: Record<ModelTierId, boolean> = {
+        "2b": false,
         "3b": false,
         "1.5b": false,
         "0.5b": false,
@@ -169,34 +174,18 @@ export async function checkOllama(
             const data = JSON.parse(res.body) as { models?: { name?: string; model?: string }[] };
             const models = (data.models || []).map((m) => m.name || m.model || "").filter(Boolean);
 
-            const installedTiers: Record<ModelTierId, boolean> = {
-                "3b": false,
-                "1.5b": false,
-                "0.5b": false,
-            };
-
-            for (const tierId of ["3b", "1.5b", "0.5b"] as const) {
-                const targetId = RECHLY_MODEL_FAMILY[tierId].modelIdentifier.toLowerCase();
-                installedTiers[tierId] = models.some((m) => {
-                    const lower = m.toLowerCase();
-                    return (
-                        lower === targetId ||
-                        lower === `${targetId}:latest` ||
-                        lower.startsWith(`${targetId}:`) ||
-                        lower.includes(`rechly-de-${tierId}`) ||
-                        lower.includes(`rechly-${tierId}`)
-                    );
-                });
+            const installedTiers = { ...defaultInstalledTiers };
+            for (const model of models) {
+                const tier = matchModelToTier(model);
+                if (tier) installedTiers[tier] = true;
             }
 
             const determinedActiveTier =
                 (activeTierOrModel ? matchModelToTier(activeTierOrModel) : undefined) ||
-                (installedTiers["3b"] ? "3b" : installedTiers["1.5b"] ? "1.5b" : installedTiers["0.5b"] ? "0.5b" : undefined);
+                MODEL_TIER_IDS.find((tierId) => installedTiers[tierId]);
 
             const hasFeatured =
-                installedTiers["3b"] ||
-                installedTiers["1.5b"] ||
-                installedTiers["0.5b"] ||
+                Object.values(installedTiers).some(Boolean) ||
                 models.some((m) => m.toLowerCase().includes("rechly"));
 
             return {
@@ -273,6 +262,8 @@ Antworte AUSSCHLIESSLICH mit einem validen JSON-Objekt ohne Erklärungen oder Ma
         {
             method: "POST",
             headers: { "Content-Type": "application/json" },
+            // Nothing arrives until the whole answer is ready, and loading the model takes time on slower computers.
+            timeout: OLLAMA_GENERATE_TIMEOUT_MS,
         },
         {
             model: targetModel,
@@ -723,6 +714,13 @@ function parseInvoiceDraftHeuristic(
     };
 }
 
+/** Small models sometimes drop an agreed discount and write "ohne Abzug" instead. */
+function keepSkonto(promptText: string, terms: string, dueDays: number): string {
+    const percent = promptText.match(/(\d+(?:[.,]\d+)?)\s*(?:%|prozent)\s*skonto/i)?.[1];
+    if (!percent || /skonto/i.test(terms)) return terms;
+    return `Zahlbar innerhalb von ${dueDays} Tagen. ${percent} % Skonto.`;
+}
+
 // ─── 5. Unified Dispatcher ────────────────────────────────────────────────────
 
 export async function parseInvoiceDraft(
@@ -772,7 +770,7 @@ export async function parseInvoiceDraft(
                     client_id: result.parsed.client_id || heuristic.client_id,
                     client_name: result.parsed.client_name || heuristic.client_name,
                     due_days: result.parsed.due_days || heuristic.due_days,
-                    payment_terms: result.parsed.payment_terms || heuristic.payment_terms,
+                    payment_terms: keepSkonto(promptText, result.parsed.payment_terms || heuristic.payment_terms, heuristic.due_days),
                     items:
                         Array.isArray(result.parsed.items) && result.parsed.items.length > 0
                             ? result.parsed.items

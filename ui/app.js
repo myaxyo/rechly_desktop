@@ -3,49 +3,78 @@
 
 // ─── Model Registry (Multi-Tier Local AI Family) ───
     const RECHLY_MODEL_FAMILY = {
+      '2b': {
+        id: '2b',
+        name: T('Rechly V6 (2B)'),
+        tag: T('Aktuell'),
+        modelIdentifier: 'jonprompter/rechly-v6-2b',
+        paramSize: T('2B Parameter'),
+        downloadSize: '2.0 GB',
+        ramRequired: '~1.7 GB RAM',
+        badge: T('Für Rechly trainiert'),
+        description: T('Erstellt Rechnungsentwürfe aus einem Satz. Kann Fehler machen: Bitte jeden Entwurf prüfen. Keine Steuerberatung.'),
+        recommendedFor: T('Macs mit Apple Silicon und PCs ab 8 GB RAM'),
+        hfUrl: 'https://huggingface.co/jonprompter/rechly-v6-2b',
+        minRamGb: 4,
+      },
       '3b': {
         id: '3b',
-        name: T('Rechly-DE-3B (Flagship)'),
-        tag: T('Flagship'),
+        name: T('Rechly-DE-3B'),
+        tag: T('Älter'),
         modelIdentifier: 'jonprompter/rechly-de-3b',
         paramSize: T('3B Parameter'),
         downloadSize: '1.93 GB',
-        ramRequired: '~2.5 GB RAM',
-        badge: T('Höchste Genauigkeit der Rechly-Modelle'),
-        description: T('Gründlichere Prüfung von Steuerangaben, komplexe XRechnung/ZUGFeRD-Fälle und DATEV-Kontierung.'),
+        ramRequired: '~3.4 GB RAM',
+        badge: T('Älteres Modell'),
+        description: T('Älteres Modell, nicht für Rechly trainiert. Lizenz nur für Forschung und Tests, keine gewerbliche Nutzung.'),
         recommendedFor: T('Apple Silicon (M1–M4), Workstations, PCs mit ≥ 8 GB RAM'),
         hfUrl: 'https://huggingface.co/jonprompter/rechly-de-3b',
         minRamGb: 8,
+        legacy: true,
       },
       '1.5b': {
         id: '1.5b',
-        name: T('Rechly-DE-1.5B (Slim)'),
-        tag: T('Slim'),
+        name: T('Rechly-DE-1.5B'),
+        tag: T('Älter'),
         modelIdentifier: 'jonprompter/rechly-de-1.5b',
         paramSize: T('1.5B Parameter'),
         downloadSize: '986 MB',
-        ramRequired: '~1.1 GB RAM',
-        badge: T('Ausgewogen & Schnell'),
-        description: T('Optimiert für Standard-Rechnungen, UStG-Pflichtangaben und DATEV SKR03/04 Kontierung.'),
+        ramRequired: '~2.1 GB RAM',
+        badge: T('Älteres Modell'),
+        description: T('Älteres Modell, nicht für Rechly trainiert. Deutlich ungenauer als Rechly V6.'),
         recommendedFor: T('Laptops, Intel MacBooks, PCs mit 4–8 GB RAM, 1 GB VPS'),
         hfUrl: 'https://huggingface.co/jonprompter/rechly-de-1.5b',
         minRamGb: 4,
+        legacy: true,
       },
       '0.5b': {
         id: '0.5b',
-        name: T('Rechly-DE-0.5B (Nano)'),
-        tag: T('Nano'),
+        name: T('Rechly-DE-0.5B'),
+        tag: T('Älter'),
         modelIdentifier: 'jonprompter/rechly-de-0.5b',
         paramSize: T('0.5B Parameter'),
         downloadSize: '398 MB',
-        ramRequired: '~512 MB RAM',
-        badge: T('Ultra-Leicht & Sparsam'),
-        description: T('Extrem sparsam im Arbeitsspeicher, blitzschnelle Antwortzeiten für Basis-Rechnungserfassung.'),
+        ramRequired: '~0.9 GB RAM',
+        badge: T('Älteres Modell'),
+        description: T('Älteres Modell, nicht für Rechly trainiert. Deutlich ungenauer als Rechly V6.'),
         recommendedFor: T('Ältere Geräte, Thin Clients, Micro-Instanzen, RAM < 4 GB'),
         hfUrl: 'https://huggingface.co/jonprompter/rechly-de-0.5b',
         minRamGb: 2,
+        legacy: true,
       },
     };
+
+    const DEFAULT_TIER = '2b';
+
+    /** Which Rechly model the AI settings point to. */
+    const activeTierOf = (ai) =>
+      ai?.selected_tier ||
+      Object.values(RECHLY_MODEL_FAMILY).find(tier => ai?.ollama_model?.toLowerCase().includes(tier.modelIdentifier.split('/')[1]))?.id ||
+      DEFAULT_TIER;
+
+    /** The current model, plus older ones that are installed or still selected in the settings. */
+    const offeredTiers = (installedTiers, selectedTier) =>
+      Object.values(RECHLY_MODEL_FAMILY).filter(tier => !tier.legacy || installedTiers?.[tier.id] || tier.id === selectedTier);
 
     // ─── Desktop App State ───
     let currentStore = {
@@ -58,15 +87,15 @@
       aiSettings: {
         active_provider: 'ollama',
         ollama_host: 'http://localhost:11434',
-        ollama_model: 'jonprompter/rechly-de-3b',
-        selected_tier: '3b',
+        ollama_model: 'jonprompter/rechly-v6-2b',
+        selected_tier: '2b',
         openai_key: '',
         openai_model: 'gpt-4o-mini',
         anthropic_key: '',
         anthropic_model: 'claude-3-5-sonnet-20241022',
-        featured_model: 'jonprompter/rechly-de-3b',
-        ollama_url: 'https://ollama.com/jonprompter/rechly-de-3b',
-        hf_url: 'https://huggingface.co/jonprompter/rechly-de-3b',
+        featured_model: 'jonprompter/rechly-v6-2b',
+        ollama_url: 'https://ollama.com/jonprompter/rechly-v6-2b',
+        hf_url: 'https://huggingface.co/jonprompter/rechly-v6-2b',
       }
     };
     let currentView = 'dashboard';
@@ -308,18 +337,9 @@
         pill.innerHTML = `${icon('cpu')}<b>${T('Claude:')} ${settings.anthropic_model?.includes('haiku') ? T('Haiku') : T('Sonnet')}</b>`;
       } else {
         pill.classList.add('active-ollama');
-        const tierId = settings.selected_tier || (
-          settings.ollama_model?.includes('0.5b') ? '0.5b' :
-          settings.ollama_model?.includes('1.5b') ? '1.5b' : '3b'
-        );
-        const modelLabel =
-          tierId === '0.5b' ? T('Rechly-DE-0.5B (Nano)') :
-          tierId === '1.5b' ? T('Rechly-DE-1.5B (Slim)') :
-          T('Rechly-DE-3B (Lokal)');
-        const offlineLabel =
-          tierId === '0.5b' ? T('Rechly-DE-0.5B (offline)') :
-          tierId === '1.5b' ? T('Rechly-DE-1.5B (offline)') :
-          T('Rechly-DE-3B (offline)');
+        const knownTier = Object.values(RECHLY_MODEL_FAMILY).find(tier => tier.modelIdentifier === settings.ollama_model?.toLowerCase().replace(/:latest$/, ''));
+        const modelLabel = knownTier?.name || esc(settings.ollama_model || RECHLY_MODEL_FAMILY[DEFAULT_TIER].name);
+        const offlineLabel = T('{0} (offline)', [modelLabel]);
 
         try {
           const res = await window.rechly.checkOllama(settings.ollama_host || 'http://localhost:11434');
@@ -1032,7 +1052,7 @@
         ? T('OpenAI ({0})', [aiSettings.openai_model || 'gpt-4o-mini'])
         : activeProvider === 'anthropic'
         ? T('Claude ({0})', [aiSettings.anthropic_model?.includes('haiku') ? T('Haiku') : T('Sonnet')])
-        : T('jonprompter/Rechly-DE-3B (100% Lokal)');
+        : T('{0} (lokal)', [aiSettings.ollama_model || RECHLY_MODEL_FAMILY[aiSettings.selected_tier]?.modelIdentifier || RECHLY_MODEL_FAMILY[DEFAULT_TIER].modelIdentifier]);
 
       let initialItemRows = '';
       const itemsSource = (inv && Array.isArray(inv.items) && inv.items.length > 0)
@@ -5567,7 +5587,7 @@ ${classicFooterHtml(letterComp)}
             <!-- Model Tiers Comparison Section -->
             <div id="ai-model-selector" style="margin-bottom: 20px;">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-                <h4 style="font-size:14px; font-weight:700; color:var(--text);">${T('Verfügbare Rechly-Modellstufen (3B / 1.5B / 0.5B)')}</h4>
+                <h4 style="font-size:14px; font-weight:700; color:var(--text);">${T('Rechly-Modell')}</h4>
                 <button class="btn btn-secondary btn-sm" onclick="loadSettingsOllamaInfo()">${icon('refresh') + T('Status aktualisieren')}</button>
               </div>
               <div id="settings-tiers-container">
@@ -5585,7 +5605,7 @@ ${classicFooterHtml(letterComp)}
                 </div>
                 <div class="form-group">
                   <label>${T('Aktiver Modell-Identifier (Ollama)')}</label>
-                  <input type="text" id="ai-ollama-model" value="${esc(ai.ollama_model || 'jonprompter/rechly-de-3b')}">
+                  <input type="text" id="ai-ollama-model" value="${esc(ai.ollama_model || 'jonprompter/rechly-v6-2b')}">
                 </div>
               </div>
               <div style="display:flex; justify-content:space-between; align-items:center; margin-top:8px;">
@@ -6068,17 +6088,14 @@ ${classicFooterHtml(letterComp)}
 
       const hwBanner = document.getElementById('settings-hw-banner');
       if (hwBanner && profile) {
-        hwBanner.innerHTML = `${icon('monitor') + T('Erkanntes System:')} <b>${esc(profile.cpuModel)}</b> • <b>${T('{0} GB RAM', [profile.totalRamGb])}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">${icon('star')}${esc(RECHLY_MODEL_FAMILY[profile.recommendedTier]?.name || T('Rechly-DE-3B (Flagship)'))}</span>`;
+        hwBanner.innerHTML = `${icon('monitor') + T('Erkanntes System:')} <b>${esc(profile.cpuModel)}</b> • <b>${T('{0} GB RAM', [profile.totalRamGb])}</b> ${T('• Empfohlen:')} <span class="hw-badge-rec">${icon('star')}${esc(RECHLY_MODEL_FAMILY[profile.recommendedTier]?.name || RECHLY_MODEL_FAMILY[DEFAULT_TIER].name)}</span>`;
       }
 
       const tiersContainer = document.getElementById('settings-tiers-container');
       if (tiersContainer) {
-        const activeTierId = currentStore.aiSettings?.selected_tier || (
-          currentStore.aiSettings?.ollama_model?.includes('0.5b') ? '0.5b' :
-          currentStore.aiSettings?.ollama_model?.includes('1.5b') ? '1.5b' : '3b'
-        );
+        const activeTierId = activeTierOf(currentStore.aiSettings);
 
-        tiersContainer.innerHTML = Object.values(RECHLY_MODEL_FAMILY).map(tier => {
+        tiersContainer.innerHTML = offeredTiers(status.installedTiers, activeTierId).map(tier => {
           const isInstalled = Boolean(status.connected && status.installedTiers?.[tier.id]);
           const isActive = tier.id === activeTierId;
           const isRecommended = profile?.recommendedTier === tier.id;
@@ -6122,7 +6139,7 @@ ${classicFooterHtml(letterComp)}
                 <div class="tier-meta-item"><span>${icon('ruler')}<b>${esc(tier.paramSize)}</b></span> • <span>${icon('download') + T('Download:')} <b>${esc(tier.downloadSize)}</b></span> • <span>${icon('cpu')}RAM: <b>${esc(tier.ramRequired)}</b></span></div>
               </div>
               <div class="tier-desc">${esc(tier.description)}</div>
-              <div class="tier-rec-hw"><b>${T('Empfohlen für:')}</b> ${esc(tier.recommendedFor)}</div>
+              ${tier.legacy ? '' : `<div class="tier-rec-hw"><b>${T('Empfohlen für:')}</b> ${esc(tier.recommendedFor)}</div>`}
               <div class="tier-actions">
                 <div>
                   <a href="${tier.hfUrl}" target="_blank" style="font-size:11px; color:#2563eb; text-decoration:none;">${T('Hugging Face ↗')}</a>
@@ -6168,7 +6185,7 @@ ${classicFooterHtml(letterComp)}
         showToast(T('{0} wurde erfolgreich gelöscht.', [tier.name]));
         if (currentStore.aiSettings?.selected_tier === tierId) {
           const tiers = await window.rechly.getInstalledTiers();
-          const fallback = tiers['3b'] ? '3b' : tiers['1.5b'] ? '1.5b' : tiers['0.5b'] ? '0.5b' : '3b';
+          const fallback = Object.keys(RECHLY_MODEL_FAMILY).find(id => tiers[id]) || DEFAULT_TIER;
           await window.rechly.setActiveTier(fallback);
           currentStore = await window.rechly.getStore();
           const modelInput = document.getElementById('ai-ollama-model');
@@ -6298,23 +6315,20 @@ ${classicFooterHtml(letterComp)}
         }
 
         const customModel = document.getElementById('ai-ollama-model')?.value || '';
-        let detectedTier = currentStore.aiSettings?.selected_tier || '3b';
-        if (customModel.includes('0.5b')) detectedTier = '0.5b';
-        else if (customModel.includes('1.5b')) detectedTier = '1.5b';
-        else if (customModel.includes('3b')) detectedTier = '3b';
+        const detectedTier = activeTierOf({ ollama_model: customModel });
 
         const updatedAi = {
           active_provider: selectedAiProvider,
           ollama_host: document.getElementById('ai-ollama-host')?.value || 'http://localhost:11434',
-          ollama_model: customModel || RECHLY_MODEL_FAMILY[detectedTier]?.modelIdentifier || 'jonprompter/rechly-de-3b',
+          ollama_model: customModel || RECHLY_MODEL_FAMILY[detectedTier]?.modelIdentifier || 'jonprompter/rechly-v6-2b',
           selected_tier: detectedTier,
           openai_key: document.getElementById('ai-openai-key')?.value || '',
           openai_model: document.getElementById('ai-openai-model')?.value || 'gpt-4o-mini',
           anthropic_key: document.getElementById('ai-anthropic-key')?.value || '',
           anthropic_model: document.getElementById('ai-anthropic-model')?.value || 'claude-3-5-sonnet-20241022',
-          featured_model: customModel || 'jonprompter/rechly-de-3b',
-          ollama_url: `https://ollama.com/${customModel || 'jonprompter/rechly-de-3b'}`,
-          hf_url: RECHLY_MODEL_FAMILY[detectedTier]?.hfUrl || 'https://huggingface.co/jonprompter/rechly-de-3b',
+          featured_model: customModel || 'jonprompter/rechly-v6-2b',
+          ollama_url: `https://ollama.com/${customModel || 'jonprompter/rechly-v6-2b'}`,
+          hf_url: RECHLY_MODEL_FAMILY[detectedTier]?.hfUrl || 'https://huggingface.co/jonprompter/rechly-v6-2b',
         };
 
         const isCloud = selectedAiProvider === 'openai' || selectedAiProvider === 'anthropic';
@@ -6448,7 +6462,7 @@ ${classicFooterHtml(letterComp)}
         window.rechly.getSystemProfile(),
       ]);
       const cloudProvider = ai.active_provider === 'openai' || ai.active_provider === 'anthropic';
-      const initialTier = ai.selected_tier || profile?.recommendedTier || '3b';
+      const initialTier = ai.selected_tier || profile?.recommendedTier || DEFAULT_TIER;
       onb = {
         step: 0,
         info,
@@ -6502,7 +6516,7 @@ ${classicFooterHtml(letterComp)}
       const features = [
         [icon('file'), T('Rechnungen & Angebote'), T('Rechnungen mit fortlaufenden Nummern erstellen, Angebote mit einem Klick umwandeln, Status verfolgen.')],
         [icon('landmark'), T('E-Rechnung & DATEV'), T('XRechnung 3.0, ZUGFeRD 2.3 (PDF/A-3) und DATEV-Buchungsstapel für Ihre Steuerberatung.')],
-        [icon('sparkles'), T('KI-Schnellerfassung'), T('Rechnung als Satz eintippen, die KI füllt den Entwurf aus. Lokal mit Rechly-DE-3B oder per Cloud.')],
+        [icon('sparkles'), T('KI-Schnellerfassung'), T('Rechnung als Satz eintippen, die KI füllt den Entwurf aus. Lokal mit Rechly V6 oder per Cloud.')],
         [icon('lock'), T('Lokal gespeichert'), T('Keine Anmeldung, kein Cloud-Server: Ihre Daten liegen in einer Datei auf diesem Gerät. Internet brauchen nur die optionale Cloud-KI und die Update-Prüfung.')],
       ];
       return `
@@ -6593,13 +6607,17 @@ ${classicFooterHtml(letterComp)}
       if (onb) {
         onb.systemProfile = profile;
         if (!onb.selectedTier) {
-          onb.selectedTier = currentStore.aiSettings?.selected_tier || profile?.recommendedTier || '3b';
+          onb.selectedTier = currentStore.aiSettings?.selected_tier || profile?.recommendedTier || DEFAULT_TIER;
+        }
+        // An older model that is not installed is no longer offered here.
+        if (RECHLY_MODEL_FAMILY[onb.selectedTier]?.legacy && status.connected && !status.installedTiers?.[onb.selectedTier]) {
+          onb.selectedTier = DEFAULT_TIER;
         }
         onb.ollama = {
           // A reachable server counts as installed even if we didn't find the app (e.g. custom install path).
           installed: install.installed || status.connected,
           connected: Boolean(status.connected),
-          installedTiers: status.installedTiers || { '3b': false, '1.5b': false, '0.5b': false },
+          installedTiers: status.installedTiers || {},
           activeTier: status.activeTier || onb.selectedTier,
           hasModel: Boolean(status.hasFeaturedModel),
           error: status.error,
@@ -6734,7 +6752,7 @@ ${classicFooterHtml(letterComp)}
           `;
         }
 
-        const recommendedTierObj = RECHLY_MODEL_FAMILY[profile?.recommendedTier || '3b'];
+        const recommendedTierObj = RECHLY_MODEL_FAMILY[profile?.recommendedTier || DEFAULT_TIER];
         const hwBanner = `
           <div class="hw-banner">
             <div>
@@ -6744,10 +6762,10 @@ ${classicFooterHtml(letterComp)}
           </div>
         `;
 
-        const selectedTier = onb.selectedTier || profile?.recommendedTier || '3b';
+        const selectedTier = onb.selectedTier || profile?.recommendedTier || DEFAULT_TIER;
         const tierCards = `
           <div class="tier-grid">
-            ${Object.values(RECHLY_MODEL_FAMILY).map(tier => {
+            ${offeredTiers(o?.installedTiers, selectedTier).map(tier => {
               const isSelected = tier.id === selectedTier;
               const isRecommended = profile?.recommendedTier === tier.id;
               const isInstalled = Boolean(o?.connected && o.installedTiers?.[tier.id]);
@@ -6802,7 +6820,7 @@ ${classicFooterHtml(letterComp)}
                     <div class="tier-meta-item">${icon('cpu')}RAM: <b>${esc(tier.ramRequired)}</b></div>
                   </div>
                   <div class="tier-desc">${esc(tier.description)}</div>
-                  <div class="tier-rec-hw"><b>${T('Geeignet für:')}</b> ${esc(tier.recommendedFor)}</div>
+                  ${tier.legacy ? '' : `<div class="tier-rec-hw"><b>${T('Geeignet für:')}</b> ${esc(tier.recommendedFor)}</div>`}
                   <div class="tier-actions">
                     ${actionHtml}
                   </div>
@@ -6938,8 +6956,8 @@ ${classicFooterHtml(letterComp)}
 
     function renderOnbDone() {
       const o = onb.ollama;
-      const activeTierId = currentStore.aiSettings?.selected_tier || onb.selectedTier || '3b';
-      const activeTierObj = RECHLY_MODEL_FAMILY[activeTierId] || RECHLY_MODEL_FAMILY['3b'];
+      const activeTierId = currentStore.aiSettings?.selected_tier || onb.selectedTier || DEFAULT_TIER;
+      const activeTierObj = RECHLY_MODEL_FAMILY[activeTierId] || RECHLY_MODEL_FAMILY[DEFAULT_TIER];
       const isInstalled = Boolean(o?.installedTiers?.[activeTierId] || o?.hasModel);
       const aiText = onb.aiChoice === 'ollama'
         ? (isInstalled ? T('Lokale KI {0} ist einsatzbereit.', [activeTierObj.name]) : T('Lokale KI ({0}) noch nicht geladen – der Regel-Parser springt ein.', [activeTierObj.name]))

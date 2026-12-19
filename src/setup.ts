@@ -9,7 +9,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import type { OllamaInstallInfo, SystemProfile } from "./types";
+import type { ModelTierId, OllamaInstallInfo, SystemProfile } from "./types";
 import { T } from "./i18n";
 
 export const OLLAMA_DOWNLOAD_URL = "https://ollama.com/download";
@@ -90,21 +90,13 @@ export function getSystemProfile(input?: SystemProfileInput): SystemProfile {
     const cpuModel = cpus[0]?.model || T("Unbekannter Prozessor");
     const isAppleSilicon = platform === "darwin" && arch === "arm64";
 
-    let recommendedTier: "3b" | "1.5b" | "0.5b";
-    let recommendationReason: string;
-
-    if (isAppleSilicon || totalRamGb >= 8) {
-        recommendedTier = "3b";
-        recommendationReason = isAppleSilicon
-            ? T("Apple Silicon mit Unified Memory erkannt – Flagship-Modell läuft mit voller GPU-Beschleunigung.")
-            : T('{0} GB RAM verfügbar (≥ 8 GB) – Ausreichend Speicher für das Flagship-Modell.', [totalRamGb]);
-    } else if (totalRamGb >= 4) {
-        recommendedTier = "1.5b";
-        recommendationReason = T('{0} GB RAM erkannt (4–8 GB) – Rechly-DE-1.5B (Slim) bietet die ideale Balance aus Geschwindigkeit und Speicherbedarf.', [totalRamGb]);
-    } else {
-        recommendedTier = "0.5b";
-        recommendationReason = T('{0} GB RAM erkannt (< 4 GB) – Rechly-DE-0.5B (Nano) ist ultra-ressourcensparend und läuft auch auf Geräten mit geringem Arbeitsspeicher.', [totalRamGb]);
-    }
+    // One model for every computer. The older ones are no longer offered.
+    const recommendedTier: ModelTierId = "2b";
+    const recommendationReason = isAppleSilicon
+        ? T("Apple Silicon erkannt – Rechly V6 läuft hier schnell.")
+        : totalRamGb >= 8
+          ? T('{0} GB RAM verfügbar – genug Speicher für Rechly V6.', [totalRamGb])
+          : T('{0} GB RAM erkannt – Rechly V6 kann hier langsam sein. Ohne KI-Modell füllt der eingebaute Regel-Parser einfache Entwürfe aus.', [totalRamGb]);
 
     return {
         totalRamGb,
