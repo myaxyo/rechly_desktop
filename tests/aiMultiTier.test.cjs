@@ -26,7 +26,7 @@ test("Rechly V6 is the current model; the older ones are marked as legacy", () =
 });
 
 test("The renderer's model list matches the one in the main process", () => {
-  const ui = fs.readFileSync(path.join(__dirname, "../ui/app.js"), "utf8");
+  const ui = fs.readFileSync(path.join(__dirname, "../ui/app.js"), "utf8").replace(/\r\n/g, "\n"); // Windows checkouts
   for (const tier of Object.values(RECHLY_MODEL_FAMILY)) {
     const start = ui.indexOf(`'${tier.id}': {\n        id: '${tier.id}',`);
     assert.ok(start > 0, `${tier.id} is in ui/app.js`);
