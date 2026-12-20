@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { atomicWrite } from "./backupCrypto";
 import type { DatabaseStore } from "./databaseStore";
 import { T } from "./i18n";
+import type { CompanyDeleteInfo, CompanyDeleteResult } from "./types";
 
 /**
  * Multi-company ("Firmen") registry. Each company owns a fully separate data
@@ -440,6 +441,157 @@ export class ProfileManager {
     this.active = next;
     previous?.close();
     return structuredClone(updated);
+  }
+
+  /** Folder for the safety copies written before a company is deleted. */
+  get deletedBackupDirectory(): string {
+    return path.join(this.rootDir, "deleted-companies");
+  }
+
+  /** The company that takes over when the active one is deleted. */
+  private fallbackFor(registry: CompanyRegistry, id: string): CompanyProfile | null {
+    const others = registry.profiles.filter((p) => p.id !== id);
+    if (others.length === 0) return null;
+    return [...others].sort((a, b) =>
+      b.lastOpenedAt.localeCompare(a.lastOpenedAt),
+    )[0];
+  }
+
+  private deleteBlocker(registry: CompanyRegistry, profile: CompanyProfile): string {
+    if (this.disabled)
+      return T("Gestartet mit --user-data-dir – Firmenwechsel ist hier deaktiviert.");
+    if (registry.profiles.length <= 1)
+      return T("Die letzte Firma kann nicht gelöscht werden.");
+    if (profile.id === DEFAULT_PROFILE_ID)
+      return T("Die erste Firma (Hauptordner) kann nicht gelöscht werden. Legen Sie bei Bedarf eine neue Firma an und löschen Sie stattdessen eine andere.");
+    return "";
+  }
+
+  /** Read-only look at a company's data. Never creates files in a missing folder. */
+  private readCounts(profile: CompanyProfile): CompanyDeleteInfo["counts"] {
+    const read = (store: DatabaseStore) => {
+      const data = store.getAll();
+      return {
+        invoices: data.invoices?.length ?? 0,
+        offers: data.offers?.length ?? 0,
+        clients: data.clients?.length ?? 0,
+        expenses: data.expenses?.length ?? 0,
+      };
+    };
+    try {
+      if (profile.id === this.ensureRegistry().activeProfileId && this.active)
+        return read(this.active);
+      const directory = this.resolveDir(profile);
+      if (!fs.existsSync(directory)) return null;
+      const probe = this.options.createStore(directory);
+      try {
+        probe.initialize();
+        return read(probe);
+      } finally {
+        probe.close();
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  describeDeletion(id: unknown): CompanyDeleteInfo {
+    const registry = this.ensureRegistry();
+    const profile = registry.profiles.find((p) => p.id === id);
+    if (!profile) throw new Error(T("Firma nicht gefunden."));
+    const isActive = profile.id === registry.activeProfileId;
+    const reason = this.deleteBlocker(registry, profile);
+    return {
+      profile: structuredClone(profile),
+      isActive,
+      deletable: reason === "",
+      reason,
+      counts: this.readCounts(profile),
+      runningTimer: false,
+      fallback: isActive
+        ? structuredClone(this.fallbackFor(registry, profile.id))
+        : null,
+      backupDirectory: this.deletedBackupDirectory,
+    };
+  }
+
+  /**
+   * Write a safety copy outside the company folder: a verified SQLite
+   * snapshot, or (if the database cannot be opened) a copy of the whole folder.
+   */
+  private backupBeforeDelete(profile: CompanyProfile, directory: string): string {
+    fs.mkdirSync(this.deletedBackupDirectory, { recursive: true, mode: 0o700 });
+    const stamp = this.now().replace(/[:.]/g, "-");
+    const base = `${companySlug(profile.name)}_${stamp}`;
+    const isActive = profile.id === this.ensureRegistry().activeProfileId;
+    const target = path.join(this.deletedBackupDirectory, `${base}.sqlite`);
+    const store = isActive && this.active ? this.active : this.options.createStore(directory);
+    try {
+      store.initialize();
+      store.snapshot("before-restore", target);
+      return target;
+    } catch {
+      // Unreadable database: keep the raw folder instead of losing it.
+      const copy = path.join(this.deletedBackupDirectory, base);
+      fs.cpSync(directory, copy, { recursive: true });
+      return copy;
+    } finally {
+      if (store !== this.active) store.close();
+    }
+  }
+
+  /**
+   * Delete a company's whole data folder. Requires the exact company name,
+   * writes a safety copy first, refuses the first (root-folder) company and the
+   * last remaining company, and moves to another company before removing the
+   * active one. The registry is updated before the folder is removed so it can
+   * never point at a half-deleted folder.
+   */
+  deleteCompany(id: unknown, typedName: unknown): CompanyDeleteResult {
+    this.assertEnabled();
+    const registry = this.ensureRegistry();
+    const profile = registry.profiles.find((p) => p.id === id);
+    if (!profile) throw new Error(T("Firma nicht gefunden."));
+    const blocker = this.deleteBlocker(registry, profile);
+    if (blocker) throw new Error(blocker);
+    if (typeof typedName !== "string" || typedName.trim() !== profile.name)
+      throw new Error(
+        T("Der eingegebene Name stimmt nicht mit dem Firmennamen überein."),
+      );
+    const directory = this.resolveDir(profile);
+    const backupPath = fs.existsSync(directory)
+      ? this.backupBeforeDelete(profile, directory)
+      : "";
+
+    const wasActive = profile.id === registry.activeProfileId;
+    if (wasActive) {
+      const fallback = this.fallbackFor(registry, profile.id)!;
+      // Opens + verifies the new company first; on failure nothing changes.
+      this.switchTo(fallback.id);
+    }
+    const current = this.ensureRegistry();
+    this.persist({
+      ...current,
+      profiles: current.profiles.filter((p) => p.id !== profile.id),
+    });
+
+    let warning: string | undefined;
+    try {
+      if (fs.existsSync(directory))
+        fs.rmSync(directory, { recursive: true, force: true });
+    } catch (error) {
+      warning = T("Die Firma wurde entfernt, der Ordner konnte aber nicht vollständig gelöscht werden: {0}", [
+        error instanceof Error ? error.message : String(error),
+      ]);
+    }
+    return {
+      success: true,
+      deleted: structuredClone(profile),
+      active: this.activeProfile(),
+      switched: wasActive,
+      backupPath,
+      ...(warning ? { warning } : {}),
+    };
   }
 
   closeActive(): void {

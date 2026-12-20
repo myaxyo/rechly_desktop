@@ -74,6 +74,7 @@ window.CompaniesUI = (() => {
       "modal-company-new",
       "modal-company-rename",
       "modal-company-confirm",
+      "modal-company-delete",
     ]);
     for (const modal of document.querySelectorAll(".modal-backdrop"))
       if (!ownModals.has(modal.id) && modal.style.display === "flex")
@@ -171,6 +172,90 @@ window.CompaniesUI = (() => {
     modal.querySelector("#company-rename-name").select();
   }
 
+  function countsText(counts) {
+    if (!counts) return T("Der Inhalt dieser Firma konnte nicht gelesen werden.");
+    return T("Inhalt der Firma – Rechnungen: {0}, Angebote: {1}, Kunden: {2}, Ausgaben: {3}.", [
+      counts.invoices,
+      counts.offers,
+      counts.clients,
+      counts.expenses,
+    ]);
+  }
+
+  async function openDelete(profile) {
+    hide("modal-companies");
+    let info;
+    try {
+      info = await window.rechly.companyDeleteInfo(profile.id);
+    } catch (error) {
+      toast(error.message, true);
+      return;
+    }
+    if (!info.deletable) {
+      toast(info.reason, true);
+      return;
+    }
+    const name = info.profile.name;
+    const extra = [];
+    if (info.isActive)
+      extra.push(
+        `<p>${esc(T("Dies ist die aktive Firma. Danach wechselt Rechly zu „{0}“.", [info.fallback ? info.fallback.name : ""]))}</p>`,
+      );
+    if (info.runningTimer)
+      extra.push(
+        `<p class="companies-error">${esc(T("In dieser Firma läuft noch ein Zeittimer. Er geht mit der Firma verloren."))}</p>`,
+      );
+    const modal = ensureModal(
+      "modal-company-delete",
+      T("Firma löschen"),
+      `<p><strong>${esc(name)}</strong></p>
+       <p>${esc(countsText(info.counts))}</p>
+       <p>${esc(T("Der gesamte Datenordner dieser Firma wird gelöscht: Rechnungen, Angebote, Kunden, Artikel, Ausgaben, Zeiten, Logo und Einstellungen. Das lässt sich nicht rückgängig machen."))}</p>
+       ${extra.join("")}
+       <p class="companies-note">${esc(T("Vorher legt Rechly automatisch eine Sicherungskopie in diesem Ordner an (unverschlüsselt, nur auf diesem Gerät): {0} Sie lässt sich unter „Lokale Daten & Sicherungen“ zur Wiederherstellung auswählen. Löschen Sie die Datei später selbst, wenn die Daten ganz verschwinden sollen.", [info.backupDirectory]))}</p>
+       <div class="form-group"><label for="company-delete-name">${esc(T("Zur Bestätigung den Firmennamen eingeben:"))}</label>
+       <input type="text" id="company-delete-name" maxlength="80" autocomplete="off" placeholder="${esc(name)}"></div>
+       <p class="companies-error" id="company-delete-error" role="alert"></p>`,
+      `<button class="btn btn-secondary" id="company-delete-cancel">${T('Abbrechen')}</button>
+       <button class="btn btn-danger-outline" id="company-delete-confirm" disabled>${T('Firma endgültig löschen')}</button>`,
+    );
+    const input = modal.querySelector("#company-delete-name");
+    const confirmButton = modal.querySelector("#company-delete-confirm");
+    const errorBox = modal.querySelector("#company-delete-error");
+    input.addEventListener("input", () => {
+      confirmButton.disabled = input.value.trim() !== name;
+    });
+    modal.querySelector("#company-delete-cancel").onclick = () =>
+      hide("modal-company-delete");
+    confirmButton.onclick = async () => {
+      if (busy || input.value.trim() !== name) return;
+      errorBox.textContent = "";
+      if (info.isActive && !(await confirmUnsaved())) return;
+      busy = true;
+      confirmButton.disabled = true;
+      if (info.isActive) setSwitching(true);
+      try {
+        const result = await window.rechly.deleteCompany(profile.id, input.value);
+        hide("modal-company-delete");
+        if (result.switched) {
+          // Der Main-Prozess lädt den Renderer neu; Overlay bleibt stehen.
+          return;
+        }
+        await refresh();
+        toast(T("Firma gelöscht. Sicherungskopie: {0}", [result.backupPath]));
+        if (result.warning) toast(result.warning, true);
+      } catch (error) {
+        setSwitching(false);
+        errorBox.textContent = error.message;
+        confirmButton.disabled = input.value.trim() !== name;
+      } finally {
+        busy = false;
+      }
+    };
+    show("modal-company-delete");
+    input.focus();
+  }
+
   function openNew() {
     hide("modal-companies");
     const modal = ensureModal(
@@ -228,6 +313,7 @@ window.CompaniesUI = (() => {
           <small>${active ? T("● Aktiv") : T('Zuletzt geöffnet: {0}', [esc(last)])}</small></span>
           ${active ? "" : `<button class="btn btn-primary btn-sm" data-switch="${esc(profile.id)}">${T('Wechseln')}</button>`}
           <button class="btn btn-secondary btn-sm" data-rename="${esc(profile.id)}">${T('Umbenennen')}</button>
+          ${profile.id === "default" ? "" : `<button class="btn btn-danger-outline btn-sm" data-delete="${esc(profile.id)}">${T('Löschen')}</button>`}
         </div>`;
       })
       .join("");
@@ -248,6 +334,11 @@ window.CompaniesUI = (() => {
       button.onclick = () => {
         const profile = state.profiles.find((p) => p.id === button.dataset.rename);
         if (profile) openRename(profile);
+      };
+    for (const button of modal.querySelectorAll("[data-delete]"))
+      button.onclick = () => {
+        const profile = state.profiles.find((p) => p.id === button.dataset.delete);
+        if (profile) openDelete(profile);
       };
     show("modal-companies");
   }

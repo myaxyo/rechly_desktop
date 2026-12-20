@@ -308,3 +308,112 @@ test("companySlug is filename-safe", () => {
   assert.equal(companySlug("Größe Übung ß"), "Groesse_Uebung_ss");
   assert.ok(companySlug("x ".repeat(50)).length <= 40);
 });
+
+test("delete company: needs the exact name, writes a backup, removes only that folder", (t) => {
+  const { dir, manager } = fixture(t);
+  manager.activeStore().initialize();
+  const b = manager.createCompany("Testfirma");
+  const c = manager.createCompany("Andere Firma");
+  const folderC = path.join(dir, c.relativeDir);
+
+  // Seed demo data in B so we can find it again in the backup.
+  manager.switchTo(b.id);
+  const storeB = manager.activeStore();
+  storeB.set("invoices", [{ ...storeB.get("invoices")[0], id: "inv-test-b", invoice_number: "RE-TEST-1" }]);
+  manager.switchTo("default");
+  const defaultHash = hash(path.join(dir, "rechly.sqlite"));
+
+  const info = manager.describeDeletion(b.id);
+  assert.equal(info.deletable, true);
+  assert.equal(info.isActive, false);
+  assert.equal(info.counts.invoices, 1);
+
+  assert.throws(() => manager.deleteCompany(b.id, "falsch"), /stimmt nicht/);
+  assert.throws(() => manager.deleteCompany(b.id, undefined), /stimmt nicht/);
+  assert.ok(fs.existsSync(path.join(dir, b.relativeDir)), "nothing deleted on name mismatch");
+
+  const result = manager.deleteCompany(b.id, "  Testfirma ");
+  assert.equal(result.switched, false);
+  assert.equal(result.deleted.id, b.id);
+  assert.equal(fs.existsSync(path.join(dir, b.relativeDir)), false);
+  assert.ok(fs.existsSync(folderC), "other companies stay untouched");
+  assert.equal(hash(path.join(dir, "rechly.sqlite")), defaultHash);
+  assert.deepEqual(manager.list().profiles.map((p) => p.id).sort(), ["default", c.id].sort());
+  assert.equal(
+    JSON.parse(fs.readFileSync(path.join(dir, "profiles.json"), "utf8")).profiles.some((p) => p.id === b.id),
+    false,
+  );
+
+  // The backup sits outside the company folder and holds the deleted data.
+  assert.equal(path.dirname(result.backupPath), path.join(dir, "deleted-companies"));
+  assert.match(path.basename(result.backupPath), /^Testfirma_.*\.sqlite$/);
+  const copy = createStore(dir).readSnapshot(result.backupPath);
+  assert.equal(copy.invoices.some((i) => i.id === "inv-test-b"), true);
+  assert.throws(() => manager.describeDeletion(b.id), /nicht gefunden/);
+});
+
+test("delete company: the active company is left first and the next one opens", (t) => {
+  const { dir, manager } = fixture(t);
+  manager.activeStore().initialize();
+  const b = manager.createCompany("Testfirma");
+  manager.switchTo(b.id);
+  const info = manager.describeDeletion(b.id);
+  assert.equal(info.isActive, true);
+  assert.equal(info.fallback.id, "default");
+
+  const result = manager.deleteCompany(b.id, "Testfirma");
+  assert.equal(result.switched, true);
+  assert.equal(result.active.id, "default");
+  assert.equal(manager.activeProfile().id, "default");
+  assert.equal(manager.activeStore().directory, dir);
+  assert.equal(fs.existsSync(path.join(dir, b.relativeDir)), false);
+  assert.ok(fs.existsSync(result.backupPath));
+  // The remaining company still opens and works.
+  assert.ok(Array.isArray(manager.activeStore().get("invoices")));
+});
+
+test("delete company: the first company and the last remaining company are refused", (t) => {
+  const { dir, manager } = fixture(t);
+  manager.activeStore().initialize();
+  const name = manager.activeProfile().name;
+  assert.equal(manager.describeDeletion("default").deletable, false);
+  assert.throws(() => manager.deleteCompany("default", name), /letzte Firma/);
+  const b = manager.createCompany("Zweite");
+  assert.throws(() => manager.deleteCompany("default", name), /erste Firma/);
+  assert.ok(fs.existsSync(path.join(dir, "rechly.sqlite")));
+  assert.ok(fs.existsSync(path.join(dir, b.relativeDir)));
+  assert.equal(fs.existsSync(path.join(dir, "deleted-companies")), false);
+});
+
+test("delete company: refuses without writing anything when the safety copy fails", (t) => {
+  const { dir, manager } = fixture(t);
+  manager.activeStore().initialize();
+  const b = manager.createCompany("Testfirma");
+  // A file where the backup folder must be makes the safety copy impossible.
+  fs.writeFileSync(path.join(dir, "deleted-companies"), "blocker");
+  assert.throws(() => manager.deleteCompany(b.id, "Testfirma"));
+  assert.ok(fs.existsSync(path.join(dir, b.relativeDir)), "company folder kept");
+  assert.equal(manager.list().profiles.some((p) => p.id === b.id), true);
+});
+
+test("delete company: an unreadable database is kept as a folder copy", (t) => {
+  const { dir, manager } = fixture(t);
+  manager.activeStore().initialize();
+  const b = manager.createCompany("Kaputt");
+  fs.writeFileSync(path.join(dir, b.relativeDir, "rechly.sqlite"), "not a database");
+  const info = manager.describeDeletion(b.id);
+  assert.equal(info.counts, null);
+  const result = manager.deleteCompany(b.id, "Kaputt");
+  assert.equal(fs.existsSync(path.join(dir, b.relativeDir)), false);
+  assert.equal(fs.readFileSync(path.join(result.backupPath, "rechly.sqlite"), "utf8"), "not a database");
+});
+
+test("delete company: disabled in --user-data-dir mode", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rechly-profiles-off-"));
+  const manager = new ProfileManager(dir, { createStore, disabled: true });
+  t.after(() => {
+    manager.closeActive();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  assert.throws(() => manager.deleteCompany("default", "Meine Firma"), /deaktiviert/);
+});

@@ -367,19 +367,24 @@ function switchCompany(id: unknown, force: boolean) {
         backupSelection.clear();
         const wasFailure = Boolean(storageFailure);
         const active = profileManager.switchTo(id);
-        storageFailure = "";
-        updateWindowTitle();
-        startReminderTimer();
-        setTimeout(() => {
-            if (!mainWindow || mainWindow.isDestroyed()) return;
-            if (wasFailure)
-                mainWindow.loadFile(path.join(__dirname, "..", "ui", "index.html"));
-            else mainWindow.webContents.reload();
-        }, 30);
+        afterCompanyChange(wasFailure);
         return { success: true, active };
     } finally {
         companySwitchInFlight = false;
     }
+}
+
+/** The active company changed: refresh title/timers and reload the renderer. */
+function afterCompanyChange(wasFailure: boolean) {
+    storageFailure = "";
+    updateWindowTitle();
+    startReminderTimer();
+    setTimeout(() => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        if (wasFailure)
+            mainWindow.loadFile(path.join(__dirname, "..", "ui", "index.html"));
+        else mainWindow.webContents.reload();
+    }, 30);
 }
 
 ipcMain.handle("companies:list", () => profileManager.list());
@@ -404,6 +409,24 @@ ipcMain.handle("companies:rename", (_e, id: unknown, name: unknown) => {
 ipcMain.handle("companies:switch", (_e, id: unknown, force?: unknown) =>
     switchCompany(id, force === true),
 );
+ipcMain.handle("companies:deleteInfo", (_e, id: unknown) => {
+    const info = profileManager.describeDeletion(id);
+    if (info.isActive && !storageFailure) info.runningTimer = Boolean(store.get("runningTimer"));
+    return info;
+});
+ipcMain.handle("companies:delete", (_e, id: unknown, typedName: unknown) => {
+    assertSwitchAllowed();
+    companySwitchInFlight = true;
+    try {
+        backupSelection.clear();
+        const wasFailure = Boolean(storageFailure);
+        const result = profileManager.deleteCompany(id, typedName);
+        if (result.switched) afterCompanyChange(wasFailure);
+        return result;
+    } finally {
+        companySwitchInFlight = false;
+    }
+});
 
 // Project work, billing and reports share the local vault transaction boundary.
 ipcMain.handle("work:get", () => {
