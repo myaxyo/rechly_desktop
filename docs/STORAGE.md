@@ -70,15 +70,25 @@ Layout below the app's data folder (`userData`):
 
 Upgrading is zero-move: on first launch your existing folder becomes company 1 (`"default"`, folder `"."`), named after your company master data or "Meine Firma". No data file is moved, copied or rewritten, and downgrading to the previous version still opens company 1. If `profiles.json` is damaged or manipulated, Rechly keeps a copy (`profiles.json.corrupt-<timestamp>`) and falls back to company 1 without touching any data.
 
-Use the company switcher at the top of the sidebar ("Aktive Firma") to create a new empty company, rename a company, or switch. The OS window title always shows `Rechly Desktop — <company name>`. Switching is refused while a backup/restore or a model download runs, and Rechly asks first if a worklog timer is running or an editor is open. Deleting companies is not offered yet.
+Use the company switcher at the top of the sidebar ("Aktive Firma") to create a new empty company, rename a company, or switch. The OS window title always shows `Rechly Desktop — <company name>`. Switching is refused while a backup/restore or a model download runs, and Rechly asks first if a worklog timer is running or an editor is open. Companies other than the first can be deleted from the same list (see below).
 
 Backups stay per company: export and restore always act on the active company only, the dialogs name it ("Sicherung der Firma „…“"), and the default filename contains a slug, e.g. `Rechly_Backup_Musterfirma_GmbH_2026-12-08.rechly-backup`. Restoring never writes into another company's folder. Create a separate encrypted backup for each company.
 
 Starting with an explicit `--user-data-dir` keeps working exactly as before: that folder is then the only company, no `profiles.json` is written, and the switcher shows a short note that switching is disabled there.
 
+### Deleting a company
+
+**Firma löschen** in the company list removes a company's whole data folder (database, logo, local snapshots). Safeguards:
+
+- The dialog shows how many invoices, quotes, clients and expenses the company holds, and the delete button stays disabled until the exact company name is typed.
+- Before anything is removed, Rechly writes a verified, unencrypted SQLite snapshot to `<userData>/deleted-companies/<company-slug>_<timestamp>.sqlite` (outside the company folder; if the database cannot be opened, the raw folder is copied instead). If this copy cannot be written, nothing is deleted. The file can be chosen in the restore dialog of any company; delete it manually when the data should disappear for good.
+- The first company (the one in the main data folder, `"default"`) and the last remaining company cannot be deleted.
+- Deleting the active company first opens another one (the most recently used) and reloads the window; the deleted company is removed from `profiles.json` before its folder is deleted, so the registry never points at a half-deleted folder.
+- Refused while a backup/restore or a model download runs, and in `--user-data-dir` mode.
+
 ### Mehrere Firmen (Kurzfassung)
 
-Jede Firma besitzt einen vollständig getrennten Datenordner mit eigener Datenbank, eigenen Steuernummern, Kunden, Artikeln und Rechnungsnummernkreisen. Ihre bisherigen Daten werden beim Update unverändert zur ersten Firma; es wird nichts verschoben. Über „Aktive Firma" in der Seitenleiste legen Sie neue Firmen an, benennen sie um und wechseln zwischen ihnen. Sicherungen gelten immer nur für die aktive Firma und tragen ihren Namen im Dateinamen. Der Start mit `--user-data-dir` funktioniert wie bisher, deaktiviert dann aber den Firmenwechsel.
+Jede Firma besitzt einen vollständig getrennten Datenordner mit eigener Datenbank, eigenen Steuernummern, Kunden, Artikeln und Rechnungsnummernkreisen. Ihre bisherigen Daten werden beim Update unverändert zur ersten Firma; es wird nichts verschoben. Über „Aktive Firma" in der Seitenleiste legen Sie neue Firmen an, benennen sie um, wechseln zwischen ihnen und löschen nicht mehr benötigte Firmen (nach Eingabe des Firmennamens; vorher wird automatisch eine Sicherungskopie angelegt; die erste Firma bleibt erhalten). Sicherungen gelten immer nur für die aktive Firma und tragen ihren Namen im Dateinamen. Der Start mit `--user-data-dir` funktioniert wie bisher, deaktiviert dann aber den Firmenwechsel.
 
 ## Build and testing notes
 

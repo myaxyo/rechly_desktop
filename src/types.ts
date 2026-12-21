@@ -399,6 +399,33 @@ export interface CompanySwitchResult {
     reason?: string;
 }
 
+/** What a company holds, shown before it is deleted. */
+export interface CompanyDeleteInfo {
+    profile: CompanyProfile;
+    isActive: boolean;
+    deletable: boolean;
+    /** Why it cannot be deleted (German/English via T), empty when deletable. */
+    reason: string;
+    /** null when the company's database could not be read. */
+    counts: { invoices: number; offers: number; clients: number; expenses: number } | null;
+    runningTimer: boolean;
+    /** Company that becomes active when the active one is deleted. */
+    fallback: CompanyProfile | null;
+    backupDirectory: string;
+}
+
+export interface CompanyDeleteResult {
+    success: boolean;
+    deleted: CompanyProfile;
+    active: CompanyProfile;
+    /** True when the deleted company was active and the app moved to another one. */
+    switched: boolean;
+    /** Safety copy written before deleting (file or folder). */
+    backupPath: string;
+    /** Set when the folder could not be removed completely after unregistering. */
+    warning?: string;
+}
+
 export interface AppInfo {
     version: string;
     platform: NodeJS.Platform;

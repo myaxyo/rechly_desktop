@@ -6,6 +6,8 @@ import type {
     Client,
     Company,
     CompaniesState,
+    CompanyDeleteInfo,
+    CompanyDeleteResult,
     CompanyProfile,
     CompanySwitchResult,
     Draft,
@@ -55,6 +57,10 @@ const api = {
         ipcRenderer.invoke("companies:rename", id, name),
     switchCompany: (id: string, force?: boolean): Promise<CompanySwitchResult> =>
         ipcRenderer.invoke("companies:switch", id, force),
+    companyDeleteInfo: (id: string): Promise<CompanyDeleteInfo> =>
+        ipcRenderer.invoke("companies:deleteInfo", id),
+    deleteCompany: (id: string, typedName: string): Promise<CompanyDeleteResult> =>
+        ipcRenderer.invoke("companies:delete", id, typedName),
 
     // Store & Data
     getStore: () => ipcRenderer.invoke("store:get"),
