@@ -16,6 +16,8 @@
   <link rel="stylesheet" href="companies.css">
   <link rel="stylesheet" href="settings.css">
   <link rel="stylesheet" href="polish.css">
+  <link rel="stylesheet" href="motion.css">
+  <link rel="stylesheet" href="experience.css">
   <link rel="stylesheet" href="dark-generated.css">
   <link rel="stylesheet" href="dark.css">
   <script src="icons.js"></script>
@@ -27,9 +29,14 @@
   <script src="documentStyle.js"></script>
   <script src="priceMode.js"></script>
   <script src="taxReports.js"></script>
+  <script src="listTools.js"></script>
+  <script src="insights.js"></script>
+  <script src="motion.js"></script>
+  <script src="palette.js"></script>
   <script src="business.js"></script>
   <script src="calendar.js"></script>
   <script src="shell.js"></script>
+  <script src="sidebar.js"></script>
   <script src="worklog.js"></script>
   <script src="storage.js"></script>
   <script src="compliance.js"></script>
@@ -40,9 +47,10 @@
   <!-- ─── Mac Frameless Titlebar ─── -->
   <div class="titlebar">
     <div class="titlebar-center">
-      <span class="badge offline-badge">● Lokal gespeichert</span>
+      <button type="button" class="titlebar-btn" id="sidebar-toggle" aria-label="Seitenleiste ein- oder ausklappen" aria-pressed="false" onclick="RechlySidebar.toggleRail()"></button>
+      <span class="badge offline-badge"><span class="status-dot" aria-hidden="true"></span>Lokal gespeichert</span>
       <span id="ai-model-indicator" class="badge ai-pill" onclick="showAiSettingsModal()" title="Klicken für KI-Konfiguration (Ollama, OpenAI, Claude)">
-        ⚪ Lade KI...
+        <span class="status-dot off" aria-hidden="true"></span>Lade KI...
       </span>
       <span id="update-indicator" class="badge update-pill" style="display:none;" onclick="openUpdateModal()" title="Neues Update verfügbar">
         Update verfügbar
@@ -50,7 +58,7 @@
     </div>
 
     <div class="titlebar-right">
-      <input type="text" class="quick-search" id="global-search" aria-label="Rechnungen durchsuchen" placeholder="Rechnung oder Kunde suchen …" oninput="handleGlobalSearch(this.value)">
+      <button type="button" class="palette-trigger" id="palette-trigger" aria-haspopup="dialog" aria-label="Suchen und springen" onclick="RechlyPalette.open()"><span class="palette-trigger-label">Suchen oder springen …</span><kbd id="palette-trigger-key" data-i18n-skip>Strg K</kbd></button>
       <div class="appearance-switch">
         <button type="button" class="appearance-btn" id="appearance-btn" aria-haspopup="menu" aria-expanded="false" aria-controls="appearance-menu" aria-label="Darstellung" title="Darstellung" onclick="RechlyAppearance.toggleMenu()"></button>
         <div class="appearance-menu" id="appearance-menu" role="menu" aria-label="Darstellung" hidden>

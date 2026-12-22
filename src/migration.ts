@@ -77,10 +77,10 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "Beliebt",
         supportedFormats: [".csv", ".xml", ".pdf"],
         stepsDe: [
-            "Öffne in Lexware Office den Bereich „Kontakte“ → klicke oben rechts auf „Exportieren“ (CSV-Datei).",
-            "Exportiere deine Produkte unter „Artikel / Leistungen“ → „Exportieren“.",
-            "Für Rechnungen & Belege: Gehe auf „Steuerberater / Export“ → „Datenexport“ (CSV oder E-Rechnungen).",
-            "Ziehe alle exportierten Dateien einfach unten in das Upload-Feld.",
+            "Öffnen Sie in Lexware Office den Bereich „Kontakte“ und klicken Sie oben rechts auf „Exportieren“ (CSV-Datei).",
+            "Exportieren Sie Ihre Produkte unter „Artikel / Leistungen“ → „Exportieren“.",
+            "Für Rechnungen & Belege: Gehen Sie auf „Steuerberater / Export“ → „Datenexport“ (CSV oder E-Rechnungen).",
+            "Ziehen Sie alle exportierten Dateien unten in das Upload-Feld.",
         ],
         stepsEn: [
             "In Lexware Office, open 'Contacts' -> click 'Export' (CSV file) in the top right.",
@@ -98,10 +98,10 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "1-Klick Erkennung",
         supportedFormats: [".csv", ".xml", ".pdf"],
         stepsDe: [
-            "Gehe in sevdesk auf „Kontakte“ → klicke oben rechts auf „Export“ → „CSV-Export“.",
-            "Gehe auf „Artikel“ → „Export“ → „CSV-Export“.",
-            "Gehe auf „Rechnungen“ bzw. „Belege“ → wähle „CSV-Export“ oder lade deine E-Rechnungen (XML/PDF) herunter.",
-            "Lade alle Dateien hier gleichzeitig hoch – Rechly ordnet Kontakte, Artikel und Rechnungen automatisch zu.",
+            "Gehen Sie in sevdesk auf „Kontakte“ und klicken Sie oben rechts auf „Export“ → „CSV-Export“.",
+            "Gehen Sie auf „Artikel“ → „Export“ → „CSV-Export“.",
+            "Gehen Sie auf „Rechnungen“ bzw. „Belege“, wählen Sie „CSV-Export“ oder laden Sie Ihre E-Rechnungen (XML/PDF) herunter.",
+            "Laden Sie alle Dateien hier gleichzeitig hoch – Rechly ordnet Kontakte, Artikel und Rechnungen automatisch zu.",
         ],
         stepsEn: [
             "In sevdesk, go to 'Contacts' -> click 'Export' -> 'CSV Export'.",
@@ -119,10 +119,10 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "Voll kompatibel",
         supportedFormats: [".csv", ".xml", ".pdf"],
         stepsDe: [
-            "Öffne in FastBill „Kunden“ → klicke rechts auf „Export (CSV)“.",
-            "Öffne „Artikel“ → „Export (CSV)“.",
-            "Öffne „Rechnungen“ bzw. „Ausgaben“ → „Datenexport“.",
-            "Lade die CSV-Dateien oder ZUGFeRD-PDFs unten hoch.",
+            "Öffnen Sie in FastBill „Kunden“ und klicken Sie rechts auf „Export (CSV)“.",
+            "Öffnen Sie „Artikel“ → „Export (CSV)“.",
+            "Öffnen Sie „Rechnungen“ bzw. „Ausgaben“ → „Datenexport“.",
+            "Laden Sie die CSV-Dateien oder ZUGFeRD-PDFs unten hoch.",
         ],
         stepsEn: [
             "In FastBill, open 'Customers' -> click 'Export (CSV)'.",
@@ -140,9 +140,9 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "Universal",
         supportedFormats: [".csv", ".xml", ".pdf"],
         stepsDe: [
-            "Exportiere deine Kunden, Produkte, Rechnungen oder Ausgaben als CSV- oder Excel-CSV-Datei.",
-            "Ziehe die Dateien in den Importer.",
-            "Prüfe in der Vorschau die automatische Spalten-Zuordnung oder passe einzelne Spalten per Dropdown an.",
+            "Exportieren Sie Ihre Kunden, Produkte, Rechnungen oder Ausgaben als CSV- oder Excel-CSV-Datei.",
+            "Ziehen Sie die Dateien in den Importer.",
+            "Prüfen Sie in der Vorschau die automatische Spalten-Zuordnung oder passen Sie einzelne Spalten per Dropdown an.",
         ],
         stepsEn: [
             "Export your clients, products, invoices, or expenses as CSV files.",
@@ -159,9 +159,9 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "EN 16931",
         supportedFormats: [".xml", ".pdf"],
         stepsDe: [
-            "Wähle beliebig viele XRechnung-Dateien (.xml) oder ZUGFeRD-/Factur-X-PDFs (.pdf) von deinem Computer aus.",
-            "Wähle, ob es sich um eigene Ausgangsrechnungen (legt automatisch Kunden + Rechnungen an) oder Eingangsrechnungen (Ausgaben) handelt.",
-            "Starte den Import – alle Rechnungspositionen, Steuersätze, IBANs und Leitweg-IDs werden übernommen.",
+            "Wählen Sie beliebig viele XRechnung-Dateien (.xml) oder ZUGFeRD-/Factur-X-PDFs (.pdf) von Ihrem Computer aus.",
+            "Wählen Sie, ob es sich um eigene Ausgangsrechnungen (legt automatisch Kunden + Rechnungen an) oder Eingangsrechnungen (Ausgaben) handelt.",
+            "Starten Sie den Import – Rechnungspositionen, Steuersätze, IBANs und Leitweg-IDs werden übernommen.",
         ],
         stepsEn: [
             "Select any number of XRechnung (.xml) or ZUGFeRD/Factur-X (.pdf) files from your computer.",
@@ -178,8 +178,8 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "Steuerberater",
         supportedFormats: [".csv"],
         stepsDe: [
-            "Exportiere aus DATEV Rechnungswesen oder deinem Vorprogramm den Buchungsstapel oder die Debitorenstammdaten als CSV.",
-            "Lade die CSV-Datei unten hoch (auch mit EXTF-Kopfzeile in Zeile 1).",
+            "Exportieren Sie aus DATEV Rechnungswesen oder Ihrem Vorprogramm den Buchungsstapel oder die Debitorenstammdaten als CSV.",
+            "Laden Sie die CSV-Datei unten hoch (auch mit EXTF-Kopfzeile in Zeile 1).",
             "Rechly überspringt automatisch die DATEV-Metadatenzeile und liest die echten Spalten ab Zeile 2.",
         ],
         stepsEn: [
@@ -197,8 +197,8 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "100% Verlustfrei",
         supportedFormats: [".json"],
         stepsDe: [
-            "Klicke in deiner bisherigen Rechly-Instanz (Web oder Desktop) auf „Komplett-Backup herunterladen (.json)“.",
-            "Ziehe die heruntergeladene `rechly-backup-YYYY-MM-DD.json` Datei unten in das Upload-Feld.",
+            "Klicken Sie in Ihrer bisherigen Rechly-Instanz (Web oder Desktop) auf „Komplett-Backup herunterladen (.json)“.",
+            "Ziehen Sie die heruntergeladene Datei `rechly-backup-YYYY-MM-DD.json` unten in das Upload-Feld.",
             "Alle Firmendaten, Kunden, Produkte, Rechnungen (inkl. Positionen), Angebote und Ausgaben werden 1:1 wiederhergestellt.",
         ],
         stepsEn: [
@@ -216,9 +216,9 @@ export const MIGRATION_SOURCES: MigrationSourceGuide[] = [
         badge: "Flexibel",
         supportedFormats: [".csv"],
         stepsDe: [
-            "Speichere deine Excel- oder Numbers-Tabelle als „CSV (Trennzeichen-getrennt)“ (.csv) ab.",
-            "Oder lade dir eine unserer fertigen Muster-Vorlagen herunter.",
-            "Lade die Datei hoch und prüfe die Spalten-Zuordnung in der Live-Vorschau.",
+            "Speichern Sie Ihre Excel- oder Numbers-Tabelle als „CSV (Trennzeichen-getrennt)“ (.csv).",
+            "Oder laden Sie eine der fertigen Muster-Vorlagen herunter.",
+            "Laden Sie die Datei hoch und prüfen Sie die Spalten-Zuordnung in der Live-Vorschau.",
         ],
         stepsEn: [
             "Save your Excel or Numbers spreadsheet as a CSV file (.csv).",

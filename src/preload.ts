@@ -163,6 +163,16 @@ const api = {
     previewBackup: (token: string, password: string) => ipcRenderer.invoke("backup:preview", token, password),
     restoreBackup: (token: string) => ipcRenderer.invoke("backup:restore", token),
     relaunchAfterRecovery: () => ipcRenderer.invoke("storage:relaunch"),
+    /** Commands from the application menu ("new-invoice", "go:clients", "search", …). */
+    onMenuCommand: (callback: (command: string) => void) => {
+        const listener = (_event: unknown, command: string) => callback(command);
+        ipcRenderer.on("menu:command", listener);
+        return () => ipcRenderer.removeListener("menu:command", listener);
+    },
+    /** Native menu at the pointer; resolves with the index of the chosen entry or -1. */
+    popupMenu: (items: Array<{ label: string; separatorBefore?: boolean }>): Promise<number> => ipcRenderer.invoke("menu:popup", items),
+    /** Appearance of native controls and of the window before the page has loaded. */
+    setAppearance: (mode: string): Promise<string> => ipcRenderer.invoke("appearance:set", mode),
     onBackupRequested: (callback: () => void) => {
         const listener = () => callback();
         ipcRenderer.on("backup:requestExport", listener);

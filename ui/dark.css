@@ -88,3 +88,11 @@
 html[data-theme="dark"] .datev-drafts {
   color: var(--warning);
 }
+
+/* Revenue chart and floating windows (ui/experience.css): dark steps of the same two hues,
+   checked against the dark card surface. */
+html[data-theme="dark"] {
+  --chart-paid: #45a882;
+  --chart-open: #c98a2b;
+  --elevated: 0 20px 60px rgba(0, 0, 0, 0.6), 0 4px 14px rgba(0, 0, 0, 0.4);
+}

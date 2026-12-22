@@ -23,10 +23,11 @@ document.addEventListener('DOMContentLoaded', () => {
   Object.entries(paths).forEach(([key,path])=>{const icon=document.querySelector(`#nav-${key} .icon`);if(icon)icon.innerHTML=`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;});
   const sidebar=document.querySelector('.sidebar');
   sidebar.insertAdjacentHTML('afterbegin',('<div class="app-brand"><img class="app-brand-logo" src="logo.png" alt="Rechly" width="36" height="36"><div>rechly<small>' + T('BUSINESS WORKSPACE') + '</small></div></div>'));
-  const shortcut=window.rechly?.platform==='darwin'?'⌘':'Strg+';
+  const shortcut=window.rechly?.platform==='darwin'?'⌘':T('Strg')+'+';
   document.querySelector('.titlebar-right .btn-primary').textContent=T('+ Neue Rechnung ({0}N)', [shortcut]);
-  document.querySelector('.sidebar-footer').innerHTML=('<div class="vault-status-indicator"><div class="vault-dot"></div><span>' + T('Persönlicher Arbeitsplatz') + '</span></div><div>' + T('Lokal auf diesem Gerät gespeichert') + '</div>');
-  const version=document.createElement('div');version.id='app-version';version.title=T('Updates werden manuell installiert');document.querySelector('.sidebar-footer').append(version);
+  // One quiet line: where the data is kept is already said in the title bar.
+  document.querySelector('.sidebar-footer').innerHTML='<div class="vault-status-indicator"><div class="vault-dot"></div><span id="app-version"></span></div>';
+  const version=document.getElementById('app-version');version.title=T('Updates werden manuell installiert');
   window.rechly.getAppInfo().then(info=>{version.textContent='Rechly '+info.version+T(' · Offline');}).catch(()=>{version.textContent=T('Versionsinfo nicht verfügbar');});
   const content=document.getElementById('content-container');
   content.setAttribute('role','main');

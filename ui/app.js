@@ -344,12 +344,12 @@
         try {
           const res = await window.rechly.checkOllama(settings.ollama_host || 'http://localhost:11434');
           if (res.connected) {
-            pill.innerHTML = `🟢 ${modelLabel}`;
+            pill.innerHTML = `<span class="status-dot" aria-hidden="true"></span>${modelLabel}`;
           } else {
-            pill.innerHTML = `⚪ ${offlineLabel}`;
+            pill.innerHTML = `<span class="status-dot off" aria-hidden="true"></span>${offlineLabel}`;
           }
         } catch {
-          pill.innerHTML = `⚪ ${offlineLabel}`;
+          pill.innerHTML = `<span class="status-dot off" aria-hidden="true"></span>${offlineLabel}`;
         }
       }
     }
@@ -414,6 +414,7 @@
       } catch (err) { showToast(err?.message || T('Status konnte nicht geändert werden.'), 'error'); }
     }
 
+    let viewShownOnce = false;
     function showView(viewId) {
       if (!confirmDiscardSettings()) return;
       if (viewId !== 'create-invoice') {
@@ -423,7 +424,10 @@
       if (viewId !== 'create-offer') {
         editingOfferId = null;
       }
+      const viewChanged = viewId !== currentView || !viewShownOnce;
+      viewShownOnce = true;
       currentView = viewId;
+      window.RechlyRowMenu?.close?.(false);
       document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
       const navId = viewId === 'create-offer' ? 'offers' : viewId === 'create-invoice' ? 'invoices' : viewId;
       const activeNav = document.getElementById(`nav-${navId}`) || Array.from(document.querySelectorAll('.nav-item')).find(el => el.innerText.toLowerCase().includes(viewId.replace('-', ' ')));
@@ -433,6 +437,8 @@
       const container = document.getElementById('content-container');
       container.onclick = null;
       container.onchange = null;
+      // A page that opens rises in once; drawing the same page again (filter, saved record) does not.
+      if (viewChanged) RechlyMotion.enter(container);
       if (viewId === 'worklog' || viewId === 'reports') Worklog.render(viewId);
       else if (viewId === 'calendar') Calendar.render();
       else if (['business','documents','projects','tasks'].includes(viewId)) Business.render(viewId);
@@ -516,12 +522,112 @@
     function isOverdue(inv) { return inv.document_type !== 'credit_note' && inv.status === 'sent' && inv.due_date && inv.due_date < localToday(); }
     function openInvoiceFilter(status) {
       invoiceFilter = status;
-      document.getElementById('global-search').value = '';
+      listState.invoices.term = '';
       showView('invoices');
     }
+    // ─── Dashboard (figures: ui/insights.js) ───
+    /** German/English singular and plural without "1 Rechnungen". */
+    const countText = (n, one, many) => (n === 1 ? T(one) : T(many, [n]));
+    const invoiceCountText = n => countText(n, '1 Rechnung', '{0} Rechnungen');
+    const MONTH_KEY_DATE = key => new Date(Number(key.slice(0, 4)), Number(key.slice(5, 7)) - 1, 1);
+    const monthShort = key => new Intl.DateTimeFormat(uiLocale(), { month: 'short' }).format(MONTH_KEY_DATE(key)).replace('.', '');
+    const monthLong = key => new Intl.DateTimeFormat(uiLocale(), { month: 'long', year: 'numeric' }).format(MONTH_KEY_DATE(key));
+    const axisMoney = value => new Intl.NumberFormat('de-DE', value >= 100000 ? { notation: 'compact', maximumFractionDigits: 1 } : { maximumFractionDigits: 0 }).format(value) + ' €';
+
+    /** Stacked columns: paid below, open above. Hover or focus shows the figures; the table has them all. */
+    /** The columns themselves. Drawn 1:1 in pixels (width from the card), so text keeps its size. */
+    function revenueChartSvg(series, W = 640, H = 240) {
+      const layout = RechlyInsights.chartLayout(series, W, H);
+      const grid = layout.ticks.map(t => `<line class="rev-grid" x1="${layout.pad.left}" x2="${W - layout.pad.right}" y1="${t.y.toFixed(1)}" y2="${t.y.toFixed(1)}"/><text class="rev-tick" x="${layout.pad.left - 8}" y="${(t.y + 3.5).toFixed(1)}" text-anchor="end">${axisMoney(t.value)}</text>`).join('');
+      const round = (x, y, w, h) => { const r = Math.min(4, h, w / 2); return `M${x},${y + h}V${y + r}a${r},${r} 0 0 1 ${r},${-r}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}V${y + h}Z`; };
+      const cols = layout.columns.map((c, i) => {
+        const m = series[i];
+        const x = c.x.toFixed(1), w = c.width.toFixed(1);
+        const paid = c.paid.height > 0.5 ? (c.open.height > 0.5
+          ? `<rect class="rev-bar rev-paid" x="${x}" y="${c.paid.y.toFixed(1)}" width="${w}" height="${c.paid.height.toFixed(1)}"/>`
+          : `<path class="rev-bar rev-paid" d="${round(c.x, c.paid.y, c.width, c.paid.height)}"/>`) : '';
+        const open = c.open.height > 0.5 ? `<path class="rev-bar rev-open" d="${round(c.x, c.open.y, c.width, c.open.height)}"/>` : '';
+        const label = monthShort(c.key) + (c.key.endsWith('-01') || i === 0 ? ` ${c.key.slice(2, 4)}` : '');
+        return `<g class="rev-col" style="--i:${i}" tabindex="0" role="img" aria-label="${esc(T('{0}: bezahlt {1}, offen {2}', [monthLong(c.key), money(m.paid), money(m.open)]))}" data-month="${esc(monthLong(c.key))}" data-paid="${esc(money(m.paid))}" data-open="${esc(money(m.open))}" data-total="${esc(money(m.total))}" data-invoices="${m.count}">
+          <rect class="rev-hit" x="${c.bandX.toFixed(1)}" y="${layout.pad.top}" width="${c.bandWidth.toFixed(1)}" height="${layout.plotH}"/>${paid}${open}
+          <text class="rev-label" x="${(c.x + c.width / 2).toFixed(1)}" y="${H - 8}" text-anchor="middle">${esc(label)}</text></g>`;
+      }).join('');
+      return `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="group" aria-label="${T('Umsatz pro Monat als Säulen')}">${grid}<line class="rev-base" x1="${layout.pad.left}" x2="${W - layout.pad.right}" y1="${layout.baseline}" y2="${layout.baseline}"/>${cols}</svg>`;
+    }
+    let revenueSeries = [];
+    let revenueChartObserver = null;
+    /** Redraws the columns at the width the card really has (first paint and when the window changes). */
+    function fitRevenueChart() {
+      const chart = document.querySelector?.('.rev-chart');
+      const svg = chart?.querySelector?.('svg');
+      const width = Math.round(chart?.clientWidth || 0);
+      if (!svg || width < 200 || Math.abs(width - Number(svg.getAttribute('width'))) < 2) return;
+      svg.outerHTML = revenueChartSvg(revenueSeries, width);
+    }
+    function revenueChartHtml(series) {
+      revenueSeries = series;
+      return `<div class="rev-chart" onmousemove="revenueChartHover(event)" onmouseleave="revenueChartHover(null)" onfocusin="revenueChartHover(event)" onfocusout="revenueChartHover(null)">
+        ${revenueChartSvg(series)}
+        <div class="rev-tip" role="status" hidden></div></div>
+        <details class="rev-table"><summary>${T('Als Tabelle anzeigen')}</summary><div class="table-scroll"><table><thead><tr><th>${T('Monat')}</th><th class="numeric">${T('Bezahlt')}</th><th class="numeric">${T('Offen')}</th><th class="numeric">${T('Gesamt')}</th><th class="numeric">${T('Rechnungen')}</th></tr></thead><tbody>
+        ${[...series].reverse().map(m => `<tr><td>${esc(monthLong(m.key))}</td><td class="numeric">${money(m.paid)}</td><td class="numeric">${money(m.open)}</td><td class="numeric">${money(m.total)}</td><td class="numeric">${m.count}</td></tr>`).join('')}</tbody></table></div></details>`;
+    }
+    function revenueChartHover(event) {
+      const chart = document.querySelector('.rev-chart');
+      const tip = chart?.querySelector('.rev-tip');
+      if (!tip) return;
+      const col = event?.target?.closest?.('.rev-col');
+      chart.querySelectorAll('.rev-col.is-active').forEach(el => el.classList.remove('is-active'));
+      if (!col) { tip.hidden = true; return; }
+      col.classList.add('is-active');
+      tip.innerHTML = `<b>${col.dataset.month}</b><span><i class="rev-key rev-key-paid"></i>${T('Bezahlt')}<em>${col.dataset.paid}</em></span><span><i class="rev-key rev-key-open"></i>${T('Offen')}<em>${col.dataset.open}</em></span><span class="rev-tip-total">${T('Gesamt')}<em>${col.dataset.total}</em></span><small>${invoiceCountText(Number(col.dataset.invoices))}</small>`;
+      tip.hidden = false;
+      const box = chart.getBoundingClientRect();
+      const hit = col.querySelector('.rev-hit').getBoundingClientRect();
+      const left = hit.left + hit.width / 2 - box.left;
+      tip.style.left = `${Math.max(tip.offsetWidth / 2 + 4, Math.min(box.width - tip.offsetWidth / 2 - 4, left))}px`;
+    }
+
+    /** One row of "Zu erledigen": who and what is waiting, and the one button that moves it on. */
+    function todoRowHtml(item) {
+      const clients = currentStore.clients || [];
+      const clientName = id => clients.find(c => c.id === id)?.name || T('Unbekannter Kunde');
+      const smallBtn = (label, action, cls = 'btn-secondary', title = '') => `<button class="btn ${cls} btn-sm"${title ? ` title="${esc(title)}"` : ''} onclick="${action}">${esc(label)}</button>`;
+      const row = (tone, iconName, title, number, state, amount, action, open) => `<li class="todo-item todo-${tone}"><span class="todo-icon">${icon(iconName)}</span><button type="button" class="todo-text" onclick="${open}"><b>${esc(title)}</b><small><span class="todo-state">${esc(state)}</span> · ${esc(number)}</small></button><span class="todo-amount">${money(amount)}</span>${action}</li>`;
+      if (item.kind === 'offer-accepted' || item.kind === 'offer-expiring') {
+        const offer = (currentStore.offers || []).find(o => o.id === item.id);
+        if (!offer) return '';
+        const number = offer.offer_number || T('Angebot');
+        return item.kind === 'offer-accepted'
+          ? row('good', 'check', clientName(offer.client_id), number, T('Angebot angenommen'), item.amount, smallBtn(T('Umwandeln'), `convertOffer('${offer.id}')`, 'btn-primary', T('In Rechnung umwandeln')), `previewOffer('${offer.id}')`)
+          : row('info', 'clock', clientName(offer.client_id), number, item.days === 0 ? T('Angebot läuft heute ab') : countText(item.days, 'Angebot läuft morgen ab', 'Angebot läuft in {0} Tagen ab'), item.amount, smallBtn(T('Öffnen'), `previewOffer('${offer.id}')`), `previewOffer('${offer.id}')`);
+      }
+      const inv = (currentStore.invoices || []).find(i => i.id === item.id);
+      if (!inv) return '';
+      const number = inv.invoice_number || T('Ohne Nummer');
+      const name = clientName(inv.client_id);
+      if (item.kind === 'overdue') {
+        const level = canDun(inv) ? dunningLevel(inv) + 1 : 0;
+        const next = level ? T(DUNNING_TITLES[level]) : '';
+        const action = next ? smallBtn(level === 1 ? T('Erinnern') : T('Mahnen'), `openDunningModal('${inv.id}')`, 'btn-secondary', T('{0} zu dieser Rechnung erstellen', [next])) : smallBtn(T('Als bezahlt'), `setInvoiceStatus('${inv.id}', 'paid')`);
+        return row('warn', 'alert', name, number, countText(item.days, 'seit 1 Tag überfällig', 'seit {0} Tagen überfällig'), item.amount, action, `previewInvoice('${inv.id}')`);
+      }
+      if (item.kind === 'due-soon') return row('info', 'clock', name, number, item.days === 0 ? T('heute fällig') : countText(item.days, 'morgen fällig', 'in {0} Tagen fällig'), item.amount, smallBtn(T('Als bezahlt'), `setInvoiceStatus('${inv.id}', 'paid')`), `previewInvoice('${inv.id}')`);
+      return row('muted', 'edit', name, number, T('Entwurf'), item.amount, smallBtn(T('Bearbeiten'), `editInvoice('${inv.id}')`), `editInvoice('${inv.id}')`);
+    }
+
+    function openClientInvoices(clientId) {
+      const client = (currentStore.clients || []).find(c => c.id === clientId);
+      invoiceFilter = 'all';
+      listState.invoices.term = client?.name || '';
+      showView('invoices');
+    }
+
     function renderDashboardView(container) {
       const invoices = currentStore.invoices || [];
       const clients = currentStore.clients || [];
+      const expenses = currentStore.expenses || [];
+      const today = localToday();
       const paid = invoices.filter(i => i.status === 'paid' || (i.document_type === 'credit_note' && i.status !== 'draft'));
       const open = invoices.filter(i => i.document_type !== 'credit_note' && i.status === 'sent');
       const overdue = invoices.filter(isOverdue);
@@ -529,27 +635,52 @@
       const sumOpen = list => list.reduce((n,i) => n + invoiceDuePayable(i), 0);
       const recent = [...invoices].sort((a,b) => (b.created_at || 0) - (a.created_at || 0)).slice(0,5);
       const hour = new Date().getHours();
+      const series = RechlyInsights.monthlyRevenue(invoices, today, 12);
+      const thisMonth = series[series.length - 1];
+      const trend = RechlyInsights.monthTrend(series);
+      const todo = RechlyInsights.todoList(invoices, currentStore.offers || [], today, 6);
+      const top = RechlyInsights.topClients(invoices, clients, today, 12, 5);
+      const hasHistory = series.some(m => m.count > 0);
+      const metric = (cls, action, label, value, sub) => `<button class="metric-card${cls}" onclick="${action}"><span class="metric-label">${label}</span><strong class="metric-value" data-count="${value}">${money(value)}</strong><span class="metric-sub">${sub}</span></button>`;
+      const expenseTotal = expenses.reduce((n,e)=>n+(Number(e.amount_gross)||0),0);
+      const trendChip = trend === null ? '' : `<span class="trend-chip ${trend >= 0 ? 'up' : 'down'}" title="${T('Vergleich mit dem Vormonat')}">${icon(trend >= 0 ? 'sortUp' : 'sortDown')}${trend > 0 ? '+' : ''}${trend} %</span>`;
+      const firstSteps = `<aside class="card workflow-card"><div class="eyebrow">${T('NÄCHSTE SCHRITTE')}</div><h2>${T('Gut organisiert.')}</h2><p>${T('Von der ersten Anfrage bis zur fertigen Abrechnung.')}</p>
+          <button class="workflow-action" onclick="createNewOffer()"><span>01</span><div><b>${T('Angebot erstellen')}</b><small>${T('Leistungen planen und kalkulieren')}</small></div><span>→</span></button>
+          <button class="workflow-action" onclick="showNewClientModal()"><span>02</span><div><b>${T('Kunde anlegen')}</b><small>${T('Kontaktdaten zentral verwalten')}</small></div><span>→</span></button>
+          <button class="workflow-action" onclick="showNewExpenseModal()"><span>03</span><div><b>${T('Ausgabe erfassen')}</b><small>${T('Geschäftsausgaben im Blick behalten')}</small></div><span>→</span></button>
+          <div class="backup-note"><b>${T('Ihre Daten bleiben bei Ihnen.')}</b><p>${T('Erstellen Sie regelmäßig eine Sicherung auf einem separaten Laufwerk.')}</p><button class="btn btn-secondary btn-sm" onclick="openSettingsTab('data')">${T('Sicherung & Einstellungen →')}</button></div></aside>`;
+      const topClients = `<aside class="card top-card"><div class="section-heading"><div><h2>${T('Größte Kunden')}</h2><p>${T('Letzte 12 Monate, brutto')}</p></div></div>
+          ${top.length ? `<ol class="top-list">${top.map(row => `<li><button type="button" class="top-row" onclick="openClientInvoices('${row.client_id}')" title="${T('Rechnungen dieses Kunden anzeigen')}"><span class="top-name">${esc(row.name || T('Unbekannter Kunde'))}</span><span class="top-amount">${money(row.total)}</span><span class="share-bar" aria-hidden="true"><span style="width:${Math.max(3, Math.round(row.total / top[0].total * 100))}%"></span></span><small>${invoiceCountText(row.count)}</small></button></li>`).join('')}</ol>` : `<p class="muted-note">${T('Sobald Sie Rechnungen ausstellen, sehen Sie hier Ihre größten Kunden.')}</p>`}
+          <div class="backup-note"><b>${T('Ihre Daten bleiben bei Ihnen.')}</b><p>${T('Erstellen Sie regelmäßig eine Sicherung auf einem separaten Laufwerk.')}</p><button class="btn btn-secondary btn-sm" onclick="openSettingsTab('data')">${T('Sicherung & Einstellungen →')}</button></div></aside>`;
       container.innerHTML = `
         <div class="page-header dashboard-heading"><div><div class="eyebrow">${T('IHR FINANZÜBERBLICK')}</div>
           <h1 class="page-title">${hour < 11 ? T('Guten Morgen') : hour < 18 ? T('Guten Tag') : T('Guten Abend')}, ${esc(currentStore.company?.name || T('willkommen'))}.</h1>
           <p class="page-subtitle">${T('Alles Wichtige auf einen Blick. Alle Beträge brutto, über den gesamten Datenbestand.')}</p></div>
           <button class="btn btn-primary" onclick="createNewInvoice()">${T('+ Neue Rechnung')}</button></div>
         <div class="metrics-grid">
-          <button class="metric-card" onclick="openInvoiceFilter('paid')"><span class="metric-label">${T('Bezahlt (netto nach Gutschriften)')}</span><strong class="metric-value">${money(sum(paid))}</strong><span class="metric-sub">${T('{0} Dokumente · Zahlungseingänge', [paid.length])}</span></button>
-          <button class="metric-card" onclick="openInvoiceFilter('sent')"><span class="metric-label">${T('Offene Forderungen')}</span><strong class="metric-value">${money(sumOpen(open))}</strong><span class="metric-sub">${T('{0} Rechnungen · noch ausstehend', [open.length])}</span></button>
-          <button class="metric-card attention" onclick="openInvoiceFilter('overdue')"><span class="metric-label">${T('Überfällig')}</span><strong class="metric-value">${money(sumOpen(overdue))}</strong><span class="metric-sub">${T('{0} Rechnungen · Zahlung prüfen', [overdue.length])}</span></button>
-          <button class="metric-card" onclick="showView('expenses')"><span class="metric-label">${T('Erfasste Ausgaben')}</span><strong class="metric-value">${money((currentStore.expenses || []).reduce((n,e)=>n+(Number(e.amount_gross)||0),0))}</strong><span class="metric-sub">${T('{0} Belege im Überblick', [(currentStore.expenses || []).length])}</span></button>
+          ${metric('', "openInvoiceFilter('paid')", T('Bezahlt'), sum(paid), countText(paid.length, '1 Dokument · Gutschriften abgezogen', '{0} Dokumente · Gutschriften abgezogen'))}
+          ${metric('', "openInvoiceFilter('sent')", T('Offene Forderungen'), sumOpen(open), countText(open.length, '1 Rechnung · noch ausstehend', '{0} Rechnungen · noch ausstehend'))}
+          ${metric(overdue.length ? ' attention' : '', "openInvoiceFilter('overdue')", T('Überfällig'), sumOpen(overdue), overdue.length ? countText(overdue.length, '1 Rechnung · Zahlung prüfen', '{0} Rechnungen · Zahlung prüfen') : T('Keine überfälligen Rechnungen'))}
+          ${metric('', "showView('expenses')", T('Erfasste Ausgaben'), expenseTotal, countText(expenses.length, '1 Beleg im Überblick', '{0} Belege im Überblick'))}
         </div>
         ${smallBusinessMonitorHtml()}
+        <div class="workspace-grid dash-grid"><section class="card revenue-card"><div class="section-heading"><div><h2>${T('Umsatz')}</h2><p>${T('Letzte 12 Monate · brutto nach Rechnungsdatum, ohne Entwürfe')}</p></div>
+            <div class="revenue-now"><span>${esc(monthLong(thisMonth.key))}</span><strong>${money(thisMonth.total)}</strong>${trendChip}</div></div>
+          ${hasHistory ? `<div class="rev-legend" aria-hidden="true"><span><i class="rev-key rev-key-paid"></i>${T('Bezahlt')}</span><span><i class="rev-key rev-key-open"></i>${T('Offen')}</span></div>${revenueChartHtml(series)}` : `<div class="empty-state chart-empty"><div class="empty-state-icon">${icon('chart')}</div><h3>${T('Noch kein Umsatz')}</h3><p>${T('Mit Ihrer ersten ausgestellten Rechnung entsteht hier Ihr Umsatzverlauf.')}</p></div>`}</section>
+          <aside class="card todo-card"><div class="section-heading"><div><h2>${T('Zu erledigen')}</h2><p>${todo.total ? countText(todo.total, '1 Vorgang wartet auf Sie', '{0} Vorgänge warten auf Sie') : T('Nichts offen')}</p></div></div>
+          ${todo.items.length ? `<ul class="todo-list">${todo.items.map(todoRowHtml).join('')}</ul>${todo.total > todo.items.length ? `<button class="btn btn-secondary btn-sm todo-more" onclick="openInvoiceFilter('all')">${T('Alle Rechnungen anzeigen →')}</button>` : ''}` : `<div class="empty-state todo-empty"><div class="empty-state-icon">${icon('check')}</div><h3>${T('Alles erledigt')}</h3><p>${T('Keine überfälligen Rechnungen, keine offenen Entwürfe.')}</p></div>`}</aside></div>
         <div class="workspace-grid"><section class="card recent-card"><div class="section-heading"><div><h2>${T('Letzte Rechnungen')}</h2><p>${T('Ihre zuletzt erstellten Dokumente')}</p></div><button class="btn btn-secondary btn-sm" onclick="openInvoiceFilter('all')">${T('Alle anzeigen →')}</button></div>
           <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th>${T('Fälligkeit')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th></tr></thead><tbody>
-          ${recent.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || ('<tr><td colspan="4"><div class="empty-state"><h3>' + T('Platz für Ihre erste Rechnung') + '</h3><p>' + T('Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.') + '</p><button class="btn btn-primary" onclick="createNewInvoice()">' + T('Rechnung erstellen') + '</button></div></td></tr>')}
+          ${recent.map(i=>`<tr class="row-link" data-open="invoice:${i.id}"><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}</span></td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}</td><td>${invoiceStatusSelect(i)}</td></tr>`).join('') || ('<tr><td colspan="4"><div class="empty-state"><div class="empty-state-icon">' + icon('receipt') + '</div><h3>' + T('Platz für Ihre erste Rechnung') + '</h3><p>' + T('Legen Sie einen Kunden an und erfassen Sie Ihre Leistungen.') + '</p><button class="btn btn-primary" onclick="createNewInvoice()">' + T('Rechnung erstellen') + '</button></div></td></tr>')}
           </tbody></table></div></section>
-          <aside class="card workflow-card"><div class="eyebrow">${T('NÄCHSTE SCHRITTE')}</div><h2>${T('Gut organisiert.')}</h2><p>${T('Von der ersten Anfrage bis zur fertigen Abrechnung.')}</p>
-          <button class="workflow-action" onclick="createNewOffer()"><span>01</span><div><b>${T('Angebot erstellen')}</b><small>${T('Leistungen planen und kalkulieren')}</small></div><span>→</span></button>
-          <button class="workflow-action" onclick="showNewClientModal()"><span>02</span><div><b>${T('Kunde anlegen')}</b><small>${T('Kontaktdaten zentral verwalten')}</small></div><span>→</span></button>
-          <button class="workflow-action" onclick="showNewExpenseModal()"><span>03</span><div><b>${T('Ausgabe erfassen')}</b><small>${T('Geschäftsausgaben im Blick behalten')}</small></div><span>→</span></button>
-          <div class="backup-note"><b>${T('Ihre Daten bleiben bei Ihnen.')}</b><p>${T('Erstellen Sie regelmäßig eine Sicherung auf einem separaten Laufwerk.')}</p><button class="btn btn-secondary btn-sm" onclick="openSettingsTab('data')">${T('Sicherung & Einstellungen →')}</button></div></aside></div>`;
+          ${invoices.length < 3 ? firstSteps : topClients}</div>`;
+      RechlyMotion.countUp(container, money);
+      fitRevenueChart();
+      if (typeof ResizeObserver === 'function') {
+        revenueChartObserver?.disconnect();
+        const chart = document.querySelector?.('.rev-chart');
+        if (chart) { revenueChartObserver = new ResizeObserver(() => fitRevenueChart()); revenueChartObserver.observe(chart); }
+      }
     }
 
     // ─── Sequential Numbering & Template Helpers ───
@@ -943,25 +1074,134 @@
       }
     }
 
+    // ─── List pages: search, sortable columns, sums and click to open (ui/listTools.js) ───
+    const LIST_SORT_KEY = 'rechly.list.sort';
+    const listState = {
+      invoices: { term: '', sort: { key: 'created', dir: 'desc' } },
+      offers: { term: '', sort: null },
+      clients: { term: '', sort: null },
+      products: { term: '', sort: null },
+      expenses: { term: '', sort: null },
+    };
+    try {
+      const saved = JSON.parse(window.localStorage?.getItem(LIST_SORT_KEY) || '{}');
+      for (const view of Object.keys(listState)) {
+        const s = saved?.[view];
+        if (s && typeof s.key === 'string' && /^[a-z]+$/.test(s.key) && (s.dir === 'asc' || s.dir === 'desc')) listState[view].sort = { key: s.key, dir: s.dir };
+      }
+    } catch { /* first start or blocked storage: default order */ }
+
+    function listSearchHtml(view, placeholder) {
+      return `<label class="list-search">${icon('search')}<input type="search" id="list-search" value="${esc(listState[view].term)}" placeholder="${esc(placeholder)}" aria-label="${esc(placeholder)}" autocomplete="off" spellcheck="false" oninput="setListSearch('${view}', this.value)"></label>`;
+    }
+    /** Column heading that sorts the list; the arrow shows the current direction. */
+    function sortTh(view, key, label, cls = '', firstDir = 'asc') {
+      const sort = listState[view].sort;
+      const dir = sort && sort.key === key ? sort.dir : '';
+      return `<th class="sortable ${cls}" aria-sort="${dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : 'none'}"><button type="button" class="th-sort${dir ? ' is-sorted' : ''}" data-sort-key="${key}" title="${T('Nach dieser Spalte sortieren')}" onclick="setListSort('${view}', '${key}', '${firstDir}')"><span>${label}</span>${icon(dir === 'desc' ? 'sortDown' : 'sortUp')}</button></th>`;
+    }
+    function applyListSort(view, rows, accessors) {
+      const sort = listState[view].sort;
+      const accessor = sort && accessors[sort.key];
+      return accessor ? RechlyList.sortRows(rows, accessor, sort.dir) : rows;
+    }
+    const LIST_RESULTS = {
+      invoices: () => invoiceResultsHtml(),
+      offers: () => offerResultsHtml(),
+      clients: () => clientResultsHtml(),
+      products: () => productResultsHtml(),
+      expenses: () => expenseResultsHtml(),
+    };
+    function refreshListResults(view, focusSortKey) {
+      const box = document.getElementById('list-results');
+      if (!box || currentView !== view) return;
+      box.innerHTML = LIST_RESULTS[view]();
+      if (view === 'products') updateProductBulkBar();
+      if (focusSortKey) box.querySelector?.(`[data-sort-key="${focusSortKey}"]`)?.focus();
+    }
+    /** Typing in a list's search field redraws only the rows, so the field keeps the cursor. */
+    function setListSearch(view, term) {
+      listState[view].term = String(term || '');
+      refreshListResults(view);
+    }
+    function setListSort(view, key, firstDir) {
+      listState[view].sort = RechlyList.nextSort(listState[view].sort, key, firstDir);
+      try {
+        const saved = {};
+        for (const [name, state] of Object.entries(listState)) if (state.sort) saved[name] = state.sort;
+        window.localStorage?.setItem(LIST_SORT_KEY, JSON.stringify(saved));
+      } catch { /* the order still applies until the app closes */ }
+      refreshListResults(view, key);
+    }
+    function clearListSearch(view) {
+      listState[view].term = '';
+      if (view === 'invoices') invoiceFilter = 'all';
+      showView(view);
+    }
+    /** "Nothing here yet" and "nothing matches" for a list, with the one useful next step. */
+    function listEmptyHtml({ view, colspan, total, iconName, title, text, action, actionLabel }) {
+      const filtered = total > 0;
+      return `<tr><td colspan="${colspan}"><div class="empty-state"><div class="empty-state-icon">${icon(filtered ? 'search' : iconName)}</div><h3>${filtered ? T('Keine Treffer') : title}</h3><p>${filtered ? T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.') : text}</p><button class="btn ${filtered ? 'btn-secondary' : 'btn-primary'}" onclick="${filtered ? `clearListSearch('${view}')` : action}">${filtered ? T('Filter zurücksetzen') : actionLabel}</button></div></td></tr>`;
+    }
+    /** A click anywhere on a row opens it; buttons, menus, selects and marked text keep their own behaviour. */
+    const ROW_OPENERS = {
+      invoice: id => editInvoice(id),
+      offer: id => editOffer(id),
+      client: id => editClient(id),
+      product: id => editProduct(id),
+      expense: id => editExpense(id),
+    };
+    function handleRowClick(event) {
+      const row = event.target?.closest?.('tr[data-open]');
+      if (!row || event.target.closest('button, a, input, select, textarea, label, .row-menu')) return;
+      if (String(window.getSelection?.() || '').trim()) return;
+      const [kind, ...rest] = row.dataset.open.split(':');
+      ROW_OPENERS[kind]?.(rest.join(':'));
+    }
+    function createInvoiceForClient(clientId) {
+      createNewInvoice();
+      const select = document.getElementById('inv-client');
+      if (!select || !clientId) return;
+      select.value = clientId;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+
     // ─── View 1: Invoices List ───
     let invoiceFilter = 'all';
-    let invoiceSort = 'newest';
-    function renderInvoicesView(container) {
+    const invoiceMatchesFilter = (i, filter) => filter === 'all' || (filter === 'overdue' ? isOverdue(i) : normalizeInvoiceStatus(i.status) === filter);
+    function filteredInvoices() {
+      const clients = currentStore.clients || [];
+      const clientName = id => clients.find(c => c.id === id)?.name || '';
+      const rows = (currentStore.invoices || []).filter(i => invoiceMatchesFilter(i, invoiceFilter)
+        && RechlyList.matches([i.invoice_number, clientName(i.client_id), money(signedGross(i)), i.total_gross, i.preceding_invoice_number, ...(i.items || []).map(it => it.description)], listState.invoices.term));
+      return applyListSort('invoices', rows, {
+        created: i => i.created_at || 0,
+        number: i => i.invoice_number || '',
+        date: i => i.issue_date || '',
+        due: i => i.due_date || '',
+        amount: i => signedGross(i),
+        status: i => normalizeInvoiceStatus(i.status),
+      });
+    }
+    function invoiceResultsHtml() {
       const all = currentStore.invoices || [];
       const clients = currentStore.clients || [];
-      const term = document.getElementById('global-search').value.trim().toLocaleLowerCase('de');
-      const invoices = all.filter(i => {
-        const text = [i.invoice_number, clients.find(c=>c.id===i.client_id)?.name, ...(i.items || []).map(it=>it.description)].join(' ').toLocaleLowerCase('de');
-        return (!term || text.includes(term)) && (invoiceFilter === 'all' || (invoiceFilter === 'overdue' ? isOverdue(i) : normalizeInvoiceStatus(i.status) === invoiceFilter));
-      }).sort((a,b)=> invoiceSort === 'amount' ? (b.total_gross||0)-(a.total_gross||0) : invoiceSort === 'due' ? (a.due_date || '9999').localeCompare(b.due_date || '9999') : (b.created_at||0)-(a.created_at||0));
+      const invoices = filteredInvoices();
+      const term = listState.invoices.term.trim();
+      const total = invoices.reduce((n, i) => n + signedGross(i), 0);
+      return `<p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}${invoices.length > 1 ? ` <span class="result-sum">${T('Summe {0}', [money(total)])}</span>` : ''}</p>
+        <div class="table-scroll"><table><thead><tr>${sortTh('invoices', 'number', T('Rechnung / Kunde'))}${sortTh('invoices', 'date', T('Datum'), 'col-issue', 'desc')}${sortTh('invoices', 'due', T('Fällig'))}${sortTh('invoices', 'amount', T('Betrag'), 'numeric', 'desc')}${sortTh('invoices', 'status', T('Status'))}<th>${T('Aktionen')}</th></tr></thead><tbody>
+        ${invoices.map(i=>`<tr class="row-link" data-open="invoice:${esc(i.id)}"><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">${icon(all.length ? 'search' : 'receipt')}</div><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn ${all.length ? 'btn-secondary' : 'btn-primary'}" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        </tbody></table></div>`;
+    }
+    function renderInvoicesView(container) {
+      const all = currentStore.invoices || [];
+      const count = filter => all.filter(i => invoiceMatchesFilter(i, filter)).length;
       container.innerHTML = `<div class="page-header"><div><div class="eyebrow">${T('DOKUMENTE')}</div><h1 class="page-title">${T('Rechnungen')}</h1><p class="page-subtitle">${T('Zahlungen verfolgen, Rechnungen bearbeiten und Dokumente exportieren.')}</p></div><div style="display:flex; gap:8px;"><button class="btn btn-secondary" onclick="showTemplateModal()">${icon('file') + T('Aus Vorlage…')}</button><button class="btn btn-primary" onclick="createNewInvoice()">${T('+ Neue Rechnung')}</button></div></div>
         <div class="card"><div class="invoice-toolbar"><div class="filter-tabs" role="group" aria-label="${T('Rechnungsstatus')}">
-        ${[['all',T('Alle')],['draft',T('Entwürfe')],['sent',T('Offen')],['overdue',T('Überfällig')],['paid',T('Bezahlt')]].map(([v,l])=>`<button class="filter-tab ${invoiceFilter===v?'selected':''}" aria-pressed="${invoiceFilter===v}" onclick="invoiceFilter='${v}'; renderInvoicesView(document.getElementById('content-container'))">${l}</button>`).join('')}</div>
-        <select aria-label="${T('Rechnungen sortieren')}" onchange="invoiceSort=this.value; renderInvoicesView(document.getElementById('content-container'))">${[['newest',T('Zuletzt erstellt')],['due',T('Fälligkeit aufsteigend')],['amount',T('Betrag absteigend')]].map(([v,l])=>`<option value="${v}" ${invoiceSort===v?'selected':''}>${l}</option>`).join('')}</select></div>
-        <p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}</p>
-        <div class="table-scroll"><table><thead><tr><th>${T('Rechnung / Kunde')}</th><th class="col-issue">${T('Datum')}</th><th>${T('Fällig')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn btn-secondary" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
-        </tbody></table></div></div>`;
+        ${[['all',T('Alle')],['draft',T('Entwürfe')],['sent',T('Offen')],['overdue',T('Überfällig')],['paid',T('Bezahlt')]].map(([v,l])=>`<button class="filter-tab ${invoiceFilter===v?'selected':''}" aria-pressed="${invoiceFilter===v}" onclick="invoiceFilter='${v}'; renderInvoicesView(document.getElementById('content-container'))">${l}<span class="tab-count">${count(v)}</span></button>`).join('')}</div>
+        ${listSearchHtml('invoices', T('Nummer, Kunde, Betrag oder Leistung suchen …'))}</div>
+        <div id="list-results">${invoiceResultsHtml()}</div></div>`;
     }
 
     // ─── View 2: Create & Edit Invoice with Text-to-Invoice ───
@@ -3592,23 +3832,41 @@ ${classicFooterHtml(letterComp)}
     }
 
     // ─── View 3: Clients ───
-    function renderClientsView(container) {
-      const clients = currentStore.clients || [];
-      const rows = clients.map(c => `
-        <tr>
+    function clientResultsHtml() {
+      const all = currentStore.clients || [];
+      const totals = RechlyInsights.clientTotals(currentStore.invoices || [], localToday());
+      const figures = id => totals.get(id) || { total: 0, open: 0, overdue: 0, count: 0 };
+      const clients = applyListSort('clients',
+        all.filter(c => RechlyList.matches([c.name, c.contact_person, c.city, c.postal_code, c.email, c.leitweg_id, c.vat_id], listState.clients.term)),
+        { name: c => c.name || '', city: c => c.city || '', revenue: c => figures(c.id).total, open: c => figures(c.id).open });
+      const rows = clients.map(c => {
+        const f = figures(c.id);
+        return `
+        <tr class="row-link" data-open="client:${esc(c.id)}">
           <td><b>${esc(c.name)}</b>${c.contact_person ? `<span class="cell-sub">${esc(c.contact_person)}</span>` : ''}</td>
           <td>${esc(c.city || '—')}</td>
-          <td>${esc(c.email || '—')}</td>
-          <td>${esc(c.leitweg_id || '—')}</td>
+          <td class="col-issue">${esc(c.email || '—')}${c.leitweg_id ? `<span class="cell-sub">${T('Leitweg-ID')}: ${esc(c.leitweg_id)}</span>` : ''}</td>
+          <td class="numeric">${f.count ? money(f.total) : '—'}${f.count ? `<span class="cell-sub">${invoiceCountText(f.count)}</span>` : ''}</td>
+          <td class="numeric ${f.overdue > 0 ? 'overdue-text' : ''}">${f.open > 0 ? money(f.open) : '—'}${f.overdue > 0 ? `<span class="cell-sub">${T('davon überfällig: {0}', [money(f.overdue)])}</span>` : ''}</td>
           <td>
             <div class="row-actions">
               <button class="btn btn-secondary btn-sm" onclick="editClient('${esc(c.id)}')">${icon('edit') + T('Bearbeiten')}</button>
-              <button class="btn btn-secondary btn-sm btn-icon" style="color:#ef4444" title="${esc(T('Kunde {0} löschen', [c.name || '']))}" aria-label="${esc(T('Kunde {0} löschen', [c.name || '']))}" onclick="deleteClient('${esc(c.id)}')">${icon('trash')}</button>
+              ${window.RechlyRowMenu.html([
+                { label: T('Neue Rechnung'), icon: 'receipt', action: `createInvoiceForClient('${c.id}')` },
+                f.count ? { label: T('Rechnungen anzeigen'), icon: 'file', action: `openClientInvoices('${c.id}')` } : null,
+                { label: T('Löschen'), icon: 'trash', action: `deleteClient('${c.id}')`, danger: true },
+              ], T('Weitere Aktionen für {0}', [c.name || '']))}
             </div>
           </td>
-        </tr>
-      `).join('');
-
+        </tr>`;
+      }).join('');
+      return `<p class="result-count" role="status">${T('{0} von {1} Kunden', [clients.length, all.length])}</p>
+          <div class="table-scroll"><table>
+            <thead><tr>${sortTh('clients', 'name', T('Name / Ansprechpartner'))}${sortTh('clients', 'city', T('Ort'))}<th class="col-issue">${T('E-Mail')}</th>${sortTh('clients', 'revenue', T('Umsatz'), 'numeric', 'desc')}${sortTh('clients', 'open', T('Offen'), 'numeric', 'desc')}<th>${T('Aktionen')}</th></tr></thead>
+            <tbody>${rows || listEmptyHtml({ view: 'clients', colspan: 6, total: all.length, iconName: 'users', title: T('Noch keine Kunden'), text: T('Legen Sie Ihren ersten Kunden an oder übernehmen Sie Ihre Kunden aus einem anderen Programm.'), action: 'showNewClientModal()', actionLabel: T('+ Neuer Kunde') })}</tbody>
+          </table></div>`;
+    }
+    function renderClientsView(container) {
       container.innerHTML = `
         <div class="page-header">
           <div>
@@ -3621,10 +3879,8 @@ ${classicFooterHtml(letterComp)}
           </div>
         </div>
         <div class="card">
-          <div class="table-scroll"><table>
-            <thead><tr><th>${T('Name / Ansprechpartner')}</th><th>${T('Ort')}</th><th>${T('E-Mail')}</th><th>${T('Leitweg-ID')}</th><th>${T('Aktionen')}</th></tr></thead>
-            <tbody>${rows || ('<tr><td colspan="5" style="text-align:center; padding:24px;">' + T('Keine Kunden gespeichert. Klicken Sie auf "+ Neuer Kunde".') + '</td></tr>')}</tbody>
-          </table></div>
+          <div class="invoice-toolbar list-toolbar">${listSearchHtml('clients', T('Name, Ort oder E-Mail suchen …'))}</div>
+          <div id="list-results">${clientResultsHtml()}</div>
         </div>
       `;
     }
@@ -3802,13 +4058,17 @@ ${classicFooterHtml(letterComp)}
     // ─── View 4: Products ───
     let selectedProductIds = new Set();
 
-    function renderProductsView(container) {
-      const prods = currentStore.products || [];
-      const validIds = new Set(prods.map(p => p.id));
-      selectedProductIds = new Set([...selectedProductIds].filter(id => validIds.has(id)));
-      const allSelected = prods.length > 0 && selectedProductIds.size === prods.length;
+    function visibleProducts() {
+      return applyListSort('products',
+        (currentStore.products || []).filter(p => RechlyList.matches([p.name, p.description, p.unit_of_measure, money(p.price)], listState.products.term)),
+        { name: p => p.name || '', price: p => Number(p.price) || 0, vat: p => Number(p.tax_rate_percent) || 0, unit: p => p.unit_of_measure || '' });
+    }
+    function productResultsHtml() {
+      const all = currentStore.products || [];
+      const prods = visibleProducts();
+      const allSelected = prods.length > 0 && prods.every(p => selectedProductIds.has(p.id));
       const rows = prods.map(p => `
-        <tr>
+        <tr class="row-link" data-open="product:${esc(p.id)}">
           <td style="width:36px; text-align:center;">
             <input type="checkbox" class="prod-select-cb" data-id="${esc(p.id)}" aria-label="${T('{0} auswählen', [esc(p.name)])}" ${selectedProductIds.has(p.id) ? 'checked' : ''} onchange="toggleProductSelection('${esc(p.id)}', this.checked)">
           </td>
@@ -3827,6 +4087,25 @@ ${classicFooterHtml(letterComp)}
           </td>
         </tr>
       `).join('');
+      return `<p class="result-count" role="status">${T('{0} von {1} Leistungen', [prods.length, all.length])}</p>
+          <div class="table-scroll"><table>
+            <thead>
+              <tr>
+                <th style="width:36px; text-align:center;"><input type="checkbox" id="prod-select-all" aria-label="${T('Alle Leistungen auswählen')}" ${allSelected ? 'checked' : ''} onchange="toggleAllProducts(this.checked)"></th>
+                ${sortTh('products', 'name', T('Bezeichnung'))}
+                ${sortTh('products', 'price', T('Preis'), 'numeric', 'desc')}
+                ${sortTh('products', 'vat', T('MwSt'), 'numeric', 'desc')}
+                ${sortTh('products', 'unit', T('Einheit'))}
+                <th>${T('Aktionen')}</th>
+              </tr>
+            </thead>
+            <tbody>${rows || listEmptyHtml({ view: 'products', colspan: 6, total: all.length, iconName: 'package', title: T('Noch keine Leistungen'), text: T('Hinterlegen Sie Leistungen und Artikel, dann fügen Sie sie mit einem Klick in Rechnungen ein.'), action: 'showNewProductModal()', actionLabel: T('+ Neues Produkt') })}</tbody>
+          </table></div>`;
+    }
+    function renderProductsView(container) {
+      const prods = currentStore.products || [];
+      const validIds = new Set(prods.map(p => p.id));
+      selectedProductIds = new Set([...selectedProductIds].filter(id => validIds.has(id)));
 
       container.innerHTML = `
         <div class="page-header">
@@ -3845,30 +4124,20 @@ ${classicFooterHtml(letterComp)}
           </div>
         </div>
         <div class="card">
-          <div class="table-scroll"><table>
-            <thead>
-              <tr>
-                <th style="width:36px; text-align:center;"><input type="checkbox" id="prod-select-all" aria-label="${T('Alle Leistungen auswählen')}" ${allSelected ? 'checked' : ''} onchange="toggleAllProducts(this.checked)"></th>
-                <th>${T('Bezeichnung')}</th>
-                <th class="numeric">${T('Preis')}</th>
-                <th class="numeric">${T('MwSt')}</th>
-                <th>${T('Einheit')}</th>
-                <th>${T('Aktionen')}</th>
-              </tr>
-            </thead>
-            <tbody>${rows || ('<tr><td colspan="6" style="text-align:center; padding:24px;">' + T('Keine Produkte hinterlegt.') + '</td></tr>')}</tbody>
-          </table></div>
+          <div class="invoice-toolbar list-toolbar">${listSearchHtml('products', T('Bezeichnung oder Beschreibung suchen …'))}</div>
+          <div id="list-results">${productResultsHtml()}</div>
         </div>
       `;
       updateProductBulkBar();
     }
 
     function updateProductBulkBar() {
-      const prods = currentStore.products || [];
+      const visible = visibleProducts();
+      const chosen = visible.filter(p => selectedProductIds.has(p.id)).length;
       const selectAll = document.getElementById('prod-select-all');
       if (selectAll) {
-        selectAll.checked = prods.length > 0 && selectedProductIds.size === prods.length;
-        selectAll.indeterminate = selectedProductIds.size > 0 && selectedProductIds.size < prods.length;
+        selectAll.checked = visible.length > 0 && chosen === visible.length;
+        selectAll.indeterminate = chosen > 0 && chosen < visible.length;
       }
       const bar = document.getElementById('products-bulk-bar');
       const count = document.getElementById('products-selected-count');
@@ -3882,8 +4151,10 @@ ${classicFooterHtml(letterComp)}
       updateProductBulkBar();
     }
 
+    /** The box in the heading selects what the list shows (a search narrows it); clearing clears everything. */
     function toggleAllProducts(checked) {
-      selectedProductIds = checked ? new Set((currentStore.products || []).map(p => p.id)) : new Set();
+      if (checked) visibleProducts().forEach(p => selectedProductIds.add(p.id));
+      else selectedProductIds = new Set();
       document.querySelectorAll('.prod-select-cb').forEach(cb => { cb.checked = checked; });
       updateProductBulkBar();
     }
@@ -4056,19 +4327,23 @@ ${classicFooterHtml(letterComp)}
       showView('create-offer');
     }
 
-    function renderOffersView(container) {
-      const offers = currentStore.offers || [];
+    function offerResultsHtml() {
+      const all = currentStore.offers || [];
       const clients = currentStore.clients || [];
+      const clientName = id => clients.find(c => c.id === id)?.name || T('Unbekannter Kunde');
+      const offers = applyListSort('offers',
+        all.filter(o => RechlyList.matches([o.offer_number, clientName(o.client_id), money(o.total_gross), o.total_gross, ...(o.items || []).map(it => it.description)], listState.offers.term)),
+        { number: o => o.offer_number || '', date: o => o.issue_date || '', valid: o => o.valid_until || '', amount: o => Number(o.total_gross) || 0, status: o => o.status || '' });
+      const total = offers.reduce((n, o) => n + (Number(o.total_gross) || 0), 0);
       const rows = offers.map(o => {
-        const client = clients.find(c => c.id === o.client_id) || { name: T('Unbekannter Kunde') };
         const converted = o.status === 'converted';
         const expired = !converted && o.valid_until && o.valid_until < localToday();
         return `
-          <tr>
-            <td><b>${esc(o.offer_number || o.id)}</b><span class="cell-sub">${esc(client.name)}</span></td>
+          <tr class="row-link" data-open="offer:${esc(o.id)}">
+            <td><b>${esc(o.offer_number || o.id)}</b><span class="cell-sub">${esc(clientName(o.client_id))}</span></td>
             <td class="col-issue">${dateLabel(o.issue_date)}</td>
             <td style="${expired ? 'color:#dc2626; font-weight:600;' : ''}" title="${expired ? T('Gültigkeit abgelaufen') : ''}">${dateLabel(o.valid_until)}</td>
-            <td><b>${money(o.total_gross)}</b></td>
+            <td class="numeric">${money(o.total_gross)}</td>
             <td>${offerStatusSelect(o)}</td>
             <td>
               <div class="row-actions">${offerRowActions(o)}</div>
@@ -4076,7 +4351,14 @@ ${classicFooterHtml(letterComp)}
           </tr>
         `;
       }).join('');
-
+      return `<p class="result-count" role="status">${T('{0} von {1} Angeboten', [offers.length, all.length])}${offers.length > 1 ? ` <span class="result-sum">${T('Summe {0}', [money(total)])}</span>` : ''}</p>
+            <div class="table-scroll"><table>
+              <thead><tr>${sortTh('offers', 'number', T('Angebot / Kunde'))}${sortTh('offers', 'date', T('Datum'), 'col-issue', 'desc')}${sortTh('offers', 'valid', T('Gültig bis'))}${sortTh('offers', 'amount', T('Betrag'), 'numeric', 'desc')}${sortTh('offers', 'status', T('Status'))}<th>${T('Aktionen')}</th></tr></thead>
+              <tbody>${rows || listEmptyHtml({ view: 'offers', colspan: 6, total: all.length, iconName: 'file', title: T('Noch keine Angebote'), text: T('Erstellen Sie Ihr erstes Angebot mit Positionen aus Ihren Leistungen & Artikeln.'), action: 'createNewOffer()', actionLabel: T('Neues Angebot erstellen') })}</tbody>
+            </table></div>`;
+    }
+    function renderOffersView(container) {
+      const offers = currentStore.offers || [];
       container.innerHTML = `
         <div class="page-header">
           <div>
@@ -4087,16 +4369,14 @@ ${classicFooterHtml(letterComp)}
         </div>
         <div class="card">
           ${offers.length === 0 ? `
-            <div style="text-align:center; padding: 36px 20px;">
+            <div class="empty-state">
               <div class="empty-state-icon">${icon('file')}</div>
-              <div style="font-weight:700; font-size:15px; margin-bottom:4px;">${T('Noch keine Angebote')}</div>
-              <p style="color:#64748b; font-size:13px; margin-bottom:16px;">${T('Erstellen Sie Ihr erstes Angebot mit Positionen aus Ihren Leistungen & Artikeln.')}</p>
+              <h3>${T('Noch keine Angebote')}</h3>
+              <p>${T('Erstellen Sie Ihr erstes Angebot mit Positionen aus Ihren Leistungen & Artikeln.')}</p>
               <button class="btn btn-primary" onclick="createNewOffer()">${icon('plus') + T('Neues Angebot erstellen')}</button>
             </div>` : `
-            <div class="table-scroll"><table>
-              <thead><tr><th>${T('Angebot / Kunde')}</th><th class="col-issue">${T('Datum')}</th><th>${T('Gültig bis')}</th><th>${T('Betrag')}</th><th>${T('Status')}</th><th>${T('Aktionen')}</th></tr></thead>
-              <tbody>${rows}</tbody>
-            </table></div>`}
+            <div class="invoice-toolbar list-toolbar">${listSearchHtml('offers', T('Nummer, Kunde oder Betrag suchen …'))}</div>
+            <div id="list-results">${offerResultsHtml()}</div>`}
         </div>
       `;
     }
@@ -4122,11 +4402,16 @@ ${classicFooterHtml(letterComp)}
     }
 
     // ─── View 6: Expenses ───
-    function renderExpensesView(container) {
-      const exps = currentStore.expenses || [];
+    function expenseResultsHtml() {
+      const all = currentStore.expenses || [];
+      const projectName = id => currentStore.business?.projects.find(p => p.id === id)?.name || T('Projekt');
+      const exps = applyListSort('expenses',
+        all.filter(e => RechlyList.matches([e.vendor_name, e.description, e.category, e.category ? T(e.category) : '', money(e.amount_gross), e.amount_gross, dateLabel(e.date)], listState.expenses.term)),
+        { vendor: e => e.vendor_name || '', category: e => (e.category ? T(e.category) : ''), date: e => e.date || '', amount: e => Number(e.amount_gross) || 0 });
+      const total = exps.reduce((n, e) => n + (Number(e.amount_gross) || 0), 0);
       const rows = exps.map(e => `
-        <tr>
-          <td><b>${esc(e.vendor_name || '—')}</b>${e.description ? `<span class="cell-sub">${esc(e.description)}</span>` : ''}${e.project_id ? `<span class="cell-sub">${esc(currentStore.business?.projects.find(p=>p.id===e.project_id)?.name || T('Projekt'))}</span>` : ''}</td>
+        <tr class="row-link" data-open="expense:${esc(e.id)}">
+          <td><b>${esc(e.vendor_name || '—')}</b>${e.description ? `<span class="cell-sub">${esc(e.description)}</span>` : ''}${e.project_id ? `<span class="cell-sub">${esc(projectName(e.project_id))}</span>` : ''}</td>
           <td>${esc(e.category ? T(e.category) : '—')}</td>
           <td>${dateLabel(e.date)}</td>
           <td class="numeric">${money(e.amount_gross)}</td>
@@ -4138,7 +4423,13 @@ ${classicFooterHtml(letterComp)}
           </td>
         </tr>
       `).join('');
-
+      return `<p class="result-count" role="status">${T('{0} von {1} Belegen', [exps.length, all.length])}${exps.length > 1 ? ` <span class="result-sum">${T('Summe {0}', [money(total)])}</span>` : ''}</p>
+          <div class="table-scroll"><table>
+            <thead><tr>${sortTh('expenses', 'vendor', T('Lieferant / Beschreibung'))}${sortTh('expenses', 'category', T('Kategorie'))}${sortTh('expenses', 'date', T('Datum'), '', 'desc')}${sortTh('expenses', 'amount', T('Betrag'), 'numeric', 'desc')}<th>${T('Aktionen')}</th></tr></thead>
+            <tbody>${rows || listEmptyHtml({ view: 'expenses', colspan: 5, total: all.length, iconName: 'card', title: T('Noch keine Ausgaben'), text: T('Erfassen Sie Ihre Belege, dann erscheinen sie in der Steuerauswertung.'), action: 'showNewExpenseModal()', actionLabel: T('+ Beleg erfassen') })}</tbody>
+          </table></div>`;
+    }
+    function renderExpensesView(container) {
       container.innerHTML = `
         <div class="page-header">
           <div>
@@ -4148,10 +4439,8 @@ ${classicFooterHtml(letterComp)}
           <button class="btn btn-primary" onclick="showNewExpenseModal()">${T('+ Beleg erfassen')}</button>
         </div>
         <div class="card">
-          <div class="table-scroll"><table>
-            <thead><tr><th>${T('Lieferant / Beschreibung')}</th><th>${T('Kategorie')}</th><th>${T('Datum')}</th><th class="numeric">${T('Betrag')}</th><th>${T('Aktionen')}</th></tr></thead>
-            <tbody>${rows || ('<tr><td colspan="5" style="text-align:center; padding:24px;">' + T('Keine Ausgaben erfasst.') + '</td></tr>')}</tbody>
-          </table></div>
+          <div class="invoice-toolbar list-toolbar">${listSearchHtml('expenses', T('Lieferant, Kategorie oder Betrag suchen …'))}</div>
+          <div id="list-results">${expenseResultsHtml()}</div>
         </div>
       `;
     }
@@ -5150,7 +5439,7 @@ ${classicFooterHtml(letterComp)}
               <input type="text" inputmode="decimal" id="calc-net" value="100" oninput="calcVat()">
             </div>
             <div id="calc-vat-res" style="font-size:13px; color:#475569;">
-              ${T('19% MwSt:')} <b>19.00 €</b> ${T('| Brutto:')} <b>119.00 €</b>
+              ${T('19% MwSt:')} <b>${money(19)}</b> ${T('| Brutto:')} <b>${money(119)}</b>
             </div>
           </div>
 
@@ -5165,7 +5454,7 @@ ${classicFooterHtml(letterComp)}
               <input type="text" inputmode="decimal" id="calc-skonto-pct" value="2" oninput="calcSkonto()">
             </div>
             <div id="calc-skonto-res" style="font-size:13px; color:#475569;">
-              ${T('Abzug:')} <b>20.00 €</b> ${T('| Zahlbetrag:')} <b>980.00 €</b>
+              ${T('Abzug:')} <b>${money(20)}</b> ${T('| Zahlbetrag:')} <b>${money(980)}</b>
             </div>
           </div>
         </div>
@@ -6401,9 +6690,114 @@ ${classicFooterHtml(letterComp)}
       if (el) el.style.display = 'none';
     }
 
-    function handleGlobalSearch(term) {
-      if (currentView !== 'invoices') invoiceFilter = 'all';
-      showView('invoices');
+    // ─── Search window (ui/palette.js): every page, action and record in one field ───
+    const PALETTE_PAGES = [
+      ['dashboard', 'Übersicht', 'home'], ['invoices', 'Rechnungen', 'receipt'], ['offers', 'Angebote', 'file'],
+      ['clients', 'Kunden', 'users'], ['products', 'Leistungen & Artikel', 'package'], ['expenses', 'Ausgaben & Belege', 'card'],
+      ['business', 'Business Cockpit', 'layout'], ['calendar', 'Mein Kalender', 'calendar'], ['documents', 'Dokumente', 'file'],
+      ['projects', 'Projekte', 'folder'], ['tasks', 'Aufgaben', 'tasks'], ['worklog', 'Zeiten & Abrechnung', 'clock'],
+      ['reports', 'Projektcontrolling', 'chart'], ['tax', 'Steuerauswertung', 'scale'], ['datev', 'DATEV Export', 'landmark'],
+      ['migration', 'Daten-Umzug & Import', 'refresh'], ['tools', 'Offline Rechner', 'ruler'], ['settings', 'Einstellungen & KI', 'settings'],
+    ];
+    const shortcutLabel = key => (window.rechly?.platform === 'darwin' ? `⌘${key}` : `${T('Strg')}+${key}`);
+    function paletteEntries() {
+      const clients = currentStore.clients || [];
+      const clientName = id => clients.find(c => c.id === id)?.name || T('Unbekannter Kunde');
+      const actions = T('Aktionen'), pages = T('Seiten');
+      const entries = [
+        { group: actions, title: T('Neue Rechnung'), icon: 'plus', hint: shortcutLabel('N'), keywords: 'rechnung erstellen schreiben invoice', run: () => createNewInvoice() },
+        { group: actions, title: T('Neues Angebot'), icon: 'plus', keywords: 'angebot kostenvoranschlag erstellen quote', run: () => createNewOffer() },
+        { group: actions, title: T('Neuer Kunde'), icon: 'plus', keywords: 'kunde anlegen client customer', run: () => { showView('clients'); showNewClientModal(); } },
+        { group: actions, title: T('Beleg erfassen'), icon: 'plus', keywords: 'ausgabe beleg expense', run: () => { showView('expenses'); showNewExpenseModal(); } },
+        { group: actions, title: T('Neue Leistung'), icon: 'plus', keywords: 'produkt artikel leistung product', searchOnly: true, run: () => { showView('products'); showNewProductModal(); } },
+        { group: actions, title: T('Zeit erfassen'), icon: 'clock', keywords: 'timer stunden zeiterfassung', searchOnly: true, run: () => showView('worklog') },
+        { group: actions, title: T('Datensicherung erstellen'), icon: 'save', keywords: 'backup sichern export', searchOnly: true, run: () => openSettingsTab('data') },
+        { group: actions, title: T('Rechnungsdesign anpassen'), icon: 'palette', keywords: 'vorlage layout farbe logo design', searchOnly: true, run: () => openSettingsTab('design') },
+        { group: actions, title: T('KI-Assistent einrichten'), icon: 'sparkles', keywords: 'ki ai ollama modell', searchOnly: true, run: () => showAiSettingsModal() },
+        { group: actions, title: T('Darstellung: Hell'), icon: 'eye', keywords: 'light theme hell', searchOnly: true, run: () => RechlyAppearance.set('light') },
+        { group: actions, title: T('Darstellung: Dunkel'), icon: 'moon', keywords: 'dark theme dunkel nacht', searchOnly: true, run: () => RechlyAppearance.set('dark') },
+        { group: actions, title: T('Darstellung: wie das System'), icon: 'monitor', keywords: 'system theme automatisch', searchOnly: true, run: () => RechlyAppearance.set('system') },
+        { group: actions, title: T('Seitenleiste ein- oder ausklappen'), icon: 'sidebar', hint: shortcutLabel('B'), keywords: 'sidebar menü', searchOnly: true, run: () => RechlySidebar.toggleRail() },
+        { group: actions, title: T('Überfällige Rechnungen anzeigen'), icon: 'alert', keywords: 'mahnung offen fällig', searchOnly: true, run: () => openInvoiceFilter('overdue') },
+        ...PALETTE_PAGES.map(([view, label, iconName]) => ({ group: pages, title: T(label), icon: iconName, keywords: view, run: () => (view === 'settings' ? openSettingsTab('company') : showView(view)) })),
+      ];
+      const recentInvoices = [...(currentStore.invoices || [])].sort((a, b) => (b.created_at || 0) - (a.created_at || 0));
+      recentInvoices.forEach((inv, index) => entries.push({
+        group: T('Rechnungen'), icon: 'receipt', searchOnly: index >= 5,
+        title: `${inv.invoice_number || T('Ohne Nummer')} · ${clientName(inv.client_id)}`,
+        subtitle: `${money(signedGross(inv))} · ${dateLabel(inv.issue_date)} · ${isOverdue(inv) ? T('Überfällig') : (INVOICE_STATUSES.find(st => st.value === normalizeInvoiceStatus(inv.status))?.label || '')}`,
+        keywords: [inv.total_gross, ...(inv.items || []).map(it => it.description)].join(' '),
+        run: () => { showView('invoices'); editInvoice(inv.id); },
+      }));
+      (currentStore.offers || []).forEach(offer => entries.push({
+        group: T('Angebote'), icon: 'file', searchOnly: true,
+        title: `${offer.offer_number || T('Angebot')} · ${clientName(offer.client_id)}`,
+        subtitle: `${money(offer.total_gross)} · ${dateLabel(offer.issue_date)}`,
+        keywords: [offer.total_gross, ...(offer.items || []).map(it => it.description)].join(' '),
+        run: () => { showView('offers'); previewOffer(offer.id); },
+      }));
+      clients.forEach(client => entries.push({
+        group: T('Kunden'), icon: 'users', searchOnly: true,
+        title: client.name || T('Unbekannter Kunde'),
+        subtitle: [client.contact_person, client.city, client.email].filter(Boolean).join(' · '),
+        keywords: [client.vat_id, client.leitweg_id, client.postal_code].filter(Boolean).join(' '),
+        run: () => { showView('clients'); editClient(client.id); },
+      }));
+      (currentStore.products || []).forEach(product => entries.push({
+        group: T('Leistungen & Artikel'), icon: 'package', searchOnly: true,
+        title: product.name || T('Leistung'),
+        subtitle: `${money(product.price)} · ${product.unit_of_measure || ''}`,
+        keywords: product.description || '',
+        run: () => { showView('products'); editProduct(product.id); },
+      }));
+      (currentStore.expenses || []).forEach(expense => entries.push({
+        group: T('Ausgaben & Belege'), icon: 'card', searchOnly: true,
+        title: expense.vendor_name || T('Ausgabe'),
+        subtitle: `${money(expense.amount_gross)} · ${dateLabel(expense.date)}${expense.category ? ` · ${T(expense.category)}` : ''}`,
+        keywords: [expense.description, expense.amount_gross].filter(Boolean).join(' '),
+        run: () => { showView('expenses'); editExpense(expense.id); },
+      }));
+      const business = currentStore.business || {};
+      (business.projects || []).forEach(project => entries.push({ group: T('Projekte'), icon: 'folder', searchOnly: true, title: project.name, subtitle: clientName(project.client_id), keywords: project.description || '', run: () => showView('projects') }));
+      (business.tasks || []).forEach(task => entries.push({ group: T('Aufgaben'), icon: 'tasks', searchOnly: true, title: task.title, subtitle: task.due_date ? dateLabel(task.due_date) : '', keywords: task.assignee || '', run: () => showView('tasks') }));
+      (business.documents || []).forEach(d => entries.push({ group: T('Dokumente'), icon: 'file', searchOnly: true, title: d.title, subtitle: d.recipient || '', keywords: '', run: () => showView('documents') }));
+      return entries;
+    }
+
+    /** A right-click on a table row offers the row's own buttons and menu entries as a native menu. */
+    async function handleRowContextMenu(event) {
+      const row = event.target?.closest?.('#content-container tbody tr');
+      if (!row || !window.rechly?.popupMenu || event.target.closest('input, textarea, select') || String(window.getSelection?.() || '').trim()) return;
+      const controls = Array.from(row.querySelectorAll('.row-actions > button:not(.row-menu-btn), .row-menu-item'))
+        .filter(el => !el.disabled && (el.textContent.trim() || el.getAttribute('aria-label')));
+      if (!controls.length) return;
+      event.preventDefault();
+      const firstMenuItem = controls.findIndex(el => el.classList.contains('row-menu-item'));
+      const items = controls.map((el, index) => ({ label: el.textContent.trim() || el.getAttribute('aria-label'), separatorBefore: index > 0 && index === firstMenuItem }));
+      row.classList.add('is-context');
+      try {
+        const chosen = await window.rechly.popupMenu(items);
+        if (Number.isInteger(chosen) && controls[chosen]?.isConnected) controls[chosen].click();
+      } finally { row.classList.remove('is-context'); }
+    }
+
+    /** Commands from the application menu (File, Go to). */
+    let lastShortcutAt = 0;
+    function handleMenuCommand(command) {
+      if (onb || document.querySelector('dialog[open]')) return;
+      if (typeof command !== 'string') return;
+      // The same keys are handled in the page (keydown below). Should a system deliver the menu
+      // shortcut as well, the second one is dropped instead of acting twice.
+      if (Date.now() - lastShortcutAt < 350) return;
+      if (command !== 'search') RechlyPalette.close(false);
+      if (command === 'new-invoice') createNewInvoice();
+      else if (command === 'new-offer') createNewOffer();
+      else if (command === 'new-client') { showView('clients'); showNewClientModal(); }
+      else if (command === 'new-expense') { showView('expenses'); showNewExpenseModal(); }
+      else if (command === 'search') RechlyPalette.open();
+      else if (command === 'toggle-sidebar') RechlySidebar.toggleRail();
+      else if (command === 'settings') openSettingsTab('company');
+      else if (command.startsWith('go:') && PALETTE_PAGES.some(([view]) => view === command.slice(3))) showView(command.slice(3));
     }
 
     // ─── First-Run Setup Assistant ───
@@ -7039,20 +7433,55 @@ ${classicFooterHtml(letterComp)}
     // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
       if (onb || document.querySelector('dialog[open]')) return;
-      if ((e.metaKey || e.ctrlKey) && e.key === 'n') {
+      const mod = e.metaKey || e.ctrlKey;
+      const key = e.key.toLowerCase();
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '') || e.target?.isContentEditable;
+      if (mod && (key === 'k' || key === 'n' || key === 'b')) lastShortcutAt = Date.now();
+      if (mod && key === 'k' && !e.shiftKey) {
         e.preventDefault();
-        createNewInvoice();
+        RechlyPalette.toggle();
+        return;
       }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'f') {
+      if (RechlyPalette.isOpen()) return;
+      if (mod && key === 'n') {
         e.preventDefault();
-        document.getElementById('global-search')?.focus();
+        if (e.shiftKey) createNewOffer(); else createNewInvoice();
+      }
+      if (mod && key === 'f') {
+        // The list that is open has its own search field; everywhere else the search window opens.
+        e.preventDefault();
+        const field = document.getElementById('list-search');
+        if (field) { field.focus(); field.select(); } else RechlyPalette.open();
+      }
+      if (mod && key === 'b' && !e.shiftKey) {
+        e.preventDefault();
+        RechlySidebar.toggleRail();
+      }
+      if (mod && key === 's' && document.getElementById('save-document')) {
+        e.preventDefault();
+        document.getElementById('save-document').click();
+      }
+      if (e.key === '/' && !mod && !e.altKey && !typing) {
+        e.preventDefault();
+        const field = document.getElementById('list-search');
+        if (field) { field.focus(); field.select(); } else RechlyPalette.open();
       }
       if (e.key === 'Escape') {
+        if (e.target?.id === 'list-search' && e.target.value) { e.target.value = ''; setListSearch(currentView, ''); return; }
         document.querySelectorAll('.modal-backdrop').forEach(m => m.style.display = 'none');
         const printModal = document.getElementById('print-modal');
         if (printModal) printModal.style.display = 'none';
       }
     });
+
+    RechlyPalette.setProvider(paletteEntries);
+    document.getElementById('content-container')?.addEventListener('click', handleRowClick);
+    document.addEventListener('contextmenu', handleRowContextMenu);
+    window.rechly?.onMenuCommand?.(handleMenuCommand);
+    {
+      const keyHint = document.getElementById('palette-trigger-key');
+      if (keyHint) keyHint.textContent = window.rechly?.platform === 'darwin' ? '⌘K' : `${T('Strg')} K`;
+    }
 
     document.getElementById('print-modal')?.addEventListener('click', (e) => {
       if (e.target.id === 'print-modal') {
