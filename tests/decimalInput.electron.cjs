@@ -40,11 +40,18 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'rechly-decimal-'));
             await page.locator('.item-price').fill('');
             await page.locator('.item-price').pressSequentially('1,25');
             await page.locator('.item-vat').fill('0');
+            if (kind === 'invoice') {
+                // A 0 % line needs its reason before an invoice can be saved; offers do not.
+                await page.locator('#save-document').click();
+                assert.match(await page.locator('#toast').innerText(), /Bitte den Grund auswählen/);
+                await page.locator('#inv-zero-vat').selectOption('zero_rated');
+            } else assert.equal(await page.locator('#zero-vat-block').count(), 0);
             await page.locator('#save-document').click();
             await page.locator('#save-document').waitFor({state:'detached'});
             const doc = await page.evaluate(async kind => (kind === 'invoice' ? await window.rechly.getInvoices() : await window.rechly.getOffers()).find(d => (d.invoice_number || d.offer_number) === 'DECIMAL-' + kind),kind);
             assert.equal(doc.items[0].price, 1.25); assert.equal(doc.items[0].quantity,2.5);
             assert.equal(doc.total_gross,3.13);
+            assert.deepEqual(doc.e_invoice?.zero_vat, kind === 'invoice' ? {reason:'zero_rated'} : undefined);
             await page.evaluate(({kind,id}) => kind === 'invoice' ? editInvoice(id) : editOffer(id),{kind,id:doc.id});
             assert.equal(await page.locator('.item-price').inputValue(),'1.25');
         }
