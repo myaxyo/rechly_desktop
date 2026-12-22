@@ -44,6 +44,16 @@
     root.dataset.theme = isDark() ? "dark" : "light";
     root.dataset.appearance = get();
     renderButton();
+    syncNative();
+  }
+
+  /** Native menus, scroll bars and the next start follow the chosen appearance (main process). */
+  let nativeMode = null;
+  function syncNative() {
+    const mode = get();
+    if (mode === nativeMode || !window.rechly || typeof window.rechly.setAppearance !== "function") return;
+    nativeMode = mode;
+    Promise.resolve(window.rechly.setAppearance(mode)).catch(() => { nativeMode = null; });
   }
 
   function set(mode) {

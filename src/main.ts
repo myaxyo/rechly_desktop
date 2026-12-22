@@ -24,6 +24,8 @@ import {
     nativeImage,
     shell,
     ipcMain,
+    nativeTheme,
+    screen,
     type MenuItemConstructorOptions,
 } from "electron";
 import * as path from "node:path";
@@ -37,6 +39,7 @@ import { generateXRechnungXML, generateZugferdXML, generateDatevExport, eInvoice
 import { createZugferdPdf } from "./zugferdPdf";
 import { T, DT, activeLanguages } from "./i18n";
 import { loadLanguageSettings, saveLanguageSettings } from "./languagePrefs";
+import { loadWindowPrefs, saveWindowPrefs, normalizeAppearance, windowBackground, MIN_BOUNDS, type Appearance } from "./windowPrefs";
 import {
     MIGRATION_SOURCES,
     CLIENT_FIELD_DEFINITIONS,
@@ -139,16 +142,19 @@ function updateWindowTitle(): void {
 }
 const createWindow = () => {
     const appIconPath = getAppIconPath();
+    // The window opens where it was closed, in the appearance that was chosen (see windowPrefs.ts).
+    const userDataDir = app.getPath("userData");
+    const prefs = loadWindowPrefs(userDataDir, screen.getAllDisplays().map((d) => d.workArea));
+    nativeTheme.themeSource = prefs.appearance;
     mainWindow = new BrowserWindow({
-        width: 1320,
-        height: 880,
-        minWidth: 980,
-        minHeight: 650,
+        ...prefs.bounds,
+        minWidth: MIN_BOUNDS.width,
+        minHeight: MIN_BOUNDS.height,
         title: windowTitle(),
         ...(appIconPath ? { icon: appIconPath } : {}),
         titleBarStyle: process.platform === "darwin" ? "hiddenInset" : "default",
         trafficLightPosition: { x: 16, y: 16 },
-        backgroundColor: "#f8fafc",
+        backgroundColor: windowBackground(prefs.appearance, nativeTheme.shouldUseDarkColors),
         show: false,
         webPreferences: {
             preload: path.join(__dirname, "preload.js"),
@@ -162,11 +168,62 @@ const createWindow = () => {
     mainWindow.loadFile(path.join(__dirname, "..", "ui", storageFailure ? "recovery.html" : "index.html"));
 
     mainWindow.once("ready-to-show", () => {
+        if (prefs.maximized) mainWindow?.maximize();
         mainWindow?.show();
+    });
+
+    // Remember size and position (of the normal, not the maximized or full-screen window).
+    let saveBoundsTimer: ReturnType<typeof setTimeout> | null = null;
+    const saveBounds = () => {
+        const win = mainWindow;
+        if (!win || win.isDestroyed() || win.isMinimized() || win.isFullScreen()) return;
+        saveWindowPrefs(userDataDir, { bounds: win.getNormalBounds(), maximized: win.isMaximized() });
+    };
+    const scheduleSaveBounds = () => {
+        if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+        saveBoundsTimer = setTimeout(saveBounds, 400);
+    };
+    mainWindow.on("resize", scheduleSaveBounds);
+    mainWindow.on("move", scheduleSaveBounds);
+    mainWindow.on("maximize", scheduleSaveBounds);
+    mainWindow.on("unmaximize", scheduleSaveBounds);
+    mainWindow.on("close", () => {
+        if (saveBoundsTimer) clearTimeout(saveBoundsTimer);
+        saveBounds();
     });
 
     mainWindow.on("closed", () => {
         mainWindow = null;
+    });
+
+    // Right-click in a text field or on marked text: the usual editing menu of the system.
+    mainWindow.webContents.on("context-menu", (_event, params) => {
+        const hasSelection = params.selectionText.trim().length > 0;
+        if (!params.isEditable && !hasSelection) return;
+        const template: MenuItemConstructorOptions[] = [];
+        if (params.isEditable && params.misspelledWord) {
+            for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+                template.push({ label: suggestion, click: () => mainWindow?.webContents.replaceMisspelling(suggestion) });
+            }
+            if (template.length) template.push({ type: "separator" });
+        }
+        if (params.isEditable) {
+            template.push(
+                { role: "undo", label: T("Rückgängig"), enabled: params.editFlags.canUndo },
+                { role: "redo", label: T("Wiederholen"), enabled: params.editFlags.canRedo },
+                { type: "separator" },
+                { role: "cut", label: T("Ausschneiden"), enabled: params.editFlags.canCut },
+            );
+        }
+        template.push({ role: "copy", label: T("Kopieren"), enabled: hasSelection && params.editFlags.canCopy });
+        if (params.isEditable) {
+            template.push(
+                { role: "paste", label: T("Einfügen"), enabled: params.editFlags.canPaste },
+                { type: "separator" },
+                { role: "selectAll", label: T("Alles auswählen"), enabled: params.editFlags.canSelectAll },
+            );
+        }
+        Menu.buildFromTemplate(template).popup({ window: mainWindow ?? undefined });
     });
 
     // The OS title always names the active company; the page <title> must not
@@ -184,6 +241,13 @@ const createWindow = () => {
 };
 
 // ─── Native Menus ─────────────────────────────────────────────────────────────
+
+/** Menu entries act in the page: it knows the open page, unsaved input and the setup assistant. */
+function sendMenuCommand(command: string): void {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.webContents.send("menu:command", command);
+}
 
 const buildMenu = () => {
     const isMac = process.platform === "darwin";
@@ -211,8 +275,16 @@ const buildMenu = () => {
                 {
                     label: T("Neue Rechnung"),
                     accelerator: "CmdOrCtrl+N",
-                    click: () => mainWindow?.webContents.send("nav:new-invoice"),
+                    click: () => sendMenuCommand("new-invoice"),
                 },
+                {
+                    label: T("Neues Angebot"),
+                    accelerator: "CmdOrCtrl+Shift+N",
+                    click: () => sendMenuCommand("new-offer"),
+                },
+                { label: T("Neuer Kunde"), click: () => sendMenuCommand("new-client") },
+                { label: T("Beleg erfassen"), click: () => sendMenuCommand("new-expense") },
+                { type: "separator" },
                 {
                     label: T("Drucken"),
                     accelerator: "CmdOrCtrl+P",
@@ -244,8 +316,28 @@ const buildMenu = () => {
             ],
         },
         {
+            label: T("Gehe zu"),
+            submenu: [
+                { label: T("Suchen und springen …"), accelerator: "CmdOrCtrl+K", click: () => sendMenuCommand("search") },
+                { type: "separator" },
+                { label: T("Übersicht"), accelerator: "CmdOrCtrl+1", click: () => sendMenuCommand("go:dashboard") },
+                { label: T("Rechnungen"), accelerator: "CmdOrCtrl+2", click: () => sendMenuCommand("go:invoices") },
+                { label: T("Angebote"), accelerator: "CmdOrCtrl+3", click: () => sendMenuCommand("go:offers") },
+                { label: T("Kunden"), accelerator: "CmdOrCtrl+4", click: () => sendMenuCommand("go:clients") },
+                { label: T("Leistungen & Artikel"), accelerator: "CmdOrCtrl+5", click: () => sendMenuCommand("go:products") },
+                { label: T("Ausgaben & Belege"), accelerator: "CmdOrCtrl+6", click: () => sendMenuCommand("go:expenses") },
+                { label: T("Business Cockpit"), accelerator: "CmdOrCtrl+7", click: () => sendMenuCommand("go:business") },
+                { label: T("Mein Kalender"), accelerator: "CmdOrCtrl+8", click: () => sendMenuCommand("go:calendar") },
+                { label: T("Zeiten & Abrechnung"), accelerator: "CmdOrCtrl+9", click: () => sendMenuCommand("go:worklog") },
+                { type: "separator" },
+                { label: T("Einstellungen …"), accelerator: "CmdOrCtrl+,", click: () => sendMenuCommand("settings") },
+            ],
+        },
+        {
             label: T("Ansicht"),
             submenu: [
+                { label: T("Seitenleiste ein- oder ausklappen"), accelerator: "CmdOrCtrl+B", click: () => sendMenuCommand("toggle-sidebar") },
+                { type: "separator" },
                 { role: "reload", label: T("Neu laden"), accelerator: "CmdOrCtrl+R" },
                 { role: "forceReload", label: T("Neu laden erzwingen"), accelerator: "CmdOrCtrl+Shift+R" },
                 { role: "toggleDevTools", label: T("Entwicklertools (DevTools)"), accelerator: "CmdOrCtrl+Alt+I" },
@@ -1419,6 +1511,38 @@ ipcMain.handle("storage:openDataFolder", async () => {
 });
 
 ipcMain.handle("storage:relaunch", () => { store.close(); app.relaunch(); app.exit(0); });
+
+// Appearance chosen in the page: native controls (menus, scroll bars, date pickers) follow it,
+// and the next start opens in it from the first frame.
+ipcMain.handle("appearance:set", (_e, value: unknown) => {
+    const appearance: Appearance = normalizeAppearance(value);
+    nativeTheme.themeSource = appearance;
+    saveWindowPrefs(app.getPath("userData"), { appearance });
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.setBackgroundColor(windowBackground(appearance, nativeTheme.shouldUseDarkColors));
+    return appearance;
+});
+
+// Native menu for a right-click on a table row. The page sends the labels of the row's own
+// buttons and gets back which one was chosen (-1: none); the action itself runs in the page.
+ipcMain.handle("menu:popup", (event, raw: unknown) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const items = (Array.isArray(raw) ? raw : []).slice(0, 30);
+    if (!window || !items.length) return -1;
+    return new Promise<number>((resolve) => {
+        const template: MenuItemConstructorOptions[] = [];
+        items.forEach((item, index) => {
+            const entry = item && typeof item === "object" ? (item as Record<string, unknown>) : {};
+            const label = typeof entry.label === "string" ? entry.label.slice(0, 120) : "";
+            if (!label) return;
+            if (entry.separatorBefore === true && template.length) template.push({ type: "separator" });
+            template.push({ label, click: () => resolve(index) });
+        });
+        if (!template.length) { resolve(-1); return; }
+        // Depending on the system the menu reports "closed" before or after the click arrives:
+        // a click answers at once, closing without a choice answers a moment later.
+        Menu.buildFromTemplate(template).popup({ window, callback: () => setTimeout(() => resolve(-1), 200) });
+    });
+});
 
 ipcMain.handle("native:print", () => {
     mainWindow?.webContents.print();

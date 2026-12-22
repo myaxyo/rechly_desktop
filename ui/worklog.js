@@ -364,8 +364,7 @@ window.Worklog = (() => {
             : T("Erfolgreich gespeichert."),
         );
         if (invoice) {
-          document.getElementById("global-search").value = "";
-          showView("invoices");
+          openInvoiceFilter("all");
           previewInvoice(invoice.id);
         }
       } catch (err) {
