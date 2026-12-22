@@ -48,6 +48,21 @@
         severity: present(input.buyerVatId) ? "pass" : "warn",
       });
     }
+    if (input.zeroVatNeeded) {
+      // The reason decides the VAT category of the e-invoice and the note on the PDF.
+      checks.push({
+        id: "zero-vat-reason",
+        label: T("Grund für 0 % Umsatzsteuer"),
+        severity: present(input.zeroVatReason) ? "pass" : "warn",
+      });
+      if (input.zeroVatReason === "intra_eu_supply") {
+        checks.push({
+          id: "zero-vat-ids",
+          label: T("Innergemeinschaftliche Lieferung: USt-IdNr. der Firma und des Kunden (für die E-Rechnung)"),
+          severity: present(input.buyerVatId) && present(input.sellerVatId) ? "pass" : "warn",
+        });
+      }
+    }
     const fails = checks.filter((c) => c.severity === "fail").length;
     const warns = checks.filter((c) => c.severity === "warn").length;
     const passes = checks.filter((c) => c.severity === "pass").length;

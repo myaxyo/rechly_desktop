@@ -35,7 +35,7 @@ import store, { profileManager } from "./store";
 import { companySlug } from "./profileManager";
 import { BackupSelection } from "./backupService";
 import { checkPassword } from "./backupCrypto";
-import { generateXRechnungXML, generateZugferdXML, generateDatevExport, eInvoiceSellerIdentifierWarning, eInvoiceReverseChargeWarning } from "./eRechnung";
+import { generateXRechnungXML, generateZugferdXML, generateDatevExport, eInvoiceSellerIdentifierWarning, eInvoiceReverseChargeWarning, eInvoiceZeroVatWarning } from "./eRechnung";
 import { createZugferdPdf } from "./zugferdPdf";
 import { T, DT, activeLanguages } from "./i18n";
 import { loadLanguageSettings, saveLanguageSettings } from "./languagePrefs";
@@ -1139,6 +1139,8 @@ ipcMain.handle("export:zugferd", async (_e, invoiceId: string): Promise<ExportRe
     const client: Partial<Client> = clients.find((c) => c.id === inv.client_id) || { name: "Kunde" };
     const reverseChargeWarning = eInvoiceReverseChargeWarning(inv, company, client);
     if (reverseChargeWarning) return { success: false, error: T(reverseChargeWarning) };
+    const zeroVatWarning = eInvoiceZeroVatWarning(inv, company, client);
+    if (zeroVatWarning) return { success: false, error: T(zeroVatWarning) };
 
     const filename = T('ZUGFeRD_{0}.pdf', [inv.invoice_number || inv.id]);
     const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
@@ -1173,6 +1175,8 @@ ipcMain.handle("export:xrechnung", async (_e, invoiceId: string): Promise<Export
     const client: Partial<Client> = clients.find((c) => c.id === inv.client_id) || { name: "Kunde" };
     const reverseChargeWarning = eInvoiceReverseChargeWarning(inv, company, client);
     if (reverseChargeWarning) return { success: false, error: T(reverseChargeWarning) };
+    const zeroVatWarning = eInvoiceZeroVatWarning(inv, company, client);
+    if (zeroVatWarning) return { success: false, error: T(zeroVatWarning) };
 
     const xml = generateXRechnungXML(inv, company, client);
     const filename = T('XRechnung_{0}.xml', [inv.invoice_number]);

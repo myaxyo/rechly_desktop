@@ -1,4 +1,6 @@
 import { T } from "./i18n";
+import { isZeroVatReason, type ZeroVat } from "./zeroVat";
+
 export interface PartyIdentifier {
     value: string;
     scheme?: "0088";
@@ -18,6 +20,8 @@ export interface EInvoiceData {
     seller_identifier?: PartyIdentifier;
     delivery_locations?: DeliveryLocation[];
     delivery?: DeliveryLocation;
+    /** Why lines carry 0 % VAT (same shape as in Rechly Web). § 13b UStG is the invoice's own flag. */
+    zero_vat?: ZeroVat;
 }
 
 export class IdentifierValidationError extends Error {}
@@ -140,6 +144,15 @@ export function parseDeliveryLocations(value: unknown): DeliveryLocation[] | und
     return parsed.length ? parsed : undefined;
 }
 
+function parseZeroVat(value: unknown): ZeroVat {
+    const data = asObject(value);
+    if (!isZeroVatReason(data.reason)) {
+        throw new IdentifierValidationError(T("Ungültiger Grund für 0 % Umsatzsteuer."));
+    }
+    const note = data.reason === "exempt" ? cleanString(data.note) : "";
+    return { reason: data.reason, ...(note ? { note } : {}) };
+}
+
 export function parseEInvoiceData(value: unknown): EInvoiceData {
     if (value === undefined || value === null) return {};
     const data = asObject(value);
@@ -148,6 +161,7 @@ export function parseEInvoiceData(value: unknown): EInvoiceData {
     const seller = parseIdentifier(data.seller_identifier);
     if (buyer) result.buyer_identifier = buyer;
     if (seller) result.seller_identifier = seller;
+    if (data.zero_vat != null) result.zero_vat = parseZeroVat(data.zero_vat);
     if (data.delivery != null) result.delivery = parseDeliveryLocation(data.delivery);
     if (data.delivery_locations != null) {
         if (!Array.isArray(data.delivery_locations)) {
