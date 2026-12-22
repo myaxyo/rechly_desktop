@@ -3,6 +3,7 @@ import { normalizeIntroText } from './introText';
 import { parseEInvoiceData } from './identifiers';
 import { T } from "./i18n";
 import { documentTotals, lineAmounts, normalizePriceMode } from "./priceMode";
+import { checkSkonto, invoiceSkonto, SKONTO_PROBLEM_MESSAGES } from "./skonto";
 
 const cents = (n: number): number => {
     const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
@@ -336,7 +337,35 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     else delete cleanedInvoice.delivery_date_until;
     if (invoice.status === 'paid' && paidAt) cleanedInvoice.paid_at = paidAt;
     else delete cleanedInvoice.paid_at;
+    const skonto = documentType === 'credit_note'
+        ? null
+        : checkSkonto({ percent: invoice.skonto_percent, days: invoice.skonto_days, issueDate: invoice.issue_date, dueDate: invoice.due_date });
+    if (skonto?.problem) throw new Error(T(SKONTO_PROBLEM_MESSAGES[skonto.problem]));
+    if (skonto?.terms) {
+        cleanedInvoice.skonto_percent = skonto.terms.percent;
+        cleanedInvoice.skonto_days = skonto.terms.days;
+    } else {
+        delete cleanedInvoice.skonto_percent;
+        delete cleanedInvoice.skonto_days;
+    }
+    // Only the amount this invoice grants can have been deducted, and only from a payment.
+    if (cleanedInvoice.status !== 'paid' || invoiceSkonto(cleanedInvoice)?.amount !== invoice.skonto_taken) delete cleanedInvoice.skonto_taken;
     return cleanedInvoice;
+}
+
+/**
+ * Record whether the customer deducted the Skonto when an invoice becomes
+ * "paid". Takes the validated invoice, so the amount comes from its own totals.
+ */
+export function applySkontoPayment(previous: Pick<Invoice, 'status'> | undefined, invoice: Invoice, withSkonto: unknown): Invoice {
+    if (invoice.status !== 'paid' || previous?.status === 'paid') return invoice;
+    const next = { ...invoice };
+    delete next.skonto_taken;
+    if (withSkonto !== true) return next;
+    const skonto = invoiceSkonto(invoice);
+    if (!skonto) throw new Error(T('Diese Rechnung gewährt kein Skonto.'));
+    next.skonto_taken = skonto.amount;
+    return next;
 }
 
 /**

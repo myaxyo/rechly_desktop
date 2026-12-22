@@ -15,10 +15,11 @@
  * already taxable.
  */
 (function (root, factory) {
-  const api = factory(root.RechlyPrice || (typeof require === 'function' ? require('./priceMode.js') : null));
+  const load = (name, file) => root[name] || (typeof require === 'function' ? require(file) : null);
+  const api = factory(load('RechlyPrice', './priceMode.js'), load('RechlySkonto', './skonto.js'));
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.RechlyTax = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (price) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (price, skonto) {
   'use strict';
 
   const SMALL_BUSINESS_PRIOR_YEAR_LIMIT = 25000;
@@ -171,9 +172,20 @@
   }
 
   /**
+   * A Skonto the customer deducted, as negative lines per rate. It lowers
+   * revenue and VAT in the period of the payment (§ 17 Abs. 1 UStG).
+   */
+  function skontoRateLines(invoice, company) {
+    const taken = skonto.skontoTaken(invoice);
+    if (!taken) return [];
+    return skonto.splitSkonto(invoiceRateLines(invoice, company), taken)
+      .map((line) => ({ ...line, net: cents(-line.net), tax: cents(-line.tax) }));
+  }
+
+  /**
    * Revenue lines for the UStVA. basis "soll" (Sollversteuerung, default):
    * issued invoices by invoice date. basis "ist" (Istversteuerung, § 20 UStG):
-   * paid invoices by payment date.
+   * paid invoices by payment date. A deducted Skonto counts at the payment date.
    */
   function revenueLines(invoices, company, basis) {
     const lines = [];
@@ -182,6 +194,7 @@
       if (basis === 'ist' && invoice.status !== 'paid') continue;
       const date = basis === 'ist' ? paymentDate(invoice) : String(invoice.issue_date || '').slice(0, 10);
       for (const line of invoiceRateLines(invoice, company)) lines.push({ date, ...line });
+      for (const line of skontoRateLines(invoice, company)) lines.push({ date: paymentDate(invoice), ...line });
     }
     return lines;
   }
@@ -231,7 +244,7 @@
     for (const invoice of invoices || []) {
       if (!invoice || invoice.status !== 'paid') continue;
       if (!inPeriod(paymentDate(invoice), period)) continue;
-      for (const line of invoiceRateLines(invoice, company)) {
+      for (const line of [...invoiceRateLines(invoice, company), ...skontoRateLines(invoice, company)]) {
         incomeByRate.set(line.rate, (incomeByRate.get(line.rate) || 0) + line.net);
         collectedVat += line.tax;
       }
@@ -275,6 +288,7 @@
     periodFor,
     paymentDate,
     invoiceRateLines,
+    skontoRateLines,
     revenueLines,
     expenseAmounts,
     computeUstva,

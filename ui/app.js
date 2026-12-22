@@ -395,9 +395,10 @@
       return `<select class="status-pill status-select status-${current}" title="${isInvoiceLocked(inv) ? T(LOCKED_INVOICE_HINT) : T('Status ändern')}" onchange="setInvoiceStatus('${inv.id}', this.value)">${invoiceStatusOptions(current, current)}</select>`;
     }
 
-    async function setInvoiceStatus(id, status) {
+    /** `payment` ({ paid_at, with_skonto }) comes from the payment window; the user has confirmed the change there. */
+    async function setInvoiceStatus(id, status, payment) {
       const inv = (currentStore.invoices || []).find(i => i.id === id);
-      if (inv && normalizeInvoiceStatus(inv.status) === 'draft' && status !== 'draft') {
+      if (!payment && inv && normalizeInvoiceStatus(inv.status) === 'draft' && status !== 'draft') {
         const limitWarning = smallBusinessCrossingWarning(inv);
         const lockText = T('Rechnung {0} als {1} markieren? Danach bleibt sie unverändert und kann nicht mehr gelöscht werden. Fehler korrigieren Sie über eine Gutschrift.', [inv.invoice_number || '', INVOICE_STATUSES.find(s => s.value === status)?.label || status]);
         if (!confirm(limitWarning ? `${limitWarning}\n\n${lockText}` : lockText)) {
@@ -405,13 +406,93 @@
           return;
         }
       }
+      // With a Skonto the amount that arrived is not known: ask for it.
+      if (!payment && status === 'paid' && normalizeInvoiceStatus(inv?.status) !== 'paid' && RechlySkonto.invoiceSkonto(inv)) {
+        showView(currentView);
+        openPaymentModal(inv, details => setInvoiceStatus(id, status, details));
+        return;
+      }
       try {
-        await window.rechly.updateInvoice(id, { status });
+        await window.rechly.updateInvoice(id, { status, ...payment });
         currentStore = await window.rechly.getStore();
         const label = INVOICE_STATUSES.find(s => s.value === status)?.label || status;
         showToast(T('Status geändert: {0}', [label]));
         showView(currentView);
       } catch (err) { showToast(err?.message || T('Status konnte nicht geändert werden.'), 'error'); }
+    }
+
+    // ─── Skonto (rules: ui/skonto.js) ───
+    /** The sentence printed on the invoice, in the document language. */
+    function skontoSentence(inv) {
+      const skonto = RechlySkonto.invoiceSkonto(inv);
+      if (!skonto) return '';
+      const values = [formatPercentLabel(skonto.percent), dateLabel(skonto.until), skonto.days, formatPdfAmount(skonto.amount), formatPdfAmount(skonto.payable)];
+      return skonto.days === 1
+        ? DT('{0} Skonto bei Zahlung bis {1} (innerhalb von {2} Tag): {3} Abzug, Zahlbetrag {4}.', values)
+        : DT('{0} Skonto bei Zahlung bis {1} (innerhalb von {2} Tagen): {3} Abzug, Zahlbetrag {4}.', values);
+    }
+    /** Skonto line under the payment terms of a document: the offer, or on a paid invoice what was deducted. */
+    function skontoLineHtml(inv) {
+      if (activePreviewKind !== 'invoice') return '';
+      let text = '';
+      if (!isPaidInvoiceDocument(inv)) text = skontoSentence(inv);
+      else if (RechlySkonto.skontoTaken(inv)) {
+        const taken = RechlySkonto.skontoTaken(inv);
+        text = DT('Mit Skonto bezahlt: {0} abgezogen, {1} erhalten.', [formatPdfAmount(taken), formatPdfAmount(invoiceDuePayable(inv) - taken)]);
+      }
+      return text ? `<br><span class="skonto-line">${esc(text)}</span>` : '';
+    }
+    /** Small line under the status: open Skonto period, or the amount deducted from the payment. */
+    function skontoStatusLine(inv) {
+      const taken = RechlySkonto.skontoTaken(inv);
+      if (taken) return `<span class="cell-sub">${T('{0} Skonto abgezogen', [money(taken)])}</span>`;
+      const skonto = normalizeInvoiceStatus(inv.status) === 'sent' ? RechlySkonto.invoiceSkonto(inv) : null;
+      return skonto && skonto.until >= localToday()
+        ? `<span class="cell-sub" title="${T('Zahlbetrag mit Skonto: {0}', [money(skonto.payable)])}">${T('Mit Skonto bis {0}', [dateLabel(skonto.until)])}</span>` : '';
+    }
+
+    let pendingPayment = null;
+    /** Asks for the day of the payment and whether the Skonto was deducted, then calls `save` with both. */
+    function openPaymentModal(inv, save) {
+      const skonto = RechlySkonto.invoiceSkonto(inv);
+      pendingPayment = { skonto, save };
+      document.getElementById('modal-payment-title').textContent = T('Zahlung zu {0} erfassen', [inv.invoice_number || T('Ohne Nummer')]);
+      document.getElementById('modal-payment-date').value = localToday();
+      const option = (value, label, amount, hint) => `<label class="payment-option"><input type="radio" name="payment-amount" value="${value}" ${value === 'full' ? 'checked' : ''} onchange="refreshPaymentModal()"><span class="payment-option-text"><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</span><strong>${money(amount)}</strong></label>`;
+      document.getElementById('modal-payment-options').innerHTML = option('full', T('Voller Betrag'), skonto.due, '')
+        + option('skonto', T('Mit {0} Skonto', [formatPercentLabel(skonto.percent)]), skonto.payable, T('{0} abgezogen, Frist bis {1}', [money(skonto.amount), dateLabel(skonto.until)]));
+      document.getElementById('modal-payment-save').disabled = false;
+      document.getElementById('modal-payment').style.display = 'flex';
+      refreshPaymentModal();
+      document.querySelector('#modal-payment-options input')?.focus();
+    }
+    function paymentModalWithSkonto() {
+      return document.querySelector('#modal-payment-options input:checked')?.value === 'skonto';
+    }
+    function refreshPaymentModal() {
+      if (!pendingPayment) return;
+      const { until } = pendingPayment.skonto;
+      const late = paymentModalWithSkonto() && document.getElementById('modal-payment-date').value > until;
+      const note = document.getElementById('modal-payment-late');
+      note.hidden = !late;
+      note.textContent = late ? T('Die Skontofrist endete am {0}. Sie können die Zahlung trotzdem so erfassen.', [dateLabel(until)]) : '';
+    }
+    async function submitPayment() {
+      const dateInput = document.getElementById('modal-payment-date');
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateInput.value)) {
+        dateInput.focus();
+        return showToast(T('Bitte geben Sie das Zahlungsdatum an.'), 'error');
+      }
+      const button = document.getElementById('modal-payment-save');
+      const { save } = pendingPayment;
+      const payment = { paid_at: dateInput.value, with_skonto: paymentModalWithSkonto() };
+      button.disabled = true;
+      try {
+        await save(payment);
+        closeModal('modal-payment');
+      } finally {
+        button.disabled = false;
+      }
     }
 
     let viewShownOnce = false;
@@ -518,6 +599,10 @@
     function signedGross(inv) {
       const gross = Number(inv?.total_gross) || 0;
       return inv?.document_type === 'credit_note' ? -Math.abs(gross) : gross;
+    }
+    /** Money that really arrived: a deducted Skonto is not part of it. */
+    function receivedGross(inv) {
+      return signedGross(inv) - RechlySkonto.skontoTaken(inv);
     }
     function isOverdue(inv) { return inv.document_type !== 'credit_note' && inv.status === 'sent' && inv.due_date && inv.due_date < localToday(); }
     function openInvoiceFilter(status) {
@@ -631,7 +716,7 @@
       const paid = invoices.filter(i => i.status === 'paid' || (i.document_type === 'credit_note' && i.status !== 'draft'));
       const open = invoices.filter(i => i.document_type !== 'credit_note' && i.status === 'sent');
       const overdue = invoices.filter(isOverdue);
-      const sum = list => list.reduce((n,i) => n + signedGross(i), 0);
+      const sum = list => list.reduce((n,i) => n + receivedGross(i), 0);
       const sumOpen = list => list.reduce((n,i) => n + invoiceDuePayable(i), 0);
       const recent = [...invoices].sort((a,b) => (b.created_at || 0) - (a.created_at || 0)).slice(0,5);
       const hour = new Date().getHours();
@@ -835,6 +920,8 @@
         status: 'draft',
         notes: source.notes || '',
         payment_terms: source.payment_terms || currentStore.company?.payment_terms_default || '',
+        skonto_percent: source.skonto_percent,
+        skonto_days: source.skonto_days,
         ...(typeof source.intro_text === 'string' ? { intro_text: source.intro_text } : {}),
         ...(source.purchase_order_ref ? { purchase_order_ref: source.purchase_order_ref } : {}),
         ...(source.project_ref ? { project_ref: source.project_ref } : {}),
@@ -939,6 +1026,8 @@
         status: 'draft',
         notes: tpl.notes || '',
         payment_terms: tpl.payment_terms || currentStore.company?.payment_terms_default || '',
+        skonto_percent: tpl.skonto_percent,
+        skonto_days: tpl.skonto_days,
         ...(typeof tpl.intro_text === 'string' ? { intro_text: tpl.intro_text } : {}),
         ...(tpl.purchase_order_ref ? { purchase_order_ref: tpl.purchase_order_ref } : {}),
         ...(tpl.project_ref ? { project_ref: tpl.project_ref } : {}),
@@ -975,6 +1064,7 @@
         const termsInput = document.getElementById('inv-terms');
         if (termsInput) termsInput.value = tpl.payment_terms;
       }
+      setSkontoFields(tpl.skonto_percent, tpl.skonto_days);
       if (typeof tpl.intro_text === 'string') {
         const introInput = document.getElementById('inv-intro');
         if (introInput) introInput.value = tpl.intro_text;
@@ -1043,6 +1133,12 @@
         }
       });
 
+      const skonto = checkSkontoFields();
+      if (skonto.problem) {
+        document.getElementById(skonto.fieldId)?.focus();
+        showToast(T(RechlySkonto.SKONTO_PROBLEM_MESSAGES[skonto.problem]), 'error');
+        return;
+      }
       const introInputEl = document.getElementById('inv-intro');
       const poRefTpl = document.getElementById('inv-po-ref')?.value.trim() || '';
       const projRefTpl = document.getElementById('inv-project-ref')?.value.trim() || '';
@@ -1054,6 +1150,7 @@
         client_id: clientId || null,
         items,
         payment_terms: document.getElementById('inv-terms')?.value || '',
+        ...(skonto.terms ? { skonto_percent: skonto.terms.percent, skonto_days: skonto.terms.days } : {}),
         ...(introInputEl ? { intro_text: introInputEl.value.replace(/\r\n?/g, '\n').trim() } : {}),
         ...(poRefTpl ? { purchase_order_ref: poRefTpl } : {}),
         ...(projRefTpl ? { project_ref: projRefTpl } : {}),
@@ -1191,7 +1288,7 @@
       const total = invoices.reduce((n, i) => n + signedGross(i), 0);
       return `<p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}${invoices.length > 1 ? ` <span class="result-sum">${T('Summe {0}', [money(total)])}</span>` : ''}</p>
         <div class="table-scroll"><table><thead><tr>${sortTh('invoices', 'number', T('Rechnung / Kunde'))}${sortTh('invoices', 'date', T('Datum'), 'col-issue', 'desc')}${sortTh('invoices', 'due', T('Fällig'))}${sortTh('invoices', 'amount', T('Betrag'), 'numeric', 'desc')}${sortTh('invoices', 'status', T('Status'))}<th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr class="row-link" data-open="invoice:${esc(i.id)}"><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">${icon(all.length ? 'search' : 'receipt')}</div><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn ${all.length ? 'btn-secondary' : 'btn-primary'}" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        ${invoices.map(i=>`<tr class="row-link" data-open="invoice:${esc(i.id)}"><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}${skontoStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">${icon(all.length ? 'search' : 'receipt')}</div><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn ${all.length ? 'btn-secondary' : 'btn-primary'}" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
         </tbody></table></div>`;
     }
     function renderInvoicesView(container) {
@@ -1246,6 +1343,8 @@
       const deliveryDateValue = inv ? (inv.delivery_date || '') : (prefill?.delivery_date || '');
       const deliveryUntilValue = inv ? (inv.delivery_date_until || '') : (prefill?.delivery_date_until || '');
       const termsValue = inv ? (inv.payment_terms || '') : (prefill?.payment_terms || (currentStore.company.payment_terms_default || 'Zahlbar innerhalb von 14 Tagen ohne Abzug.'));
+      const skontoPercentValue = String((inv || prefill)?.skonto_percent ?? '').replace('.', ',');
+      const skontoDaysValue = (inv || prefill)?.skonto_days ?? '';
       // New invoices: due date from the payment term (Einstellungen → Rechnungsdesign), and it follows the
       // invoice date until the user picks one. Offers stay valid for 30 days.
       const dueIsAuto = !inv && !isOffer && !prefill?.due_date_manual;
@@ -1367,11 +1466,11 @@
             </div>
             <div class="form-group">
               <label>${isOffer ? T('Angebotsdatum') : T('Rechnungsdatum')}</label>
-              <input type="date" id="inv-date" value="${issueDateValue}" onchange="refreshAutoDueDate()">
+              <input type="date" id="inv-date" value="${issueDateValue}" onchange="refreshAutoDueDate(); calculateTotals()">
             </div>
             <div class="form-group">
               <label>${isOffer ? T('Gültig bis') : T('Fälligkeitsdatum')}</label>
-              <input type="date" id="inv-due" value="${dueValue || ''}" data-auto="${dueIsAuto ? '1' : ''}" oninput="this.dataset.auto = ''">
+              <input type="date" id="inv-due" value="${dueValue || ''}" data-auto="${dueIsAuto ? '1' : ''}" oninput="this.dataset.auto = ''; calculateTotals()">
             </div>
             ${!isOffer ? `
             <div class="form-group">
@@ -1555,8 +1654,25 @@
 
           <div class="form-group" style="margin-top:16px;">
             <label>${T('Zahlungsbedingungen')}</label>
-            <textarea id="inv-terms" rows="2" oninput="refreshAutoDueDate()">${esc(termsValue)}</textarea>
+            <textarea id="inv-terms" rows="2" oninput="refreshAutoDueDate(); calculateTotals()">${esc(termsValue)}</textarea>
           </div>
+
+          ${!isOffer ? `
+          <fieldset class="skonto-fields" id="inv-skonto-section"${invDocType === 'credit_note' ? ' hidden' : ''}>
+            <legend>${T('Skonto (optional)')}</legend>
+            <div class="skonto-inputs">
+              <div class="form-group">
+                <label for="inv-skonto-percent">${T('Prozentsatz (%)')}</label>
+                <input type="text" inputmode="decimal" id="inv-skonto-percent" value="${esc(skontoPercentValue)}" placeholder="${T('z. B. 2')}" aria-describedby="inv-skonto-hint" oninput="calculateTotals()">
+              </div>
+              <div class="form-group">
+                <label for="inv-skonto-days">${T('Frist ab Rechnungsdatum (Tage)')}</label>
+                <input type="text" inputmode="numeric" id="inv-skonto-days" value="${esc(skontoDaysValue)}" placeholder="${T('z. B. 10')}" aria-describedby="inv-skonto-hint" oninput="calculateTotals()">
+              </div>
+            </div>
+            <p id="inv-skonto-hint" class="price-mode-hint" role="status">${T('Rabatt für schnelle Zahlung. Leer lassen, wenn Sie kein Skonto geben.')}</p>
+            <p id="inv-skonto-double" class="price-mode-hint skonto-warning" hidden>${T('In den Zahlungsbedingungen steht ebenfalls ein Skonto. Bitte nehmen Sie es dort heraus, damit es nur einmal auf der Rechnung steht.')}</p>
+          </fieldset>` : ''}
 
           ${!isOffer ? `
           <details id="inv-prepayments-section" ${initialPrepayments.length ? 'open' : ''} style="margin-top:14px; border:1px solid #e2e8f0; border-radius:8px; padding:10px 14px; background:#f8fafc;">
@@ -1930,6 +2046,8 @@
       const dateGroup = document.getElementById('inv-preceding-date-group');
       if (numGroup) numGroup.style.display = isCredit ? 'flex' : 'none';
       if (dateGroup) dateGroup.style.display = isCredit ? 'flex' : 'none';
+      const skontoSection = document.getElementById('inv-skonto-section');
+      if (skontoSection) skontoSection.hidden = isCredit;
       if (!editingInvoiceId) {
         const numInput = document.getElementById('inv-num');
         if (numInput) {
@@ -1983,6 +2101,46 @@
       return result;
     }
 
+    // An entered 0 means the same as an empty field: no Skonto.
+    function readSkontoField(id) {
+      const raw = document.getElementById(id)?.value?.trim();
+      const value = raw ? parseDecimalInput(raw) : null;
+      return value === 0 ? null : value;
+    }
+    /** Skonto as entered in the editor; none for offers and credit notes. `fieldId`: the field to correct. */
+    function checkSkontoFields() {
+      if (editorDocType !== 'invoice' || document.getElementById('inv-doc-type')?.value === 'credit_note') return { terms: null, problem: null };
+      const percent = readSkontoField('inv-skonto-percent');
+      const result = RechlySkonto.checkSkonto({
+        percent,
+        days: readSkontoField('inv-skonto-days'),
+        issueDate: document.getElementById('inv-date')?.value,
+        dueDate: document.getElementById('inv-due')?.value,
+      });
+      const percentWrong = result.problem === 'percent' || (result.problem === 'incomplete' && percent === null);
+      return { ...result, fieldId: percentWrong ? 'inv-skonto-percent' : 'inv-skonto-days' };
+    }
+    function setSkontoFields(percent, days) {
+      const percentInput = document.getElementById('inv-skonto-percent');
+      const daysInput = document.getElementById('inv-skonto-days');
+      if (percentInput) percentInput.value = String(percent ?? '').replace('.', ',');
+      if (daysInput) daysInput.value = String(days ?? '');
+    }
+    /** Shows the sentence exactly as it is printed, or what is wrong with the entered values. */
+    function refreshSkontoHint(totalGross, prepayments) {
+      const hint = document.getElementById('inv-skonto-hint');
+      if (!hint) return;
+      const { terms, problem } = checkSkontoFields();
+      const sentence = terms && skontoSentence({
+        issue_date: document.getElementById('inv-date')?.value, total_gross: totalGross, prepayments, skonto_percent: terms.percent, skonto_days: terms.days,
+      });
+      hint.classList.toggle('skonto-error', Boolean(problem) && problem !== 'incomplete');
+      hint.textContent = problem
+        ? T(RechlySkonto.SKONTO_PROBLEM_MESSAGES[problem])
+        : sentence ? `${T('So steht es auf der Rechnung:')} ${sentence}` : T('Rabatt für schnelle Zahlung. Leer lassen, wenn Sie kein Skonto geben.');
+      document.getElementById('inv-skonto-double').hidden = !/skonto/i.test(document.getElementById('inv-terms')?.value || '');
+    }
+
     function calculateTotals() {
       const roundCents = n => {
         const r = Math.round((n + Number.EPSILON) * 100) / 100;
@@ -2013,6 +2171,7 @@
           : '';
         el.innerHTML = `${T('Gesamt Netto:')} <b>${money(subtotal)}</b> ${T('| MwSt:')} <b>${money(totalVat)}</b> ${T('| Brutto:')} <b style="color:#0f172a; font-size:16px;">${money(gross)}</b>${prepaidInfo}`;
       }
+      refreshSkontoHint(gross, prepayments);
       return { subtotal, totalVat, totalGross: gross, totalPrepaid, duePayable };
     }
 
@@ -2043,6 +2202,15 @@
         if (parsed.payment_terms) {
           document.getElementById('inv-terms').value = parsed.payment_terms;
         }
+        if (parsed.skonto_percent) {
+          if (editorDocType === 'invoice') setSkontoFields(parsed.skonto_percent, parsed.skonto_days);
+          else {
+            // Offers have no Skonto fields: it stays part of the terms.
+            const percent = formatPercentLabel(parsed.skonto_percent);
+            const terms = document.getElementById('inv-terms');
+            terms.value = `${terms.value} ${parsed.skonto_days ? `${percent} Skonto bei Zahlung innerhalb von ${parsed.skonto_days} Tagen.` : `${percent} Skonto.`}`.trim();
+          }
+        }
         if (parsed.items && parsed.items.length > 0) {
           const tbody = document.getElementById('inv-items-body');
           tbody.innerHTML = '';
@@ -2050,6 +2218,7 @@
             addInvoiceItemRow(it.description, it.quantity, it.unit_of_measure, it.price, it.tax_rate_percent);
           });
         }
+        calculateTotals();
         showToast(T('Entwurf generiert via {0}', [res.model || 'KI']));
       } catch (err) {
         alert(T('Fehler bei der Schnellerfassung: ') + err.message);
@@ -2124,6 +2293,10 @@
         if (totals.totalPrepaid > totals.totalGross) {
           return { message: T('Die Summe der Anzahlungen darf den Bruttobetrag nicht übersteigen.') };
         }
+        const skonto = checkSkontoFields();
+        if (skonto.problem) {
+          return { element: document.getElementById(skonto.fieldId), message: T(RechlySkonto.SKONTO_PROBLEM_MESSAGES[skonto.problem]) };
+        }
       }
       const introEl = document.getElementById('inv-intro');
       if (introEl && introEl.value.replace(/\r\n?/g, '\n').trim().length > MAX_INTRO_TEXT_LENGTH) {
@@ -2146,7 +2319,8 @@
     }
 
     let savingDocument = false;
-    async function saveNewInvoice() {
+    /** `payment` comes from the payment window when an invoice with Skonto is saved as paid. */
+    async function saveNewInvoice(payment) {
       if (savingDocument) return;
       const invalid = validateDocumentEditor();
       if (invalid) { showToast(invalid.message, 'error'); invalid.element?.focus(); return; }
@@ -2268,6 +2442,9 @@
           invoiceData.delivery_note_ref = document.getElementById('inv-delivery-note-ref')?.value.trim() || '';
           invoiceData.reverse_charge = editorReverseCharge;
           if (editorReverseCharge) invoiceData.price_mode = 'net';
+          const { terms } = checkSkontoFields();
+          invoiceData.skonto_percent = terms ? terms.percent : null;
+          invoiceData.skonto_days = terms ? terms.days : null;
         }
 
         if (editorDocType === 'offer') {
@@ -2300,9 +2477,16 @@
         }
 
         const previousStatus = editingInvoiceId ? normalizeInvoiceStatus((currentStore.invoices || []).find(i => i.id === editingInvoiceId)?.status) : 'draft';
-        if (previousStatus === 'draft' && invoiceData.status !== 'draft') {
+        if (!payment && previousStatus === 'draft' && invoiceData.status !== 'draft') {
           const limitWarning = smallBusinessCrossingWarning({ ...invoiceData, id: editingInvoiceId || undefined });
           if (limitWarning && !confirm(`${limitWarning}\n\n${T('Trotzdem speichern?')}`)) return;
+        }
+        if (previousStatus !== 'paid' && invoiceData.status === 'paid' && RechlySkonto.invoiceSkonto(invoiceData)) {
+          if (!payment) {
+            openPaymentModal(invoiceData, details => saveNewInvoice(details));
+            return;
+          }
+          Object.assign(invoiceData, payment);
         }
 
         if (editingInvoiceId) {
@@ -2995,8 +3179,8 @@ ${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_id
                     ${printLabels.isCreditNote ? `
                     <b>${DT('Gutschriftshinweis:')}</b> ${paymentTermsText}<br>
                     ${DT('Der Gutschriftbetrag wird Ihrem Kundenkonto gutgeschrieben bzw. erstattet.')}` : isPaid ? `
-                    <b>${DT('Zahlungshinweis:')}</b> ${esc(paidInvoiceNote(inv, comp))}` : printLabels.showDelivery ? `
-                    <b>${DT('Zahlungshinweis:')}</b> ${paymentTermsText}<br>
+                    <b>${DT('Zahlungshinweis:')}</b> ${esc(paidInvoiceNote(inv, comp))}${skontoLineHtml(inv)}` : printLabels.showDelivery ? `
+                    <b>${DT('Zahlungshinweis:')}</b> ${paymentTermsText}${skontoLineHtml(inv)}<br>
                     ${DT('Bitte überweisen Sie den')} ${invoiceTotalPrepaid(inv) > 0 ? DT('offenen Restbetrag') : DT('Gesamtbetrag')} ${DT('unter Angabe der Rechnungsnummer')} <b>${invNum}</b> ${DT('auf das unten genannte Konto.')}` : `
                     <b>${DT('Gültigkeit:')}</b> ${DT('Dieses Angebot ist gültig bis')} <b>${esc(dateLabel(inv.due_date))}</b>.<br>
                     <b>${DT('Zahlungsbedingungen:')}</b> ${paymentTermsText}`}
@@ -3134,7 +3318,7 @@ ${classicFooterHtml(comp)}        </div>
           <!-- Payment & Banking Box -->
           <div style="background: ${RechlyDocStyle.accentShade(comp, 8, '#eff6ff')}; border: 1px solid ${RechlyDocStyle.accentShade(comp, 30, '#bfdbfe')}; border-radius: 8px; padding: 14px 16px; margin-bottom: 30px; font-size: 9pt; color: ${RechlyDocStyle.accentShade(comp, 70, '#1e3a8a', '#000000')};">
             <div style="font-weight: 700; margin-bottom: 4px;">${isPaid ? DT('💳 Zahlung & Bankverbindung') : printLabels.paymentBox}</div>
-            <div style="margin-bottom: 6px;">${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}</div>
+            <div style="margin-bottom: 6px;">${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}${skontoLineHtml(inv)}</div>
             <div style="display: flex; gap: 20px; font-size: 8.5pt; font-family: monospace;">
               <span>IBAN: <b>${esc(comp.bank_iban || '-')}</b></span>
               <span>BIC: <b>${esc(comp.bank_bic || '-')}</b></span>
@@ -3254,7 +3438,7 @@ ${classicFooterHtml(comp)}        </div>
 
           <!-- Minimal Notes -->
           <div style="margin-bottom: 45px; font-size: 9pt; color: #64748b; line-height: 1.6;">
-            ${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}<br>
+            ${isPaid ? esc(paidInvoiceNote(inv, comp)) : paymentTermsText}${skontoLineHtml(inv)}<br>
             ${DT('Bank:')} <b>${esc(comp.bank_name || '-')}</b> • IBAN: <b>${esc(comp.bank_iban || '-')}</b> • BIC: <b>${esc(comp.bank_bic || '-')}</b>
           </div>
 
@@ -4713,6 +4897,7 @@ ${classicFooterHtml(letterComp)}
         <div class="card tax-note">
           <b>${T('Werte für ELSTER')}</b>
           <p>${T('Die Kennzahlen (KZ) entsprechen den Feldern der Umsatzsteuer-Voranmeldung in ELSTER. Rechly übermittelt nichts an das Finanzamt. Bitte prüfen Sie die Werte vor der Übernahme, im Zweifel mit Ihrer Steuerberatung. Keine Steuerberatung.')}</p>
+          ${invoices.some(inv => RechlySkonto.skontoTaken(inv)) ? `<p>${T('Abgezogenes Skonto mindert Umsatz und Umsatzsteuer im Zeitraum der Zahlung.')}</p>` : ''}
         </div>`;
     }
 
@@ -6686,6 +6871,7 @@ ${classicFooterHtml(letterComp)}
       if (id === 'modal-client') editingClientId = null;
       if (id === 'modal-product') editingProductId = null;
       if (id === 'modal-expense') editingExpenseId = null;
+      if (id === 'modal-payment') pendingPayment = null;
       const el = document.getElementById(id);
       if (el) el.style.display = 'none';
     }

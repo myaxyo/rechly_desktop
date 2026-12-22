@@ -311,7 +311,12 @@ test("Ollama draft request turns thinking off and uses the JSON answer", async (
     const discount = await parseInvoiceDraft("2 Stunden Webdesign, zahlbar in 14 Tagen mit 2% Skonto", [], false, {
       active_provider: "ollama", ollama_host: host, ollama_model: "jonprompter/rechly-v6-2b",
     });
-    assert.equal(discount.parsed.payment_terms, "Zahlbar innerhalb von 14 Tagen. 2 % Skonto.", "an agreed discount is never lost");
+    const { payment_terms, due_days, skonto_percent, skonto_days } = discount.parsed;
+    assert.deepEqual(
+      { payment_terms, due_days, skonto_percent, skonto_days },
+      { payment_terms: "Zahlbar innerhalb von 14 Tagen.", due_days: 14, skonto_percent: 2, skonto_days: 14 },
+      "an agreed discount is never lost: it goes into its own fields",
+    );
   } finally {
     server.close();
   }

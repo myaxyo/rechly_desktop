@@ -1,4 +1,5 @@
 import { T } from "./i18n";
+import { parsePaymentAgreement } from "./skonto";
 /**
  * Rechly Desktop AI Engine
  * Supports:
@@ -37,7 +38,11 @@ export interface ParsedDraft {
     client_id: string | null;
     client_name: string | null;
     due_days: number;
+    /** Without a Skonto, which has its own fields. */
     payment_terms: string;
+    skonto_percent: number | null;
+    /** null when the user named a percentage but no days: they are asked for, never made up. */
+    skonto_days: number | null;
     items: DraftItem[];
 }
 
@@ -457,7 +462,7 @@ Antworte AUSSCHLIESSLICH im validen JSON-Format:
   "client_id": "Passende ID oder null",
   "client_name": "Erkannter Kundenname oder null",
   "due_days": 14,
-  "payment_terms": "Zahlungsbedingungen (z.B. Skonto) oder null",
+  "payment_terms": "Zahlungsbedingungen ohne Skonto oder null",
   "items": [
     {
       "description": "Präzise deutsche Leistungsbezeichnung",
@@ -628,19 +633,8 @@ function parseInvoiceDraftHeuristic(
         }
     }
 
-    let dueDays = 14;
-    const dueMatch = text.match(
-        /(?:zahlbar\s+in|zahlungsziel|innerhalb\s+von|fällig\s+in)\s+(\d{1,3})\s*tagen?/i
-    );
-    if (dueMatch && dueMatch[1]) {
-        dueDays = parseInt(dueMatch[1], 10);
-    }
-
-    let paymentTerms = `Zahlbar innerhalb von ${dueDays} Tagen ohne Abzug.`;
-    const skontoMatch = text.match(/(\d+(?:[.,]\d+)?)\s*%\s*skonto/i);
-    if (skontoMatch && skontoMatch[1]) {
-        paymentTerms = `Zahlbar innerhalb von ${dueDays} Tagen. ${skontoMatch[1]}% Skonto bei Zahlung innerhalb von 7 Tagen.`;
-    }
+    const agreement = parsePaymentAgreement(text);
+    const dueDays = agreement.dueDays ?? 14;
 
     const segments = text
         .replace(/^(?:rechnung\s+an|kunde|für)\s+[^:,;]+[:,;]\s*/i, "")
@@ -709,16 +703,28 @@ function parseInvoiceDraftHeuristic(
         client_id: matchedClientId,
         client_name: matchedClientName,
         due_days: dueDays,
-        payment_terms: paymentTerms,
+        payment_terms: `Zahlbar innerhalb von ${dueDays} Tagen${agreement.skonto ? "" : " ohne Abzug"}.`,
+        skonto_percent: agreement.skonto?.percent ?? null,
+        skonto_days: agreement.skonto?.days ?? null,
         items,
     };
 }
 
-/** Small models sometimes drop an agreed discount and write "ohne Abzug" instead. */
-function keepSkonto(promptText: string, terms: string, dueDays: number): string {
-    const percent = promptText.match(/(\d+(?:[.,]\d+)?)\s*(?:%|prozent)\s*skonto/i)?.[1];
-    if (!percent || /skonto/i.test(terms)) return terms;
-    return `Zahlbar innerhalb von ${dueDays} Tagen. ${percent} % Skonto.`;
+/**
+ * Payment term and Skonto of a draft. Models drop or garble an agreed Skonto,
+ * so it is read from the user's own words. If one is found there, wording of
+ * the model that repeats or denies it ("ohne Abzug") is replaced.
+ */
+function draftPaymentTerms(promptText: string, draft: LlmDraft, heuristic: ParsedDraft): Pick<ParsedDraft, "due_days" | "payment_terms" | "skonto_percent" | "skonto_days"> {
+    const { skonto_percent, skonto_days } = heuristic;
+    const terms = draft.payment_terms;
+    const own = skonto_percent !== null && (!terms || /skonto|ohne\s+abzug/i.test(terms));
+    return {
+        due_days: (own && parsePaymentAgreement(promptText).dueDays) || draft.due_days || heuristic.due_days,
+        payment_terms: own || !terms ? heuristic.payment_terms : terms,
+        skonto_percent,
+        skonto_days,
+    };
 }
 
 // ─── 5. Unified Dispatcher ────────────────────────────────────────────────────
@@ -769,8 +775,7 @@ export async function parseInvoiceDraft(
                 parsed: {
                     client_id: result.parsed.client_id || heuristic.client_id,
                     client_name: result.parsed.client_name || heuristic.client_name,
-                    due_days: result.parsed.due_days || heuristic.due_days,
-                    payment_terms: keepSkonto(promptText, result.parsed.payment_terms || heuristic.payment_terms, heuristic.due_days),
+                    ...draftPaymentTerms(promptText, result.parsed, heuristic),
                     items:
                         Array.isArray(result.parsed.items) && result.parsed.items.length > 0
                             ? result.parsed.items

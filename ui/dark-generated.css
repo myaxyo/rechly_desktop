@@ -1672,6 +1672,42 @@
   color: hsl(215.4 16.3% 68%);
 }
 
+:where(html[data-theme="dark"]) .skonto-fields:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  border: 0;
+}
+
+:where(html[data-theme="dark"]) .skonto-fields legend:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  color: hsl(215.3 25% 73.3%);
+}
+
+:where(html[data-theme="dark"]) .price-mode-hint.skonto-error:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  color: hsl(0 70% 68%);
+}
+
+:where(html[data-theme="dark"]) .price-mode-hint.skonto-warning:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  color: hsl(26 70% 68%);
+}
+
+:where(html[data-theme="dark"]) .payment-intro:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  color: hsl(215.3 19.3% 68%);
+}
+
+:where(html[data-theme="dark"]) .payment-option:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  border: 1px solid var(--border, hsl(214.3 30% 24%));
+}
+
+:where(html[data-theme="dark"]) .payment-option:has(input:checked):where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  border-color: var(--primary, #2563eb);
+}
+
+:where(html[data-theme="dark"]) .payment-option:focus-within:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  outline: 2px solid var(--border-focus, #2563eb);
+}
+
+:where(html[data-theme="dark"]) .payment-option-text small:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  color: hsl(215.4 16.3% 68%);
+}
+
 :where(html[data-theme="dark"]) .ku-title:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
   color: hsl(222.2 47.4% 88.8%);
 }

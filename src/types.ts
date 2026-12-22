@@ -120,6 +120,11 @@ export interface Invoice {
     status?: string;
     /** Date (YYYY-MM-DD) the invoice was marked paid; only kept while status is "paid". */
     paid_at?: string;
+    /** Skonto: percentage and days from the invoice date. Both or none; never on credit notes. */
+    skonto_percent?: number;
+    skonto_days?: number;
+    /** Amount the customer deducted as Skonto; only kept while status is "paid". */
+    skonto_taken?: number;
     notes?: string;
     payment_terms?: string;
     intro_text?: string;
@@ -149,6 +154,8 @@ export interface InvoiceTemplate {
     items: InvoiceItem[];
     notes?: string;
     payment_terms?: string;
+    skonto_percent?: number;
+    skonto_days?: number;
     intro_text?: string;
     purchase_order_ref?: string;
     project_ref?: string;

@@ -39,6 +39,7 @@ import { isReadableAccent, normalizeHexColor, normalizePaymentDays } from "./doc
 import { localIsoDate, localIsoDateInDays } from "./localDate";
 import { validateDunningNotices } from "./dunning";
 import { lineAmounts } from "./priceMode";
+import { cleanSkontoFields } from "./skonto";
 
 export type MigrationEntityType =
     | "clients"
@@ -315,6 +316,10 @@ export interface NormalizedMigrationInvoice {
     prepayments?: InvoicePrepayment[];
     /** Payment reminders (Rechly backups only). */
     dunning_notices?: DunningNotice[];
+    /** Skonto granted, and the amount deducted from the payment (Rechly backups only). */
+    skonto_percent?: number;
+    skonto_days?: number;
+    skonto_taken?: number;
     /** "gross" when prices were entered including VAT (Rechly backups only). */
     price_mode?: PriceMode;
     items: NormalizedMigrationInvoiceItem[];
@@ -3129,6 +3134,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.preceding_invoice_date ? { preceding_invoice_date: inv.preceding_invoice_date } : {}),
             ...(inv.prepayments?.length ? { prepayments: inv.prepayments } : {}),
             ...(inv.dunning_notices?.length ? { dunning_notices: inv.dunning_notices } : {}),
+            ...cleanSkontoFields(inv, inv.status === "paid"),
             ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
         };
@@ -3639,6 +3645,7 @@ export function executeMigrationImport(
                     return {};
                 }
             })(),
+            ...cleanSkontoFields(inv, toDesktopInvoiceStatus(inv.status) === "paid"),
             ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
             subtotal: finiteNum(inv.subtotal, 0),

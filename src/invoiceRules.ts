@@ -42,21 +42,25 @@ export const STATUS_LOCKED_MESSAGE =
 
 /** Fields that may change on an issued invoice. Everything else stays as issued. */
 const ISSUED_EDITABLE_FIELDS = new Set(["status", "updated_at", "id"]);
+/** Details of a payment, accepted together with the change to "paid". */
+const PAYMENT_FIELDS = new Set(["paid_at", "with_skonto"]);
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
  * Checks an update before it is applied. Drafts may change freely (apart from the status
- * rules); issued invoices only accept a status change. Repeating an unchanged value is fine.
+ * rules); issued invoices only accept a status change, with the payment details when they
+ * become paid. Repeating an unchanged value is fine.
  */
-export function assertInvoiceUpdateAllowed(existing: Invoice, patch: Partial<Invoice>): void {
+export function assertInvoiceUpdateAllowed(existing: Invoice, patch: Partial<Invoice> & { with_skonto?: boolean }): void {
     if (patch.status !== undefined && !canChangeInvoiceStatus(existing.status, patch.status)) {
         throw new Error(T(STATUS_LOCKED_MESSAGE));
     }
     if (!isInvoiceLocked(existing)) return;
+    const becomesPaid = patch.status === "paid" && normalizeInvoiceStatus(existing.status) !== "paid";
     const record = existing as unknown as Record<string, unknown>;
     for (const [key, value] of Object.entries(patch)) {
-        if (ISSUED_EDITABLE_FIELDS.has(key)) continue;
+        if (ISSUED_EDITABLE_FIELDS.has(key) || (becomesPaid && PAYMENT_FIELDS.has(key))) continue;
         if (!same(value, record[key])) throw new Error(T(LOCKED_INVOICE_MESSAGE));
     }
 }
