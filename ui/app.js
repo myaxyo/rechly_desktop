@@ -107,6 +107,8 @@
     let editorPriceMode = 'net';
     /** § 13b UStG switch of the invoice editor (invoices only, never with § 19). */
     let editorReverseCharge = false;
+    /** Why lines of the invoice in the editor carry 0 % MwSt. (null = not chosen yet). */
+    let editorZeroVat = null;
     let editingClientId = null;
     let editingProductId = null;
     let editingExpenseId = null;
@@ -789,6 +791,7 @@
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
         ...(source.delivery_note_ref ? { delivery_note_ref: source.delivery_note_ref } : {}),
         ...(source.reverse_charge === true ? { reverse_charge: true } : {}),
+        ...(source.e_invoice?.zero_vat ? { zero_vat: source.e_invoice.zero_vat } : {}),
         price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
@@ -841,6 +844,7 @@
         ...(source.contract_ref ? { contract_ref: source.contract_ref } : {}),
         ...(source.buyer_reference ? { buyer_reference: source.buyer_reference } : {}),
         ...(source.reverse_charge === true ? { reverse_charge: true } : {}),
+        ...(source.e_invoice?.zero_vat ? { zero_vat: source.e_invoice.zero_vat } : {}),
         price_mode: RechlyPrice.normalizePriceMode(source.price_mode),
         items: (source.items || []).map(it => ({
           description: it.description || '',
@@ -1232,6 +1236,7 @@
       editorReverseCharge = !isOffer && !currentStore.company?.is_small_business
         && Boolean(inv ? inv.reverse_charge : prefill?.reverse_charge);
       if (editorReverseCharge) editorPriceMode = 'net';
+      editorZeroVat = isOffer ? null : ((inv ? inv.e_invoice?.zero_vat : prefill?.zero_vat) || null);
       const docLabel = isOffer ? T('Angebot') : T('Rechnung');
       const backView = isOffer ? 'offers' : 'invoices';
       const year = new Date().getFullYear();
@@ -1524,6 +1529,7 @@
           </table>
           <p id="reverse-charge-hint" class="price-mode-hint"${editorReverseCharge ? '' : ' hidden'}>${T('Steuerschuldnerschaft des Leistungsempfängers: Alle Positionen werden mit 0 % MwSt. berechnet, Preise sind Nettopreise. Die Rechnung enthält den Pflichthinweis nach § 13b UStG. Für die E-Rechnung (XRechnung/ZUGFeRD) braucht der Kunde eine USt-IdNr.')}</p>
           <p id="price-mode-hint" class="price-mode-hint"${editorPriceMode === 'gross' ? '' : ' hidden'}>${T('Sie geben Endpreise inklusive MwSt. ein. Netto und MwSt. werden daraus berechnet; die E-Rechnung (XRechnung/ZUGFeRD) enthält weiterhin Nettobeträge.')}</p>
+          ${isOffer || currentStore.company?.is_small_business ? '' : zeroVatBlockHtml()}
           <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-top:10px;">
             <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" onclick="addInvoiceItemRow()">${T('+ Freie Position')}</button>
@@ -1616,8 +1622,66 @@
         hasServicePeriod: Boolean(inv?.delivery_date || inv?.delivery_date_start || document.getElementById('inv-delivery')?.value),
         hasBuyerLeitwegOrVat: Boolean(liveClient?.leitweg_id || liveClient?.vat_id),
         reverseCharge: editorReverseCharge,
+        zeroVatNeeded: editorNeedsZeroVatReason(),
+        zeroVatReason: editorZeroVat?.reason,
         buyerVatId: liveClient?.vat_id,
       });
+    }
+
+    /** Reason for 0 % MwSt. below the positions; shown only while a line has 0 %. */
+    function zeroVatBlockHtml() {
+      const reason = editorZeroVat?.reason || '';
+      // § 13b UStG has its own switch above; imported invoices can still carry it as a reason.
+      const reasons = reason === 'reverse_charge' ? [reason, ...RechlyZeroVat.EDITOR_REASONS] : RechlyZeroVat.EDITOR_REASONS;
+      const options = reasons.map(value => `<option value="${value}"${value === reason ? ' selected' : ''}>${esc(T(RechlyZeroVat.reasonInfo(value).label))}</option>`).join('');
+      return `<div id="zero-vat-block" class="form-group zero-vat-block" hidden>
+            <label for="inv-zero-vat">${T('Grund für 0 % Umsatzsteuer')}</label>
+            <select id="inv-zero-vat" aria-describedby="zero-vat-help" onchange="setEditorZeroVatReason(this.value)">
+              <option value="">${T('Bitte auswählen')}</option>
+              ${options}
+            </select>
+            <p id="zero-vat-help" class="price-mode-hint">${esc(zeroVatHelpText())}</p>
+            <div class="form-group" id="zero-vat-note-group"${reason === 'exempt' ? '' : ' hidden'}>
+              <label for="inv-zero-vat-note">${T('Text auf der Rechnung')}</label>
+              <input type="text" id="inv-zero-vat-note" maxlength="${RechlyZeroVat.MAX_NOTE_LENGTH}" value="${esc(editorZeroVat?.note || '')}" placeholder="${esc(T('z. B. Steuerfrei nach § 4 Nr. 21 UStG'))}">
+            </div>
+          </div>`;
+    }
+    function zeroVatHelpText() {
+      const info = RechlyZeroVat.reasonInfo(editorZeroVat?.reason);
+      return info
+        ? T(info.help)
+        : T('Bestimmt die Steuerkategorie in der E-Rechnung und den Hinweis auf dem PDF. Im Zweifel bitte die Steuerberatung fragen. Für § 13b UStG den Schalter über den Positionen nutzen.');
+    }
+    /** True while the invoice in the editor has a 0 % line that needs a reason (not with § 13b or § 19 UStG). */
+    function editorNeedsZeroVatReason() {
+      if (editorDocType === 'offer' || editorReverseCharge || currentStore.company?.is_small_business) return false;
+      return [...document.querySelectorAll('#inv-items-body .item-vat')].some(input => {
+        // An emptied field is still being typed.
+        return String(input.value).trim() !== '' && parseDecimalInput(input.value) === 0;
+      });
+    }
+    function updateZeroVatBlock() {
+      const block = document.getElementById('zero-vat-block');
+      if (!block || block.hidden === !editorNeedsZeroVatReason()) return;
+      block.hidden = !block.hidden;
+      const editing = editingInvoiceId ? (currentStore.invoices || []).find(i => i.id === editingInvoiceId) : null;
+      refreshInvoiceCompliancePanel(editing, false);
+    }
+    function setEditorZeroVatReason(reason) {
+      editorZeroVat = RechlyZeroVat.isZeroVatReason(reason) ? { reason } : null;
+      const help = document.getElementById('zero-vat-help');
+      if (help) help.textContent = zeroVatHelpText();
+      const noteGroup = document.getElementById('zero-vat-note-group');
+      if (noteGroup) noteGroup.hidden = reason !== 'exempt';
+      const editing = editingInvoiceId ? (currentStore.invoices || []).find(i => i.id === editingInvoiceId) : null;
+      refreshInvoiceCompliancePanel(editing, false);
+    }
+    /** What is saved with the invoice: the reason only while a 0 % line needs it. */
+    function readEditorZeroVat() {
+      if (!editorZeroVat || !editorNeedsZeroVatReason()) return null;
+      const note = editorZeroVat.reason === 'exempt' ? (document.getElementById('inv-zero-vat-note')?.value.trim() || '') : '';
+      return { reason: editorZeroVat.reason, ...(note ? { note } : {}) };
     }
 
     const PRICE_MODE_PREF_KEY = 'rechly.priceMode';
@@ -2006,6 +2070,7 @@
       const prepayments = readPrepaymentsFromDom();
       const totalPrepaid = roundCents(prepayments.reduce((acc, p) => acc + (Number.isFinite(p.amount) && p.amount > 0 ? roundCents(p.amount) : 0), 0));
       const duePayable = roundCents(gross - totalPrepaid);
+      updateZeroVatBlock();
       const el = document.getElementById('inv-totals-display');
       if (el) {
         const prepaidInfo = totalPrepaid > 0
@@ -2107,6 +2172,9 @@
           return { element: vatEl, message: T('Der Steuersatz muss zwischen 0 und 100 liegen.') };
         }
       }
+      if (editorNeedsZeroVatReason() && !editorZeroVat) {
+        return { element: document.getElementById('inv-zero-vat'), message: T('Mindestens eine Position hat 0 %. Bitte den Grund auswählen.') };
+      }
       const totals = calculateTotals();
       if (totals.totalGross < 0) {
         return { message: T('Der Gesamtbetrag darf nicht negativ sein.') };
@@ -2143,6 +2211,12 @@
         if (/[\x00-\x1F\x7F]/.test(val)) return { element: el, message: T('{0} darf keine Steuerzeichen enthalten.', [label]) };
       }
       return null;
+    }
+
+    /** Export refused because a detail is missing: a hint for the user, not a failure. */
+    function isIncompleteEInvoiceError(message) {
+      const text = String(message);
+      return text.includes('BR-CO-26') || /^(E-Rechnung unvollständig|E-invoice incomplete)/.test(text);
     }
 
     let savingDocument = false;
@@ -2236,6 +2310,8 @@
               ...(delivGlnVal ? { identifier: validatePartyIdentifierInput(delivGlnVal, delivGlnScheme) } : {}),
             };
           }
+          const zeroVat = readEditorZeroVat();
+          if (zeroVat) builtEInvoice.zero_vat = zeroVat;
           if (Object.keys(builtEInvoice).length) invoiceEInvoice = builtEInvoice;
         }
         const docTypeSelected = editorDocType !== 'offer' ? (document.getElementById('inv-doc-type')?.value || 'invoice') : undefined;
@@ -2346,7 +2422,7 @@
       try {
         const res = await window.rechly.exportXRechnung(id);
         if (res?.success) showToast(T('XRechnung 3.0 XML erfolgreich gespeichert!'));
-        else if (res?.error) showToast(res.error, (String(res.error).includes('BR-CO-26') || String(res.error).includes('BR-AE-2')) ? 'warning' : 'error');
+        else if (res?.error) showToast(res.error, isIncompleteEInvoiceError(res.error) ? 'warning' : 'error');
       } catch (err) {
         showToast(err?.message || T('XRechnung-Export fehlgeschlagen.'), 'error');
       }
@@ -2364,7 +2440,7 @@
         if (res?.success) {
           showToast(T('ZUGFeRD 2.3 PDF (PDF/A-3) erfolgreich gespeichert!'));
         } else if (res?.error) {
-          showToast(res.error, (String(res.error).includes('BR-CO-26') || String(res.error).includes('BR-AE-2')) ? 'warning' : 'error');
+          showToast(res.error, isIncompleteEInvoiceError(res.error) ? 'warning' : 'error');
         }
       } catch (err) {
         showToast(err?.message || T('ZUGFeRD-Export fehlgeschlagen.'), 'error');
@@ -2780,6 +2856,21 @@
     function isReverseChargeDocument(inv, comp) {
       return activePreviewKind !== 'offer' && inv?.reverse_charge === true && !comp?.is_small_business;
     }
+    /** Why this invoice has 0 % lines; null on offers, with § 13b or § 19 UStG, and without a stored reason. */
+    function documentZeroVat(inv, comp) {
+      return activePreviewKind === 'offer' ? null : RechlyZeroVat.effectiveZeroVat(inv, comp);
+    }
+    /** Note under the VAT rows, e.g. "Steuerfreie innergemeinschaftliche Lieferung (…)". */
+    function zeroVatNoticeHtml(inv, comp, spacing) {
+      const notice = RechlyZeroVat.zeroVatNotice(documentZeroVat(inv, comp));
+      if (!notice) return '';
+      return `<div class="zero-vat-notice" style="font-size: 8.5pt; color: #334155; ${spacing} font-weight: 600;">${esc(notice.text || DT(notice.key))}</div>`;
+    }
+    /** Customer's VAT ID for templates that only print it when § 14a UStG asks for it. */
+    function requiredBuyerVatId(inv, comp, client) {
+      const needed = isReverseChargeDocument(inv, comp) || RechlyZeroVat.needsBuyerVatId(documentZeroVat(inv, comp));
+      return needed ? String(client?.vat_id || '').trim() : '';
+    }
     const REVERSE_CHARGE_NOTICE = 'Steuerschuldnerschaft des Leistungsempfängers gemäß § 13b UStG.';
     /** Space the pinned DIN 5008 footer needs, so page content never runs underneath it. */
     function classicFooterSpaceMm(lineCount) {
@@ -2981,7 +3072,7 @@ ${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_id
                       ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 6px;">
                         <span>${row.label}:</span>
                         <span style="font-weight: 600;">${formatPdfAmount(row.amount)}</span>
-                      </div>`).join('')}`}
+                      </div>`).join('')}${zeroVatNoticeHtml(inv, comp, 'margin-bottom: 6px;')}`}
                       <div style="display: flex; justify-content: space-between; font-size: 12.5pt; font-weight: 800; color: #0f172a; border-top: 2px solid #0f172a; border-bottom: 2px solid #0f172a; padding: 5px 0; margin-top: 6px;">
                         <span>${printLabels.total}</span>
                         <span>${formatPdfAmount(inv.total_gross || 0)}</span>
@@ -3056,6 +3147,7 @@ ${classicFooterHtml(comp)}        </div>
                 ${esc(client.address_line1 || '')}<br>
                 ${esc(client.postal_code || '')} ${esc(client.city || '')}
                 ${formatForeignCountry(client.country) ? `<br>${esc(formatForeignCountry(client.country))}` : ''}
+                ${requiredBuyerVatId(inv, comp, client) ? `<br><span style="font-size:8pt; color:#64748b;">${DT('USt-IdNr.:')} ${esc(requiredBuyerVatId(inv, comp, client))}</span>` : ''}
                 ${buyerIdText ? `<br><span style="font-size:8pt; color:#64748b;">${esc(buyerIdText)}</span>` : ''}
                 ${client.leitweg_id ? `<br><span style="font-size:8pt; color:#64748b;">Leitweg-ID: ${esc(client.leitweg_id)}</span>` : ''}
                 ${deliveryText ? `<br><span style="font-size:8pt; color:#475569;"><b>${DT('Lieferort:')}</b> ${esc(deliveryText)}</span>` : ''}
@@ -3122,7 +3214,7 @@ ${classicFooterHtml(comp)}        </div>
               ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9.5pt; color: #475569; margin-bottom: 8px;">
                 <span>${row.label}:</span>
                 <span style="font-weight: 600;">${formatPdfAmount(row.amount)}</span>
-              </div>`).join('')}`}
+              </div>`).join('')}${zeroVatNoticeHtml(inv, comp, 'margin-bottom: 8px;')}`}
               <div style="display: flex; justify-content: space-between; align-items: center; background: ${docAccent(comp)}; color: #ffffff; padding: 10px 12px; border-radius: 6px; margin-top: 6px;">
                 <span style="font-size: 10pt; font-weight: 700;">${printLabels.isCreditNote ? DT('Gutschriftbetrag (Brutto):') : DT('Gesamtbetrag (Brutto):')}</span>
                 <span style="font-size: 13pt; font-weight: 800;">${formatPdfAmount(inv.total_gross || 0)}</span>
@@ -3193,6 +3285,7 @@ ${classicFooterHtml(comp)}        </div>
               ${client.contact_person ? `<div style="color: #64748b; font-size: 8.5pt;">${esc(client.contact_person)}</div>` : ''}
               <div style="color: #64748b; font-size: 8.5pt;">${esc(client.city || '')}</div>
               ${formatForeignCountry(client.country) ? `<div style="color: #64748b; font-size: 8.5pt;">${esc(formatForeignCountry(client.country))}</div>` : ''}
+              ${requiredBuyerVatId(inv, comp, client) ? `<div style="color: #64748b; font-size: 7.5pt;">${DT('USt-IdNr.:')} ${esc(requiredBuyerVatId(inv, comp, client))}</div>` : ''}
               ${buyerIdText ? `<div style="color: #94a3b8; font-size: 7.5pt;">${esc(buyerIdText)}</div>` : ''}
               ${client.leitweg_id ? `<div style="color: #94a3b8; font-size: 7.5pt;">Leitweg-ID: ${esc(client.leitweg_id)}</div>` : ''}
             </div>
@@ -3243,7 +3336,7 @@ ${classicFooterHtml(comp)}        </div>
               ${vatTotalsEntries(inv, comp).map(row => `<div style="display: flex; justify-content: space-between; font-size: 9pt; color: #64748b; padding: 4px 0;">
                 <span>${row.label}</span>
                 <span style="color: #0f172a;">${formatPdfAmount(row.amount)}</span>
-              </div>`).join('')}`}
+              </div>`).join('')}${zeroVatNoticeHtml(inv, comp, 'padding: 4px 0;')}`}
               <div style="display: flex; justify-content: space-between; font-size: 14pt; font-weight: 600; color: #0f172a; border-top: 1px solid #0f172a; padding: 10px 0 0 0; margin-top: 6px;">
                 <span>${printLabels.isCreditNote ? DT('Gutschrift') : DT('Gesamt')}</span>
                 <span>${formatPdfAmount(inv.total_gross || 0)}</span>
