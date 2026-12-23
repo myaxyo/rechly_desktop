@@ -28,6 +28,7 @@
   <script src="decimal.js"></script>
   <script src="documentStyle.js"></script>
   <script src="priceMode.js"></script>
+  <script src="skonto.js"></script>
   <script src="zeroVat.js"></script>
   <script src="taxReports.js"></script>
   <script src="listTools.js"></script>
@@ -339,6 +340,29 @@
       <div class="modal-footer">
         <button class="btn btn-secondary" onclick="closeModal('modal-dunning')">Abbrechen</button>
         <button class="btn btn-primary" id="modal-dunning-save" onclick="submitDunningNotice()">Erstellen &amp; anzeigen</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Payment of an invoice with Skonto -->
+  <div class="modal-backdrop" id="modal-payment" role="dialog" aria-modal="true" aria-labelledby="modal-payment-title">
+    <div class="modal-card" style="max-width: 480px;">
+      <div class="modal-header">
+        <div class="modal-title" id="modal-payment-title">Zahlung erfassen</div>
+        <button class="btn btn-secondary btn-sm btn-icon" aria-label="Schließen" onclick="closeModal('modal-payment')"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <p class="payment-intro">Diese Rechnung gewährt Skonto. Welcher Betrag ist eingegangen?</p>
+        <div id="modal-payment-options" class="payment-options" role="radiogroup" aria-label="Eingegangener Betrag"></div>
+        <div class="form-group">
+          <label for="modal-payment-date">Bezahlt am</label>
+          <input type="date" id="modal-payment-date" onchange="refreshPaymentModal()">
+        </div>
+        <p id="modal-payment-late" class="price-mode-hint skonto-warning" role="status" hidden></p>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" onclick="closeModal('modal-payment')">Abbrechen</button>
+        <button class="btn btn-primary" id="modal-payment-save" onclick="submitPayment()">Als bezahlt speichern</button>
       </div>
     </div>
   </div>

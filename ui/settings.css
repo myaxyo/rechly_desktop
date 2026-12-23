@@ -412,6 +412,78 @@
   margin: 10px 0 0;
 }
 
+/* Skonto: editor fields and payment window */
+.skonto-fields {
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.skonto-fields[hidden] {
+  display: none;
+}
+.skonto-fields legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #334155;
+}
+.skonto-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 240px));
+  gap: 12px 16px;
+}
+.price-mode-hint.skonto-error {
+  color: #dc2626;
+}
+.price-mode-hint.skonto-warning {
+  color: #b45309;
+}
+.payment-intro {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #475569;
+}
+.payment-options {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.payment-option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.payment-option:has(input:checked) {
+  border-color: var(--primary, #2563eb);
+}
+.payment-option:focus-within {
+  outline: 2px solid var(--border-focus, #2563eb);
+  outline-offset: 1px;
+}
+.payment-option input {
+  accent-color: var(--primary, #2563eb);
+}
+.payment-option-text {
+  flex: 1;
+  min-width: 0;
+}
+.payment-option-text small {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: #64748b;
+}
+.payment-option strong {
+  font-variant-numeric: tabular-nums;
+}
+
 /* Kleinunternehmer monitor (§ 19 UStG) */
 .ku-card {
   display: flex;

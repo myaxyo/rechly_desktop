@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { StoreData, Invoice, Expense } from "./types";
 import { validateInvoice } from "./invoiceValidation";
+import { skontoTaken } from "./skonto";
 import { getNextInvoiceNumber } from "./invoiceNumbering";
 import { T, DT } from "./i18n";
 
@@ -289,6 +290,9 @@ export function projectReports(data: StoreData) {
       i.document_type === "credit_note"
         ? -Math.abs(i.subtotal || 0)
         : (i.subtotal || 0);
+    // Net part of a Skonto that was deducted from the payment.
+    const skontoNet = (i: Invoice) =>
+      i.total_gross ? (skontoTaken(i) * (i.subtotal || 0)) / i.total_gross : 0;
     const invoiced = roundMoney(
       invoices
         .filter((i) => i.status !== "draft")
@@ -297,7 +301,7 @@ export function projectReports(data: StoreData) {
     const paid = roundMoney(
       invoices
         .filter((i) => i.status === "paid")
-        .reduce((n, i) => n + signedNet(i), 0),
+        .reduce((n, i) => n + signedNet(i) - skontoNet(i), 0),
     );
     return {
       project,

@@ -8,6 +8,7 @@ import { parseEInvoiceData, parseIdentifier } from "./identifiers";
 import { localIsoDate } from "./localDate";
 import { lineAmounts, normalizePriceMode } from "./priceMode";
 import { isInvoiceLocked } from "./invoiceRules";
+import { eInvoicePaymentTerms } from "./skonto";
 import { effectiveZeroVat, zeroVatCategory, type ZeroVatCategory } from "./zeroVat";
 
 function escapeXml(unsafe: string | number | null | undefined): string {
@@ -174,7 +175,7 @@ function generateCiiInvoiceXml(
       </ram:SpecifiedTradeSettlementPaymentMeans>`
         : `<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>1</ram:TypeCode></ram:SpecifiedTradeSettlementPaymentMeans>`;
 
-    const termsText = invoice.payment_terms || company.payment_terms_default || "";
+    const termsText = eInvoicePaymentTerms(invoice, invoice.payment_terms || company.payment_terms_default || "");
     const paymentTermsXml =
         dueDate || termsText
             ? `<ram:SpecifiedTradePaymentTerms>${termsText ? `<ram:Description>${escapeXml(termsText)}</ram:Description>` : ""}${dueDate ? `<ram:DueDateDateTime><udt:DateTimeString format="102">${dueDate}</udt:DateTimeString></ram:DueDateDateTime>` : ""}</ram:SpecifiedTradePaymentTerms>`

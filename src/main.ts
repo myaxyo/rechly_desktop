@@ -7,7 +7,7 @@ import {
 import { validateEvent, occurrences, exportCalendar, importCalendar, localStamp } from "./calendar";
 import { collection, emptyBusiness, saveBusinessRecord, deleteBusinessRecord, documentHtml } from "./business";
 import { randomUUID } from "node:crypto";
-import { computeDuePayableAmount, stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
+import { applySkontoPayment, computeDuePayableAmount, stampPaymentDate, validateInvoice, validateOffer } from "./invoiceValidation";
 import { buildMailtoUrl, invoiceMailContent, isMailtoUrl } from "./mailto";
 import { normalizeIntroText } from "./introText";
 import { createDunningNotice } from "./dunning";
@@ -668,13 +668,15 @@ ipcMain.handle("invoices:getNextNumber", () => {
     const invoices = store.get("invoices") || [];
     return getNextInvoiceNumber({ company, invoices });
 });
-ipcMain.handle("invoices:create", (_e, data: Draft<Invoice>) => {
+/** Invoice data from the renderer; `with_skonto` says that the recorded payment came in with Skonto deducted. */
+type InvoiceInput = Draft<Invoice> & { with_skonto?: boolean };
+ipcMain.handle("invoices:create", (_e, { with_skonto: withSkonto, ...data }: InvoiceInput) => {
     const invoices = store.get("invoices") || [];
-    const newInvoice = validateInvoice(stampPaymentDate(undefined, {
+    const newInvoice = applySkontoPayment(undefined, validateInvoice(stampPaymentDate(undefined, {
         ...data,
         id: `inv-${randomUUID()}`,
         created_at: Date.now(),
-    }, localIsoDate()), invoices, (store.get("clients") || []).map(c => c.id), { isSmallBusiness: Boolean(store.get("company")?.is_small_business) });
+    }, localIsoDate()), invoices, (store.get("clients") || []).map(c => c.id), { isSmallBusiness: Boolean(store.get("company")?.is_small_business) }), withSkonto);
     invoices.unshift(newInvoice);
     store.set("invoices", invoices);
 
@@ -684,18 +686,19 @@ ipcMain.handle("invoices:create", (_e, data: Draft<Invoice>) => {
     }
     return newInvoice;
 });
-ipcMain.handle("invoices:update", (_e, id: string, data: Draft<Invoice>) => {
+ipcMain.handle("invoices:update", (_e, id: string, input: InvoiceInput) => {
     const invoices = store.get("invoices") || [];
     const idx = invoices.findIndex((i) => i.id === id);
     if (idx !== -1) {
-        assertInvoiceUpdateAllowed(invoices[idx], data);
-        invoices[idx] = validateInvoice(
+        assertInvoiceUpdateAllowed(invoices[idx], input);
+        const { with_skonto: withSkonto, ...data } = input;
+        invoices[idx] = applySkontoPayment(invoices[idx], validateInvoice(
             stampPaymentDate(invoices[idx], { ...invoices[idx], ...data, id, updated_at: Date.now() }, localIsoDate()),
             invoices,
             (store.get("clients") || []).map(c => c.id),
             // An invoice that already was § 13b stays valid if the company switched to § 19 later.
             { isSmallBusiness: Boolean(store.get("company")?.is_small_business) && invoices[idx].reverse_charge !== true },
-        );
+        ), withSkonto);
         store.set("invoices", invoices);
         return invoices[idx];
     }

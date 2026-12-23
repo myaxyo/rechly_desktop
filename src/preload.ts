@@ -72,8 +72,8 @@ const api = {
         ipcRenderer.invoke("invoice:paymentQr", id, noticeNumber),
     getNextInvoiceNumber: (): Promise<string> => ipcRenderer.invoke("invoices:getNextNumber"),
     getInvoices: () => ipcRenderer.invoke("invoices:getAll"),
-    createInvoice: (data: Draft<Invoice>) => ipcRenderer.invoke("invoices:create", data),
-    updateInvoice: (id: string, data: Draft<Invoice>) =>
+    createInvoice: (data: Draft<Invoice> & { with_skonto?: boolean }) => ipcRenderer.invoke("invoices:create", data),
+    updateInvoice: (id: string, data: Draft<Invoice> & { with_skonto?: boolean }) =>
         ipcRenderer.invoke("invoices:update", id, data),
     deleteInvoice: (id: string) => ipcRenderer.invoke("invoices:delete", id),
     createDunningNotice: (id: string, input: { fee?: number; notes?: string }) =>

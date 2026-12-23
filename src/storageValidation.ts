@@ -256,6 +256,9 @@ export function validateStore(raw: unknown): StoreData {
           "subtotal",
           "total_vat",
           "total_gross",
+          "skonto_percent",
+          "skonto_days",
+          "skonto_taken",
           "budget",
           "minutes",
           "rate",
@@ -434,7 +437,7 @@ export function validateStore(raw: unknown): StoreData {
     for (const tpl of data.invoiceTemplates) {
       if (!object(tpl) || typeof tpl.id !== "string" || typeof tpl.name !== "string")
         fail(T("Rechnungsvorlage ungültig."));
-      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms", "intro_text", "purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"], ["created_at"]);
+      fields(tpl, ["id", "name", "client_id", "notes", "payment_terms", "intro_text", "purchase_order_ref", "project_ref", "contract_ref", "buyer_reference"], ["created_at", "skonto_percent", "skonto_days"]);
       if (
         typeof tpl.intro_text === "string" &&
         tpl.intro_text.replace(/\r\n?/g, "\n").trim().length > MAX_INTRO_TEXT_LENGTH

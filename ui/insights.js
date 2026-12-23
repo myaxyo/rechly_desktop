@@ -24,6 +24,8 @@
       return sum + (Number.isFinite(amount) && amount > 0 ? round2(amount) : 0);
     }, 0));
   const duePayable = (inv) => round2((Number(inv && inv.total_gross) || 0) - prepaid(inv));
+  /** Money that really arrived for a paid invoice: a deducted Skonto is not part of it. */
+  const received = (inv) => round2(signedGross(inv) - (statusOf(inv) === "paid" && !isCredit(inv) ? Number(inv.skonto_taken) || 0 : 0));
   const isOverdue = (inv, today) => !isCredit(inv) && statusOf(inv) === "sent" && isIsoDate(inv.due_date) && inv.due_date < today;
   const dayNumber = (iso) => Date.parse(`${iso}T00:00:00Z`) / 86400000;
   const daysBetween = (from, to) => (isIsoDate(from) && isIsoDate(to) ? Math.round(dayNumber(to) - dayNumber(from)) : 0);
@@ -52,7 +54,7 @@
       const bucket = byKey.get(inv.issue_date.slice(0, 7));
       if (!bucket) continue;
       bucket.count += 1;
-      if (statusOf(inv) === "paid" || isCredit(inv)) bucket.paid += signedGross(inv);
+      if (statusOf(inv) === "paid" || isCredit(inv)) bucket.paid += received(inv);
       else bucket.open += signedGross(inv);
     }
     return keys.map((key) => {
