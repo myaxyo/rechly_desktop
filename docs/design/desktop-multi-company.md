@@ -2,7 +2,7 @@
 
 - **Status:** Implemented in feat/multi-company (v1) — see "Implementation status & deviations" below
 - **Target product:** Rechly Desktop (`rechly_desktop`, Electron + vanilla HTML/CSS/JS + SQLite)
-- **Requester:** Julian (Bechtle AG, IT Team Lead Finance Applications)
+- **Requester:** a desktop user
 - **Related files inspected:** `src/singleInstance.ts`, `src/store.ts`, `src/databaseStore.ts`, `src/backupCrypto.ts`, `src/migration.ts`, `src/updater.ts`, `src/main.ts`
 
 ---
@@ -172,7 +172,7 @@ Moving an existing user's `rechly.sqlite` on upgrade carries unnecessary filesys
     },
     {
       "id": "prof-a1b2c3d4",
-      "name": "Privatberatung Hauschild",
+      "name": "Privatberatung Beispiel",
       "color": "#059669",
       "relativeDir": "profiles/prof-a1b2c3d4",
       "createdAt": "2026-12-04T15:10:00.000Z",

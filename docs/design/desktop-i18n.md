@@ -2,7 +2,7 @@
 
 - **Status:** Plan only (Phase 2 — no feature code in this PR)
 - **Target product:** Rechly Desktop (`rechly_desktop`, Electron + vanilla HTML/CSS/JS + SQLite)
-- **Requester:** Oliver (SPRACHENWERFT GmbH, Hamburg)
+- **Requester:** a desktop user
 - **Related architecture:** `docs/PRODUCT_RULE.md` (no React/Next.js in desktop; mirror pure domain helpers and catalogs from `rechly_web`)
 
 ---

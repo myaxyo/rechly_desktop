@@ -39,7 +39,7 @@ const SVG_LOGO =
         await page.reload();
         await page.waitForSelector(".business-hero");
 
-        const longCompanyName = "Modell- und Musterbau Hauschild Präzisionstechnik Inh. Jens Hauschild";
+        const longCompanyName = "Modell- und Musterbau Beispiel Präzisionstechnik Inh. Max Mustermann";
         const { onePageId, multiPageId } = await page.evaluate(async ({ svgLogo, longName }) => {
             await window.rechly.saveCompany({
                 ...(await window.rechly.getCompany()),
