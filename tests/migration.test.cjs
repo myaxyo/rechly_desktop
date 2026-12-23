@@ -335,12 +335,12 @@ describe("Migration Importer & Competitor Format Detection", () => {
         assert.equal(secondRun.result.invoices.skipped, bundle.invoices.length);
     });
 
-    it("imports minimal BOHL client CSV across delimiters, BOM, and Windows/Mac line endings with skipDuplicates on and off", () => {
+    it("imports minimal client CSV across delimiters, BOM, and Windows/Mac line endings with skipDuplicates on and off", () => {
         const variants = [
             {
                 label: "semicolon + LF",
                 bytes: Buffer.from(
-                    "Name;Straße;PLZ;Ort\nBOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen",
+                    "Name;Straße;PLZ;Ort\nBeispiel Bau GmbH;Musterweg 10;12345;Musterstadt",
                     "utf8",
                 ),
             },
@@ -349,7 +349,7 @@ describe("Migration Importer & Competitor Format Detection", () => {
                 bytes: Buffer.concat([
                     Buffer.from([0xef, 0xbb, 0xbf]),
                     Buffer.from(
-                        "Name;Straße;PLZ;Ort\r\nBOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen\r\n",
+                        "Name;Straße;PLZ;Ort\r\nBeispiel Bau GmbH;Musterweg 10;12345;Musterstadt\r\n",
                         "utf8",
                     ),
                 ]),
@@ -357,14 +357,14 @@ describe("Migration Importer & Competitor Format Detection", () => {
             {
                 label: "semicolon + classic Mac CR + Name/Firma header",
                 bytes: Buffer.from(
-                    "Name/Firma;Straße;PLZ;Ort\rBOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen\r",
+                    "Name/Firma;Straße;PLZ;Ort\rBeispiel Bau GmbH;Musterweg 10;12345;Musterstadt\r",
                     "utf8",
                 ),
             },
             {
                 label: "comma + LF",
                 bytes: Buffer.from(
-                    "Name,Straße,PLZ,Ort\nBOHL Bagger & Autokran,Neue Ziegelhütte 10,67699,Schneckenhausen",
+                    "Name,Straße,PLZ,Ort\nBeispiel Bau GmbH,Musterweg 10,12345,Musterstadt",
                     "utf8",
                 ),
             },
@@ -397,10 +397,10 @@ describe("Migration Importer & Competitor Format Detection", () => {
 
             const validated = validateStore(first.updatedStore);
             assert.equal(validated.clients.length, 1, label);
-            assert.equal(validated.clients[0].name, "BOHL Bagger & Autokran", label);
-            assert.equal(validated.clients[0].address_line1, "Neue Ziegelhütte 10", label);
-            assert.equal(validated.clients[0].postal_code, "67699", label);
-            assert.equal(validated.clients[0].city, "Schneckenhausen", label);
+            assert.equal(validated.clients[0].name, "Beispiel Bau GmbH", label);
+            assert.equal(validated.clients[0].address_line1, "Musterweg 10", label);
+            assert.equal(validated.clients[0].postal_code, "12345", label);
+            assert.equal(validated.clients[0].city, "Musterstadt", label);
             assert.equal(validated.clients[0].country, "DE", label);
 
             // Second import with skipDuplicates: true -> skipped = 1
@@ -427,7 +427,7 @@ describe("Migration Importer & Competitor Format Detection", () => {
     it("imports 2 valid rows and reports 1 failed with a clear reason when a 3-row CSV has 1 nameless row", () => {
         const csv = [
             "Name;Straße;PLZ;Ort",
-            "BOHL Bagger & Autokran;Neue Ziegelhütte 10;67699;Schneckenhausen",
+            "Beispiel Bau GmbH;Musterweg 10;12345;Musterstadt",
             ";Hauptstraße 5;67655;Kaiserslautern",
             "Nur Name GmbH;;;",
         ].join("\r\n");

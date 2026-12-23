@@ -137,7 +137,7 @@ test("validateStore validates company, invoice, offer, and template intro text l
 
 test("backup bundle round-trips intro_text on company, invoices, and offers and remains compatible with legacy backups", () => {
     const source = getDefaultStore();
-    source.company.name = "Musterbau Hauschild";
+    source.company.name = "Musterbau Beispiel";
     source.company.vat_id = "DE999888777";
     source.company.intro_text_invoice = "";
     source.company.intro_text_offer = DEFAULT_INTRO_TEXTS.offer.ich;
