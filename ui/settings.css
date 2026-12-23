@@ -399,6 +399,18 @@
 .price-mode-hint[hidden] {
   display: none;
 }
+/* Reason for 0 % MwSt. below the positions of the invoice editor. */
+.zero-vat-block {
+  max-width: 460px;
+  margin: 14px 0 0;
+}
+.zero-vat-block[hidden],
+.zero-vat-block [hidden] {
+  display: none;
+}
+.zero-vat-block .form-group {
+  margin: 10px 0 0;
+}
 
 /* Skonto: editor fields and payment window */
 .skonto-fields {

@@ -3,12 +3,13 @@
  * On-device XML and CSV generation without external services.
  */
 
-import type { Client, Company, Invoice, PartyIdentifier } from "./types";
+import type { Client, Company, DeliveryLocation, Invoice, PartyIdentifier } from "./types";
 import { parseEInvoiceData, parseIdentifier } from "./identifiers";
 import { localIsoDate } from "./localDate";
 import { lineAmounts, normalizePriceMode } from "./priceMode";
 import { isInvoiceLocked } from "./invoiceRules";
 import { eInvoicePaymentTerms } from "./skonto";
+import { effectiveZeroVat, zeroVatCategory, type ZeroVatCategory } from "./zeroVat";
 
 function escapeXml(unsafe: string | number | null | undefined): string {
     if (!unsafe) return "";
@@ -85,6 +86,49 @@ export function eInvoiceReverseChargeWarning(
     return "E-Rechnung unvollständig (EN 16931, BR-AE-2): Für eine Rechnung nach § 13b UStG braucht die E-Rechnung die USt-IdNr. des Kunden. Tragen Sie sie beim Kunden ein. Die Rechnung als normales PDF können Sie trotzdem speichern.";
 }
 
+/**
+ * What the chosen reason for 0 % VAT requires in the e-invoice. Returned as a
+ * readable message, so the user learns which field is missing instead of
+ * getting a file that validators reject.
+ */
+export function eInvoiceZeroVatWarning(
+    invoice: Pick<Invoice, "items" | "e_invoice" | "reverse_charge">,
+    company: Pick<Company, "is_small_business" | "vat_id" | "tax_number" | "seller_identifier">,
+    client: Pick<Client, "vat_id" | "country"> | null | undefined
+): string | null {
+    const zeroVat = effectiveZeroVat(invoice, company);
+    if (!zeroVat) return null;
+    const buyerVatId = trimmed(client?.vat_id).replace(/\s+/g, "").toUpperCase();
+    const sellerVatId = trimmed(company.vat_id);
+    if (zeroVat.reason === "reverse_charge" && !buyerVatId) {
+        return eInvoiceReverseChargeWarning({ reverse_charge: true }, company, client);
+    }
+    if (zeroVat.reason === "intra_eu_supply") {
+        // BR-IC-02 and BR-IC-12
+        if (!sellerVatId) return "E-Rechnung unvollständig (EN 16931, BR-IC-2): Für eine innergemeinschaftliche Lieferung braucht die E-Rechnung Ihre USt-IdNr. Tragen Sie sie in den Einstellungen ein.";
+        if (!buyerVatId) return "E-Rechnung unvollständig (EN 16931, BR-IC-2): Für eine innergemeinschaftliche Lieferung braucht die E-Rechnung die USt-IdNr. des Kunden. Tragen Sie sie beim Kunden ein.";
+        if (buyerVatId.startsWith("DE")) return "E-Rechnung unvollständig: Eine innergemeinschaftliche Lieferung braucht eine USt-IdNr. des Kunden aus einem anderen EU-Land.";
+        const destination = trimmed(invoice.e_invoice?.delivery?.country) || countryCode(client?.country);
+        if (destination.toUpperCase() === "DE") return "E-Rechnung unvollständig: Eine innergemeinschaftliche Lieferung geht in ein anderes EU-Land. Bitte prüfen Sie das Land des Kunden oder den Lieferort.";
+    }
+    // BR-G-02
+    if (zeroVat.reason === "export" && !sellerVatId) {
+        return "E-Rechnung unvollständig (EN 16931, BR-G-2): Für eine Ausfuhrlieferung braucht die E-Rechnung Ihre USt-IdNr. Tragen Sie sie in den Einstellungen ein.";
+    }
+    if (zeroVat.reason === "outside_scope") {
+        // BR-O-11 to BR-O-14: this category cannot be combined with taxed lines.
+        if ((invoice.items || []).some((item) => Number(item.tax_rate_percent) > 0)) {
+            return "E-Rechnung unvollständig (EN 16931, BR-O-11): Nicht steuerbare Leistungen brauchen eine eigene Rechnung ohne Positionen mit Umsatzsteuer.";
+        }
+        // BR-O-02 forbids the VAT IDs, so BR-CO-26 needs another seller identifier.
+        const sellerIdentifier = invoice.e_invoice?.seller_identifier || company.seller_identifier;
+        if (!trimmed(company.tax_number) && !trimmed(sellerIdentifier?.value)) {
+            return "E-Rechnung unvollständig (EN 16931, BR-CO-26): Für nicht steuerbare Leistungen braucht die E-Rechnung Ihre Steuernummer. Tragen Sie sie in den Einstellungen ein.";
+        }
+    }
+    return null;
+}
+
 function partyIdentifierXml(id?: PartyIdentifier): string {
     if (!id?.value) return "";
     return id.scheme
@@ -156,6 +200,9 @@ function generateCiiInvoiceXml(
     // § 13b UStG: every line is category AE at 0 %, prices are net.
     const isReverseCharge = isReverseChargeInvoice(invoice, company);
     const isGrossMode = !company.is_small_business && !isReverseCharge && normalizePriceMode(invoice.price_mode) === "gross";
+    // Why the remaining 0 % lines carry no VAT; without a stored reason they stay "Z".
+    const zeroVat: ZeroVatCategory = zeroVatCategory(effectiveZeroVat(invoice, company));
+    const isOutsideScope = zeroVat.code === "O";
     const rawItems = invoice.items || [];
     const preparedItems = rawItems.map((item) => {
         let qty = Number(item.quantity) || 0;
@@ -166,7 +213,7 @@ function generateCiiInvoiceXml(
         }
         const discountPct = item.discount_percent ?? 0;
         const vatRate = company.is_small_business || isReverseCharge ? 0 : (item.tax_rate_percent ?? 0);
-        const vatCategory = company.is_small_business ? "E" : isReverseCharge ? "AE" : (vatRate === 0 ? "Z" : "S");
+        const vatCategory = company.is_small_business ? "E" : isReverseCharge ? "AE" : (vatRate === 0 ? zeroVat.code : "S");
         if (isGrossMode) {
             const line = lineAmounts({ quantity: qty, price, tax_rate_percent: vatRate, discount_percent: discountPct }, "gross");
             const lineNet = line.net;
@@ -232,24 +279,32 @@ function generateCiiInvoiceXml(
       </ram:InvoiceReferencedDocument>`
         : "";
 
+    const exemptionOf = (category: string): { reasonText?: string; reasonCode?: string } => {
+        if (company.is_small_business) return { reasonText: "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet." };
+        if (isReverseCharge) return { reasonText: REVERSE_CHARGE_EXEMPTION_REASON, reasonCode: "VATEX-EU-AE" };
+        return category === zeroVat.code ? zeroVat : {};
+    };
     const headerTaxXml = [...groups].map(([rate, group]) => `<ram:ApplicableTradeTax>
         <ram:CalculatedAmount>${group.tax.toFixed(2)}</ram:CalculatedAmount>
         <ram:TypeCode>VAT</ram:TypeCode>
-        ${company.is_small_business ? '<ram:ExemptionReason>Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.</ram:ExemptionReason>' : ''}${group.category === "AE" ? `<ram:ExemptionReason>${escapeXml(REVERSE_CHARGE_EXEMPTION_REASON)}</ram:ExemptionReason>` : ''}
+        ${exemptionOf(group.category).reasonText ? `<ram:ExemptionReason>${escapeXml(exemptionOf(group.category).reasonText)}</ram:ExemptionReason>` : ''}
         <ram:BasisAmount>${group.net.toFixed(2)}</ram:BasisAmount>
-        <ram:CategoryCode>${group.category}</ram:CategoryCode>${group.category === "AE" ? `
-        <ram:ExemptionReasonCode>VATEX-EU-AE</ram:ExemptionReasonCode>` : ''}
+        <ram:CategoryCode>${group.category}</ram:CategoryCode>${exemptionOf(group.category).reasonCode ? `
+        <ram:ExemptionReasonCode>${exemptionOf(group.category).reasonCode}</ram:ExemptionReasonCode>` : ''}
         <ram:RateApplicablePercent>${rate}</ram:RateApplicablePercent>
       </ram:ApplicableTradeTax>`).join('\n');
 
+    // BR-O-05 and BR-O-06: no rate on lines and allowances outside the scope of VAT.
+    const rateXml = (category: string, rate: number) => category === "O"
+        ? ""
+        : `\n          <ram:RateApplicablePercent>${rate}</ram:RateApplicablePercent>`;
     const docAllowancesXml = docAllowances.map((a) => `<ram:SpecifiedTradeAllowanceCharge>
         <ram:ChargeIndicator><udt:Indicator>false</udt:Indicator></ram:ChargeIndicator>
         <ram:ActualAmount>${Math.abs(a.lineNet).toFixed(2)}</ram:ActualAmount>
         <ram:Reason>${escapeXml(a.item.description || "Rabatt")}</ram:Reason>
         <ram:CategoryTradeTax>
           <ram:TypeCode>VAT</ram:TypeCode>
-          <ram:CategoryCode>${a.vatCategory}</ram:CategoryCode>
-          <ram:RateApplicablePercent>${a.vatRate}</ram:RateApplicablePercent>
+          <ram:CategoryCode>${a.vatCategory}</ram:CategoryCode>${rateXml(a.vatCategory, a.vatRate)}
         </ram:CategoryTradeTax>
       </ram:SpecifiedTradeAllowanceCharge>`).join("\n      ");
 
@@ -298,8 +353,7 @@ function generateCiiInvoiceXml(
       <ram:SpecifiedLineTradeSettlement>
         <ram:ApplicableTradeTax>
           <ram:TypeCode>VAT</ram:TypeCode>
-          <ram:CategoryCode>${vatCategory}</ram:CategoryCode>
-          <ram:RateApplicablePercent>${vatRate}</ram:RateApplicablePercent>
+          <ram:CategoryCode>${vatCategory}</ram:CategoryCode>${rateXml(vatCategory, vatRate)}
         </ram:ApplicableTradeTax>${itemPeriodXml ? `\n        ${itemPeriodXml}` : ""}
         <ram:SpecifiedTradeSettlementLineMonetarySummation>
           <ram:LineTotalAmount>${lineNet.toFixed(2)}</ram:LineTotalAmount>
@@ -357,9 +411,21 @@ function generateCiiInvoiceXml(
     const buyerIdFromClient = parseIdentifier(client.buyer_identifier);
     const effectiveSellerId = invEInvoice.seller_identifier || sellerIdFromCompany;
     const effectiveBuyerId = invEInvoice.buyer_identifier || buyerIdFromClient;
-    const deliveryLocation = invEInvoice.delivery;
+    // BR-IC-12: an intra-Community supply states where the goods went; without a
+    // separate delivery location that is the customer's address.
+    const deliveryLocation: DeliveryLocation | undefined = invEInvoice.delivery ?? (zeroVat.code === "K"
+        ? {
+            name: client.name || "",
+            street: client.address_line1 || "",
+            postal_code: client.postal_code || "",
+            city: client.city || "",
+            country: countryCode(client.country),
+        }
+        : undefined);
 
-    const sellerVatId = trimmed(company.vat_id);
+    // BR-O-02: no VAT IDs when the supply is outside the scope of VAT.
+    const sellerVatId = isOutsideScope ? "" : trimmed(company.vat_id);
+    const buyerVatId = isOutsideScope ? "" : client.vat_id;
     const sellerTaxNumber = trimmed(company.tax_number);
     // schemeID FC is BT-32 only. Emit explicit BT-29 (GlobalID/ID) when configured,
     // or repeat the Steuernummer as BT-29 when BT-31 is absent (BR-CO-26).
@@ -443,8 +509,8 @@ function generateCiiInvoiceXml(
           <ram:CityName>${escapeXml(client.city || "")}</ram:CityName>
           <ram:CountryID>${countryCode(client.country)}</ram:CountryID>
         </ram:PostalTradeAddress>
-        ${client.email?.trim() ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${escapeXml(client.email.trim())}</ram:URIID></ram:URIUniversalCommunication>` : (client.leitweg_id ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0204">${escapeXml(client.leitweg_id)}</ram:URIID></ram:URIUniversalCommunication>` : (client.vat_id ? `<ram:URIUniversalCommunication><ram:URIID schemeID="9930">${escapeXml(client.vat_id.replace(/\s+/g, ""))}</ram:URIID></ram:URIUniversalCommunication>` : ""))}
-        ${client.vat_id ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${escapeXml(client.vat_id)}</ram:ID></ram:SpecifiedTaxRegistration>` : ""}
+        ${client.email?.trim() ? `<ram:URIUniversalCommunication><ram:URIID schemeID="EM">${escapeXml(client.email.trim())}</ram:URIID></ram:URIUniversalCommunication>` : (client.leitweg_id ? `<ram:URIUniversalCommunication><ram:URIID schemeID="0204">${escapeXml(client.leitweg_id)}</ram:URIID></ram:URIUniversalCommunication>` : (buyerVatId ? `<ram:URIUniversalCommunication><ram:URIID schemeID="9930">${escapeXml(buyerVatId.replace(/\s+/g, ""))}</ram:URIID></ram:URIUniversalCommunication>` : ""))}
+        ${buyerVatId ? `<ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${escapeXml(buyerVatId)}</ram:ID></ram:SpecifiedTaxRegistration>` : ""}
       </ram:BuyerTradeParty>${agreementRefsXml ? `\n      ${agreementRefsXml}` : ""}
     </ram:ApplicableHeaderTradeAgreement>
 

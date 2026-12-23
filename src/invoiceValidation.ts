@@ -326,6 +326,8 @@ export function validateInvoice(invoice: Invoice, existing: Invoice[], clientIds
     else delete cleanedInvoice.delivery_note_ref;
     if (invoice.e_invoice !== undefined && invoice.e_invoice !== null) {
         const parsedEinvoice = parseEInvoiceData(invoice.e_invoice);
+        // § 13b UStG already says why every line has 0 %.
+        if (cleanedInvoice.reverse_charge === true) delete parsedEinvoice.zero_vat;
         if (Object.keys(parsedEinvoice).length) cleanedInvoice.e_invoice = parsedEinvoice;
         else delete cleanedInvoice.e_invoice;
     } else {
