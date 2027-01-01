@@ -130,6 +130,97 @@ describe("A9: CSV mapping and preview", () => {
   });
 });
 
+describe("CSV import keeps the service date of each line", () => {
+  const HEAD = "Rechnungsnummer;Rechnungsdatum;Leistungszeitraum von;Leistungszeitraum bis;Kunde;Beschreibung;Nettobetrag;Steuersatz";
+  function importCsv(lines) {
+    const parsed = parseCsvTextToRows([HEAD, ...lines].join("\n"));
+    return mapRowsToInvoicesWithIssues(parsed.rows, autoDetectColumnMapping(parsed.headers, "invoices"));
+  }
+  const row = (number, from, until, text = "Beratung") => `${number};05.11.2026;${from};${until};Beispiel GmbH;${text};100,00;19`;
+  const period = ({ delivery_date, delivery_date_until }) => [delivery_date, delivery_date_until];
+
+  it("keeps a range, a single date and a whole month on their own lines and spans the invoice period over all of them", () => {
+    const { invoices, invalidRows } = importCsv([
+      row("RE-20", "10.10.2026", "12.10.2026"),
+      row("RE-20", "05.10.2026", ""),
+      row("RE-20", "September 2026", ""),
+    ]);
+    assert.deepEqual(invalidRows, []);
+    assert.equal(invoices.length, 1);
+    assert.deepEqual(invoices[0].items.map(period), [
+      ["2026-10-10", "2026-10-12"],
+      ["2026-10-05", undefined],
+      ["2026-09-01", "2026-09-30"],
+    ]);
+    assert.deepEqual(period(invoices[0]), ["2026-09-01", "2026-10-12"]);
+  });
+
+  it("spans different single dates and keeps one common date as a single date", () => {
+    const { invoices } = importCsv([
+      row("RE-21", "07.10.2026", ""),
+      row("RE-21", "05.10.2026", ""),
+      row("RE-22", "05.10.2026", ""),
+      row("RE-22", "05.10.2026", ""),
+      row("RE-23", "01.10.2026", "31.10.2026"),
+      row("RE-23", "01.10.2026", "31.10.2026"),
+    ]);
+    const [different, sameDay, samePeriod] = invoices;
+    assert.deepEqual(period(different), ["2026-10-05", "2026-10-07"]);
+    assert.deepEqual(period(sameDay), ["2026-10-05", undefined]);
+    assert.equal("delivery_date_until" in sameDay, false);
+    assert.deepEqual(period(samePeriod), ["2026-10-01", "2026-10-31"]);
+  });
+
+  it("leaves lines without a date empty; the invoice period comes from the dated lines, else from the invoice date", () => {
+    const { invoices } = importCsv([
+      row("RE-24", "", ""),
+      row("RE-24", "05.10.2026", "06.10.2026"),
+      row("RE-25", "", "-"),
+    ]);
+    const [partly, none] = invoices;
+    assert.deepEqual(partly.items.map(period), [[undefined, undefined], ["2026-10-05", "2026-10-06"]]);
+    assert.deepEqual(period(partly), ["2026-10-05", "2026-10-06"]);
+    assert.equal("delivery_date" in partly.items[0], false);
+    assert.deepEqual(period(none), ["2026-11-05", undefined]);
+    assert.deepEqual(period(none.items[0]), [undefined, undefined]);
+  });
+
+  it("reports an invalid date on any row with its row number and leaves that invoice out", () => {
+    const { invoices, invalidRows } = importCsv([
+      row("RE-26", "01.10.2026", "31.10.2026"),
+      row("RE-26", "01.10.2026", "32.10.2026"),
+      row("RE-27", "01.10.2026", ""),
+      row("RE-27", "31.02.2026", ""),
+      row("RE-28", "05.10.2026", ""),
+    ]);
+    assert.deepEqual(invoices.map((i) => i.invoice_number), ["RE-28"]);
+    assert.deepEqual(invalidRows.map((r) => r.rowNumber), [3, 5]);
+    assert.match(invalidRows[0].reason, /Zeile 3 \(Rechnung RE-26\): Leistungszeitraum bis „32\.10\.2026“ ist kein gültiges Datum\./);
+    assert.match(invalidRows[1].reason, /Zeile 5 \(Rechnung RE-27\): Leistungsdatum „31\.02\.2026“ ist kein gültiges Datum\./);
+  });
+
+  it("keeps the line dates through import, validation (editing), backup and restore and writes them to both e-invoices", () => {
+    const { invoices } = importCsv([row("RE-29", "01.10.2026", "15.10.2026"), row("RE-29", "20.10.2026", "")]);
+    const first = executeMigrationImport({ ...getDefaultStore(), invoices: [], clients: [] }, { invoices }).updatedStore;
+    const bundle = JSON.parse(JSON.stringify(createRechlyBackupBundle(first)));
+    const second = executeMigrationImport({ ...getDefaultStore(), invoices: [], clients: [] }, { clients: bundle.clients, invoices: bundle.invoices }).updatedStore;
+    for (const store of [first, second]) {
+      const stored = validateStore(store).invoices[0];
+      assert.deepEqual(stored.items.map(period), [["2026-10-01", "2026-10-15"], ["2026-10-20", undefined]]);
+      assert.deepEqual(period(stored), ["2026-10-01", "2026-10-20"]);
+      const client = store.clients[0];
+      const edited = validateInvoice({ ...stored, notes: "geändert" }, [], [client.id]);
+      assert.deepEqual(edited.items.map(period), stored.items.map(period));
+      for (const xml of [generateXRechnungXML(edited, store.company, client), generateZugferdXML(edited, store.company, client)]) {
+        const lines = xml.match(/<ram:IncludedSupplyChainTradeLineItem>[\s\S]*?<\/ram:IncludedSupplyChainTradeLineItem>/g);
+        assert.match(lines[0], /<ram:BillingSpecifiedPeriod><ram:StartDateTime>.*20261001.*<\/ram:StartDateTime><ram:EndDateTime>.*20261015/);
+        assert.match(lines[1], /<ram:BillingSpecifiedPeriod><ram:StartDateTime>.*20261020.*<\/ram:StartDateTime><\/ram:BillingSpecifiedPeriod>/);
+        assertCiiXsd(xml);
+      }
+    }
+  });
+});
+
 describe("A9: JSON export keeps delivery_date_until", () => {
   it("round-trips the header and line service periods", () => {
     const store = getDefaultStore();

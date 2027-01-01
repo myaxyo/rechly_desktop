@@ -2060,6 +2060,19 @@ function germanDate(iso: string): string {
     return iso.split("-").reverse().join(".");
 }
 
+interface RowServicePeriod {
+    /** As written in the row; missing when the row has no date. Stored on the line. */
+    line: { delivery_date?: string; delivery_date_until?: string };
+    /** Days the invoice period must cover; missing when the row has no date. */
+    covers?: { start: string; end: string };
+}
+
+/** Text of a date cell; a placeholder such as "-" counts as empty. */
+function dateCell(row: Record<string, string>, mapping: Record<string, string>, key: string): string {
+    const text = readMappedCell(row, mapping, key);
+    return /[\p{L}\p{N}]/u.test(text) ? text : "";
+}
+
 /**
  * Service period of one CSV invoice row from the "Leistungsdatum / Leistungszeitraum (von)"
  * column (single date, range or whole month) and the optional "Leistungszeitraum bis" column.
@@ -2068,31 +2081,42 @@ function readServicePeriod(
     row: Record<string, string>,
     mapping: Record<string, string>,
     issueDate: string,
-): { start: string; end?: string } | { error: string } {
-    const startRaw = readMappedCell(row, mapping, "delivery_date");
-    const endRaw = readMappedCell(row, mapping, "delivery_date_until");
-    let start = issueDate;
+): RowServicePeriod | { error: string } {
+    const startRaw = dateCell(row, mapping, "delivery_date");
+    const endRaw = dateCell(row, mapping, "delivery_date_until");
+    let start: string | undefined;
     let end: string | undefined;
     if (startRaw) {
         const period = parseServicePeriod(startRaw);
-        if (period) {
-            start = period.start;
-            end = period.end;
-        } else {
-            // Unknown formats keep the historical lenient behaviour (fallback: issue date).
-            start = parseFlexibleDate(startRaw, issueDate);
-            if (!validIsoDate(start)) start = issueDate;
-        }
+        start = period ? period.start : parseFlexibleDate(startRaw, "invalid");
+        end = period?.end;
+        if (!validIsoDate(start)) return { error: `Leistungsdatum „${startRaw}“ ist kein gültiges Datum.` };
     }
     if (endRaw) {
         const period = parseServicePeriod(endRaw);
         if (!period) return { error: `Leistungszeitraum bis „${endRaw}“ ist kein gültiges Datum.` };
         end = period.end ?? period.start;
     }
-    if (end && end < start) {
-        return { error: `Leistungszeitraum: Das Ende (${germanDate(end)}) liegt vor dem Beginn (${germanDate(start)}).` };
+    if (!start && !end) return { line: {} };
+    // Only an end date: the invoice period starts on the invoice date.
+    const from = start ?? issueDate;
+    if (end && end < from) {
+        return { error: `Leistungszeitraum: Das Ende (${germanDate(end)}) liegt vor dem Beginn (${germanDate(from)}).` };
     }
-    return end ? { start, end } : { start };
+    return {
+        line: { ...(start ? { delivery_date: start } : {}), ...(end ? { delivery_date_until: end } : {}) },
+        covers: { start: from, end: end ?? from },
+    };
+}
+
+/** The invoice period runs from the earliest to the latest day of its lines; a single day has no end date. */
+function applyInvoicePeriods(invoices: Iterable<NormalizedMigrationInvoice>, covered: Map<string, { start: string; end: string }>): void {
+    for (const invoice of invoices) {
+        const period = covered.get(invoice.invoice_number);
+        if (!period) continue;
+        invoice.delivery_date = period.start;
+        if (period.end !== period.start || invoice.items.some((item) => item.delivery_date_until)) invoice.delivery_date_until = period.end;
+    }
 }
 
 export function mapRowsToInvoices(
@@ -2109,6 +2133,7 @@ export function mapRowsToInvoicesWithIssues(
     const grouped = new Map<string, NormalizedMigrationInvoice>();
     const invalidRows: InvalidInvoiceRow[] = [];
     const rejectedNumbers = new Set<string>();
+    const covered = new Map<string, { start: string; end: string }>();
 
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
         const row = rows[rowIndex];
@@ -2131,7 +2156,14 @@ export function mapRowsToInvoicesWithIssues(
             invalidRows.push({ rowNumber: rowIndex + 2, reason: `Zeile ${rowIndex + 2} (Rechnung ${invoiceNumber}): ${servicePeriod.error}` });
             continue;
         }
-        const deliveryDate = servicePeriod.start;
+        if (servicePeriod.covers) {
+            const { start, end } = servicePeriod.covers;
+            const known = covered.get(invoiceNumber);
+            covered.set(invoiceNumber, {
+                start: known && known.start < start ? known.start : start,
+                end: known && known.end > end ? known.end : end,
+            });
+        }
 
         const clientName =
             readMappedCell(row, mapping, "client_name") || "Importierter Kunde";
@@ -2202,6 +2234,7 @@ export function mapRowsToInvoicesWithIssues(
             subtotal: lineNet,
             tax_amount: lineVat,
             total: lineGross,
+            ...servicePeriod.line,
         };
 
         const existing = grouped.get(invoiceNumber);
@@ -2218,8 +2251,7 @@ export function mapRowsToInvoicesWithIssues(
                 invoice_number: invoiceNumber,
                 issue_date: issueDate,
                 due_date: dueDate,
-                delivery_date: deliveryDate,
-                ...(servicePeriod.end ? { delivery_date_until: servicePeriod.end } : {}),
+                delivery_date: issueDate,
                 status,
                 client_name: clientName,
                 client_email: clientEmail,
@@ -2231,6 +2263,7 @@ export function mapRowsToInvoicesWithIssues(
         }
     }
 
+    applyInvoicePeriods(grouped.values(), covered);
     return { invoices: Array.from(grouped.values()), invalidRows };
 }
 
