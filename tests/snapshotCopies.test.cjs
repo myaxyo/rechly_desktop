@@ -144,6 +144,30 @@ test("a folder that never answers is reported, and saving goes on", async (t) =>
   assert.match(copies.status().error, /antwortet nicht/);
 });
 
+test("a drive that stops answering during a copy is reported, and another folder can be chosen", async (t) => {
+  const dir = tempDir(t, "vault");
+  const stuck = tempDir(t, "stuck");
+  const other = tempDir(t, "other");
+  const recovery = path.join(dir, "recovery");
+  fs.mkdirSync(recovery);
+  fs.writeFileSync(path.join(recovery, "daily-2027-01-01.sqlite"), "snapshot");
+  const files = { ...fs.promises, copyFile: (from, to) => (String(to).startsWith(fs.realpathSync(stuck)) ? new Promise(() => {}) : fs.promises.copyFile(from, to)) };
+  const waitUntil = async (done) => {
+    for (let i = 0; i < 100 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.ok(done());
+  };
+  const patient = new SnapshotCopies(dir, recovery, { files });
+  await patient.choose(stuck);
+  await patient.choose(other);
+  await waitUntil(() => patient.status().lastSuccess);
+  assert.deepEqual(copiesIn(other), ["daily-2027-01-01.sqlite"], "the stuck copy does not hold up the new folder");
+
+  const copies = new SnapshotCopies(dir, recovery, { files, copyTimeoutMs: 30 });
+  await copies.choose(stuck);
+  await waitUntil(() => copies.status().error);
+  assert.match(copies.status().error, /antwortet nicht/);
+});
+
 test("an interrupted copy leaves no file that looks finished", async (t) => {
   const dir = tempDir(t, "vault");
   const target = tempDir(t, "second");

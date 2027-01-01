@@ -99,6 +99,7 @@ export class SnapshotCopies {
   private readonly settingsFile: string;
   private readonly files: typeof fs.promises;
   private readonly timeoutMs: number;
+  private readonly copyTimeoutMs: number;
   private loaded: Settings | null = null;
   private pass: Promise<void> | null = null;
   /** A call that the drive has not answered; no further one is made until it returns. */
@@ -109,11 +110,13 @@ export class SnapshotCopies {
   constructor(
     private readonly directory: string,
     private readonly snapshotDirectory: string,
-    options: { files?: typeof fs.promises; timeoutMs?: number } = {},
+    options: { files?: typeof fs.promises; timeoutMs?: number; copyTimeoutMs?: number } = {},
   ) {
     this.settingsFile = path.join(directory, "snapshot-copies.json");
     this.files = options.files ?? fs.promises;
     this.timeoutMs = options.timeoutMs ?? 30_000;
+    // One whole snapshot; a large one may take minutes on a slow drive.
+    this.copyTimeoutMs = options.copyTimeoutMs ?? 20 * 60_000;
   }
 
   private settings(): Settings {
@@ -152,9 +155,21 @@ export class SnapshotCopies {
 
   /** Uses `folder` from now on and starts with the snapshots that exist already. */
   async choose(folder: string): Promise<void> {
-    let chosen: string;
     // The user picks another place: do not wait for the old one.
+    this.stop();
     this.unanswered = null;
+    try {
+      const chosen = await this.checkFolder(folder);
+      this.save({ folder: chosen, copyFolderName: this.settings().copyFolderName });
+    } finally {
+      // With the new folder, or with the old one when the new one was refused.
+      this.start();
+    }
+  }
+
+  /** The real path of a folder that can hold the copies; throws the reason when it cannot. */
+  private async checkFolder(folder: string): Promise<string> {
+    let chosen: string;
     try {
       chosen = await this.inTime(() => this.files.realpath(folder));
       if (!(await this.inTime(() => this.files.stat(chosen))).isDirectory()) throw new CopyError("unreachable");
@@ -167,9 +182,7 @@ export class SnapshotCopies {
     const dataFolder = path.basename(path.dirname(own)) === "profiles" ? path.dirname(path.dirname(own)) : own;
     if (isInside(chosen, dataFolder))
       throw new Error(T("Hier liegen bereits die Daten von Rechly. Bitte wählen Sie einen anderen Ordner, am besten auf einem anderen Laufwerk."));
-    this.stop();
-    this.save({ folder: chosen, copyFolderName: this.settings().copyFolderName });
-    this.start();
+    return chosen;
   }
 
   /** Switches the copies off. Existing copies stay where they are. */
@@ -188,23 +201,26 @@ export class SnapshotCopies {
     const generation = this.generation;
     const work = this.update(generation);
     track(work);
-    this.pass = work
+    const pass: Promise<void> = work
       .then(
         (newest) => this.report(generation, { lastSuccess: { at: new Date().toISOString(), newest }, lastError: undefined }),
         (error) => this.report(generation, { lastError: { at: new Date().toISOString(), ...failureOf(error) } }),
       )
       .then(() => {
+        if (this.pass !== pass) return;
         this.pass = null;
         if (!this.again) return;
         this.again = false;
         this.start();
       });
+    this.pass = pass;
   }
 
-  /** No further file is started; used when the company is closed. */
+  /** No further file is started; used when the company is closed or the folder changes. */
   stop(): void {
     this.generation++;
     this.again = false;
+    this.pass = null;
   }
 
   /** Resolves when nothing is running any more. */
@@ -221,7 +237,7 @@ export class SnapshotCopies {
     }
   }
 
-  private async inTime<R>(request: () => Promise<R>): Promise<R> {
+  private async inTime<R>(request: () => Promise<R>, limitMs = this.timeoutMs): Promise<R> {
     if (this.unanswered) throw new CopyError("timeout");
     const work = request();
     track(work);
@@ -230,7 +246,7 @@ export class SnapshotCopies {
     this.unanswered = waiting;
     let timer: NodeJS.Timeout;
     const limit = new Promise<never>((_resolve, reject) => {
-      timer = setTimeout(() => reject(new CopyError("timeout")), this.timeoutMs);
+      timer = setTimeout(() => reject(new CopyError("timeout")), limitMs);
     });
     try {
       return await Promise.race([work, limit]);
@@ -255,7 +271,7 @@ export class SnapshotCopies {
     const keep = namesToKeep([...new Set([...local, ...copied])]);
     for (const name of local.sort().reverse()) {
       if (stopped()) return "";
-      if (keep.has(name) && !copied.includes(name)) await this.copy(name, target);
+      if (keep.has(name) && !copied.includes(name)) await this.inTime(() => this.copy(name, target), this.copyTimeoutMs);
     }
     for (const name of existing) {
       if (stopped()) return "";
@@ -281,7 +297,7 @@ export class SnapshotCopies {
 
   private async copy(name: string, target: string): Promise<void> {
     const source = path.join(this.snapshotDirectory, name);
-    const temporary = path.join(target, `.rechly-${name}.tmp`);
+    const temporary = path.join(target, `.rechly-${randomBytes(4).toString("hex")}-${name}.tmp`);
     try {
       const { size } = await this.files.stat(source);
       await this.files.copyFile(source, temporary);
