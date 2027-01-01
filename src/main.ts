@@ -1645,10 +1645,11 @@ app.on("activate", () => {
 });
 app.on("will-quit", () => store.close());
 // The last event: the database is closed and the windows are gone. A drive that does not answer
-// would still keep the process alive, and with it the lock against a second start.
-app.on("quit", () => {
+// would still keep the process alive, and with it the lock against a second start. The next tick
+// lets the other quit listeners finish first: the updater starts a waiting update in one of them.
+app.on("quit", () => process.nextTick(() => {
     if (copiesInProgress()) process.kill(process.pid, "SIGKILL");
-});
+}));
 
 app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
