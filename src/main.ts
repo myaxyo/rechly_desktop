@@ -82,6 +82,7 @@ import {
 import { detectOllama, launchOllama, getSystemProfile } from "./setup";
 import { checkGitHubReleaseUpdate, downloadUpdateAsset, installDownloadedUpdate } from "./updater";
 import { getNextInvoiceNumber, advanceInvoiceNumberCounter } from "./invoiceNumbering";
+import { advanceCustomerNumberCounter, assignMissingCustomerNumbers, customerNumberFor, getNextCustomerNumber } from "./customerNumbers";
 import {
     RECHLY_MODEL_FAMILY,
     type AiSettings,
@@ -752,6 +753,22 @@ ipcMain.handle("invoiceTemplates:delete", (_e, id: string) => {
 
 // Clients
 ipcMain.handle("clients:getAll", () => store.get("clients") || []);
+ipcMain.handle("clients:getNextNumber", () => getNextCustomerNumber({ company: store.get("company") || {}, clients: store.get("clients") || [] }));
+/** Gives a number to every client without one; only on request of the user. Returns how many got one. */
+ipcMain.handle("clients:assignNumbers", () => store.transaction((draft) => {
+    const missing = draft.clients.filter((c) => !c.customer_number).length;
+    draft.clients = assignMissingCustomerNumbers({ company: draft.company, clients: draft.clients });
+    return missing;
+}));
+function keepCustomerNumber(client: Client, clients: Client[]): void {
+    const number = customerNumberFor(client.customer_number, client.id, clients);
+    if (number) client.customer_number = number;
+    else delete client.customer_number;
+}
+function countCustomerNumber(client: Client): void {
+    const company = store.get("company") || {};
+    if (advanceCustomerNumberCounter(company, client.customer_number)) store.set("company", company);
+}
 ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
     const clients = store.get("clients") || [];
     const newClient: Client = {
@@ -766,8 +783,10 @@ ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
     const locations = parseDeliveryLocations(newClient.delivery_locations);
     if (locations) newClient.delivery_locations = locations;
     else delete newClient.delivery_locations;
+    keepCustomerNumber(newClient, clients);
     clients.unshift(newClient);
     store.set("clients", clients);
+    countCustomerNumber(newClient);
     return newClient;
 });
 ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
@@ -786,8 +805,10 @@ ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
             if (locations) merged.delivery_locations = locations;
             else delete merged.delivery_locations;
         }
+        if ("customer_number" in data) keepCustomerNumber(merged, clients);
         clients[idx] = merged;
         store.set("clients", clients);
+        countCustomerNumber(merged);
         return clients[idx];
     }
     return null;

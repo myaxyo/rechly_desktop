@@ -104,7 +104,11 @@ export function normalizeDocumentOptions(company: Company): Company {
         else delete cleaned.managing_directors;
     }
 
-    for (const [key, label] of [["commercial_register_number", T("Registernummer")], ["register_court", T("Registergericht")]] as const) {
+    for (const [key, label] of [
+        ["commercial_register_number", T("Registernummer")],
+        ["register_court", T("Registergericht")],
+        ["customer_number_pattern", T("Format der Kundennummern")],
+    ] as const) {
         const value = cleaned[key];
         delete cleaned[key];
         if (value === undefined || value === null) continue;

@@ -40,6 +40,7 @@ import { localIsoDate, localIsoDateInDays } from "./localDate";
 import { validateDunningNotices } from "./dunning";
 import { lineAmounts } from "./priceMode";
 import { cleanSkontoFields } from "./skonto";
+import { customerNumberFor } from "./customerNumbers";
 
 export type MigrationEntityType =
     | "clients"
@@ -252,7 +253,7 @@ export interface NormalizedMigrationClient {
     e_invoice?: EInvoiceData;
     payment_terms_days?: number;
     notes?: string;
-    source_reference?: string;
+    customer_number?: string;
 }
 
 export interface NormalizedMigrationProduct {
@@ -686,7 +687,7 @@ export const CLIENT_FIELD_DEFINITIONS: MigrationFieldDefinition[] = [
         ],
     },
     {
-        key: "source_reference",
+        key: "customer_number",
         labelDe: "Kundennummer (Altsystem)",
         labelEn: "Customer Number (Legacy)",
         aliases: [
@@ -1864,7 +1865,7 @@ export function validateAndNormalizeMigrationClient(
             leitweg_id: String(raw.leitweg_id ?? "").trim() || undefined,
             payment_terms_days: paymentDays,
             notes: String(raw.notes ?? "").trim() || undefined,
-            source_reference: String(raw.source_reference ?? "").trim() || undefined,
+            customer_number: String(raw.customer_number ?? "").trim() || undefined,
         },
     };
 }
@@ -1927,7 +1928,7 @@ export function mapRowsToClientsWithIssues(
                 leitweg_id: readMappedCell(row, mapping, "leitweg_id") || undefined,
                 payment_terms_days: paymentDays,
                 notes: readMappedCell(row, mapping, "notes") || undefined,
-                source_reference: readMappedCell(row, mapping, "source_reference") || undefined,
+                customer_number: readMappedCell(row, mapping, "customer_number") || undefined,
             },
             rowNumber,
         );
@@ -3069,6 +3070,8 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               ...(storeData.company.logo_size ? { logo_size: storeData.company.logo_size } : {}),
               ...(storeData.company.invoice_number_pattern ? { invoice_number_pattern: storeData.company.invoice_number_pattern } : {}),
               ...(typeof storeData.company.next_invoice_number === "number" ? { next_invoice_number: storeData.company.next_invoice_number } : {}),
+              ...(storeData.company.customer_number_pattern ? { customer_number_pattern: storeData.company.customer_number_pattern } : {}),
+              ...(typeof storeData.company.next_customer_number === "number" ? { next_customer_number: storeData.company.next_customer_number } : {}),
               ...(typeof storeData.company.intro_text_invoice === "string" ? { intro_text_invoice: storeData.company.intro_text_invoice } : {}),
               ...(typeof storeData.company.intro_text_offer === "string" ? { intro_text_offer: storeData.company.intro_text_offer } : {}),
               ...(storeData.company.closing_text_invoice ? { closing_text_invoice: storeData.company.closing_text_invoice } : {}),
@@ -3083,6 +3086,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
 
     const clients: NormalizedMigrationClient[] = (storeData.clients || []).map((c) => ({
         name: String(c.name || ""),
+        ...(c.customer_number ? { customer_number: c.customer_number } : {}),
         client_type: "company",
         contact_person: c.contact_person || undefined,
         email: c.email || undefined,
@@ -3335,6 +3339,8 @@ export function executeMigrationImport(
                 legal_form: String(comp.legal_form || nextStore.company?.legal_form || ""),
                 ...(typeof comp.managing_directors === "string" && comp.managing_directors.trim() ? { managing_directors: comp.managing_directors.replace(/[\x00-\x1F\x7F]/g, " ").trim().slice(0, 255) } : {}),
                 ...importedText("commercial_register_number", comp.commercial_register_number, 100),
+                ...importedText("customer_number_pattern", comp.customer_number_pattern, 100),
+                ...(typeof comp.next_customer_number === "number" ? { next_customer_number: comp.next_customer_number } : {}),
                 ...importedText("register_court", comp.register_court || comp.registry_court, 100),
                 address_line1: String(comp.address_line1 || ""),
                 postal_code: String(comp.postal_code || ""),
@@ -3475,6 +3481,12 @@ export function executeMigrationImport(
                 })(),
                 created_at: Date.now(),
             };
+            try {
+                const customerNumber = customerNumberFor(c.customer_number, newId, nextStore.clients);
+                if (customerNumber) newClient.customer_number = customerNumber;
+            } catch (err) {
+                result.errors.push(`Kunde "${c.name}" ohne Kundennummer importiert: ${err instanceof Error ? err.message : "Fehler"}`);
+            }
 
             nextStore.clients.unshift(newClient);
             clientByName.set(nameKey, newId);

@@ -2853,8 +2853,9 @@
       document.getElementById('inv-deliv-gln-scheme').value = loc.identifier?.value ? (loc.identifier.scheme || '') : '0088';
     }
 
-    function documentReferenceEntries(inv) {
+    function documentReferenceEntries(inv, client) {
       return [
+        client.customer_number ? { label: DT('Kundennummer'), value: client.customer_number } : null,
         inv.preceding_invoice_number ? { label: DT('Bezugsrechnung'), value: inv.preceding_invoice_date ? `${inv.preceding_invoice_number} (${dateLabel(inv.preceding_invoice_date)})` : inv.preceding_invoice_number } : null,
         inv.purchase_order_ref ? { label: DT('Bestellnummer'), value: inv.purchase_order_ref } : null,
         inv.delivery_note_ref ? { label: DT('Lieferschein-Nr.'), value: inv.delivery_note_ref } : null,
@@ -3237,7 +3238,7 @@ ${classicLetterheadHtml(comp, inv.e_invoice?.seller_identifier || comp.seller_id
                           <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${DT('USt-IdNr. Kunde:')}</td>
                           <td style="text-align: right; padding: 2px 0; vertical-align: top; font-size: 8pt; overflow-wrap: anywhere;">${esc(client.vat_id)}</td>
                         </tr>` : ''}
-                        ${documentReferenceEntries(inv).map(ref => `
+                        ${documentReferenceEntries(inv, client).map(ref => `
                         <tr>
                           <td style="color: #64748b; padding: 2px 4px 2px 0; vertical-align: top;">${ref.label}:</td>
                           <td style="text-align: right; padding: 2px 0; vertical-align: top; font-size: 8pt; overflow-wrap: anywhere;">${esc(ref.value)}</td>
@@ -3388,7 +3389,7 @@ ${classicFooterHtml(comp)}        </div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${DT('Liefer-/Leistung')}</span>
                   <b>${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</b>
                 </div>` : ''}
-                ${documentReferenceEntries(inv).map(ref => `
+                ${documentReferenceEntries(inv, client).map(ref => `
                 <div>
                   <span style="color: #64748b; font-size: 8pt; display: block;">${ref.label}</span>
                   <b>${esc(ref.value)}</b>
@@ -3518,10 +3519,10 @@ ${classicFooterHtml(comp)}        </div>
               <div style="font-weight: 600; color: #0f172a;">${esc(formatServicePeriod(inv.delivery_date, inv.delivery_date_until) || dateLabel(inv.issue_date))}</div>
             </div>` : '<div></div>'}
           </div>
-          ${documentReferenceEntries(inv).length || deliveryText ? `
+          ${documentReferenceEntries(inv, client).length || deliveryText ? `
           <div style="display: flex; flex-wrap: wrap; gap: 16px; margin-top: -22px; margin-bottom: 28px; font-size: 8.5pt; color: #475569;">
             ${deliveryText ? `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">${DT('Lieferort:')}</span> <b style="color:#0f172a;">${esc(deliveryText)}</b></span>` : ''}
-            ${documentReferenceEntries(inv).map(ref => `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">${ref.label}:</span> <b style="color:#0f172a;">${esc(ref.value)}</b></span>`).join('')}
+            ${documentReferenceEntries(inv, client).map(ref => `<span><span style="color:#94a3b8; text-transform:uppercase; font-size:7.5pt; letter-spacing:0.5px;">${ref.label}:</span> <b style="color:#0f172a;">${esc(ref.value)}</b></span>`).join('')}
           </div>` : ''}
 
           <!-- Minimalist Table with no vertical borders -->
@@ -3987,6 +3988,7 @@ ${classicFooterHtml(comp)}        </div>
       const info = [
         [DT('Mahnungs-Nr.'), esc(notice.notice_number), true],
         [DT('Datum'), esc(dateLabel(notice.issue_date))],
+        ...(client.customer_number ? [[DT('Kundennummer'), esc(client.customer_number)]] : []),
         [DT('Rechnungs-Nr.'), esc(inv.invoice_number || '')],
         [DT('Rechnungsdatum'), esc(dateLabel(inv.issue_date))],
       ];
@@ -4147,13 +4149,13 @@ ${classicFooterHtml(letterComp)}
       const totals = RechlyInsights.clientTotals(currentStore.invoices || [], localToday());
       const figures = id => totals.get(id) || { total: 0, open: 0, overdue: 0, count: 0 };
       const clients = applyListSort('clients',
-        all.filter(c => RechlyList.matches([c.name, c.contact_person, c.city, c.postal_code, c.email, c.leitweg_id, c.vat_id], listState.clients.term)),
+        all.filter(c => RechlyList.matches([c.name, c.customer_number, c.contact_person, c.city, c.postal_code, c.email, c.leitweg_id, c.vat_id], listState.clients.term)),
         { name: c => c.name || '', city: c => c.city || '', revenue: c => figures(c.id).total, open: c => figures(c.id).open });
       const rows = clients.map(c => {
         const f = figures(c.id);
         return `
         <tr class="row-link" data-open="client:${esc(c.id)}">
-          <td><b>${esc(c.name)}</b>${c.contact_person ? `<span class="cell-sub">${esc(c.contact_person)}</span>` : ''}</td>
+          <td><b>${esc(c.name)}</b>${c.customer_number ? `<span class="cell-sub">${T('Kundennummer')}: ${esc(c.customer_number)}</span>` : ''}${c.contact_person ? `<span class="cell-sub">${esc(c.contact_person)}</span>` : ''}</td>
           <td>${esc(c.city || '—')}</td>
           <td class="col-issue">${esc(c.email || '—')}${c.leitweg_id ? `<span class="cell-sub">${T('Leitweg-ID')}: ${esc(c.leitweg_id)}</span>` : ''}</td>
           <td class="numeric">${f.count ? money(f.total) : '—'}${f.count ? `<span class="cell-sub">${invoiceCountText(f.count)}</span>` : ''}</td>
@@ -4238,6 +4240,11 @@ ${classicFooterHtml(letterComp)}
       if (countryEl) countryEl.innerHTML = clientCountryOptionsHtml('DE');
       document.getElementById('modal-client-vat').value = '';
       document.getElementById('modal-client-leitweg').value = '';
+      const numberEl = document.getElementById('modal-client-number');
+      numberEl.value = '';
+      window.rechly.getNextCustomerNumber()
+        .then(next => { if (next && !editingClientId && !numberEl.value) numberEl.value = next; })
+        .catch(err => showToast(err?.message || T('Die nächste Kundennummer konnte nicht ermittelt werden.'), 'error'));
       const glnEl = document.getElementById('modal-client-gln-value');
       const schemeEl = document.getElementById('modal-client-gln-scheme');
       const listEl = document.getElementById('modal-client-delivery-list');
@@ -4265,6 +4272,7 @@ ${classicFooterHtml(letterComp)}
       if (countryEl) countryEl.innerHTML = clientCountryOptionsHtml(c.country);
       document.getElementById('modal-client-vat').value = c.vat_id || '';
       document.getElementById('modal-client-leitweg').value = c.leitweg_id || '';
+      document.getElementById('modal-client-number').value = c.customer_number || '';
       const glnEl = document.getElementById('modal-client-gln-value');
       const schemeEl = document.getElementById('modal-client-gln-scheme');
       const listEl = document.getElementById('modal-client-delivery-list');
@@ -4331,6 +4339,7 @@ ${classicFooterHtml(letterComp)}
 
       const clientData = {
         name, contact_person, email, address_line1, postal_code, city, country, vat_id, leitweg_id,
+        customer_number: document.getElementById('modal-client-number').value.trim(),
         buyer_identifier,
         delivery_locations,
       };
@@ -5373,11 +5382,12 @@ ${classicFooterHtml(letterComp)}
         } else {
           previewTableHtml = invalidBanner + `
             <table>
-              <thead><tr><th>${T('Name / Firma')}</th><th>${T('Ansprechpartner')}</th><th>${T('Adresse')}</th><th>${T('E-Mail')}</th><th>${T('USt-IdNr. / Leitweg-ID')}</th></tr></thead>
+              <thead><tr><th>${T('Name / Firma')}</th><th>${T('Kundennummer')}</th><th>${T('Ansprechpartner')}</th><th>${T('Adresse')}</th><th>${T('E-Mail')}</th><th>${T('USt-IdNr. / Leitweg-ID')}</th></tr></thead>
               <tbody>
                 ${p.clients.slice(0, 25).map(r => `
                   <tr>
                     <td><b>${esc(r.name)}</b></td>
+                    <td>${esc(r.customer_number || '—')}</td>
                     <td>${esc(r.contact_person || '—')}</td>
                     <td>${esc(r.address_line1)}, ${esc(r.postal_code)} ${esc(r.city)}</td>
                     <td>${esc(r.email || '—')}</td>
@@ -6141,6 +6151,25 @@ ${classicFooterHtml(letterComp)}
             <code id="settings-pattern-preview" style="font-size:14px; font-weight:700; color:#1e3a8a;">RE-${new Date().getFullYear()}-001</code>
           </div>
         </div>
+        <div class="card" style="border: 1px solid #bfdbfe;">
+          <div class="card-title">${icon('users') + T('Kundennummern')}</div>
+          <p style="font-size:13px; color:#475569; margin-bottom:14px;">
+            ${T('Neue Kunden bekommen die nächste freie Nummer vorgeschlagen; Sie können sie überschreiben oder leeren. Ohne Format vergibt Rechly keine Nummern.')}
+          </p>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="set-customer-pattern">${T('Format der Kundennummern')}</label>
+              <input type="text" id="set-customer-pattern" maxlength="40" value="${esc(comp.customer_number_pattern || '')}" placeholder="K-{####}" oninput="updateCustomerNumberPreview()">
+              <small class="settings-field-hint">${T('Zum Beispiel K-{####} oder {NR}. Es gelten dieselben Platzhalter wie bei Rechnungsnummern.')}</small>
+            </div>
+            <div class="form-group">
+              <label for="set-next-customer-num">${T('Nächste Zählernummer')}</label>
+              <input type="number" id="set-next-customer-num" min="1" step="1" value="${esc(comp.next_customer_number || 1)}" oninput="updateCustomerNumberPreview()">
+              <small class="settings-field-hint" id="settings-customer-preview" role="status"></small>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" onclick="assignCustomerNumbers()">${T('Kunden ohne Nummer nummerieren')}</button>
+        </div>
             </div>
             <aside class="card settings-preview" aria-label="${T('Vorschau')}">
               <div class="settings-preview-head">
@@ -6323,6 +6352,7 @@ ${classicFooterHtml(letterComp)}
       updateSettingsTextCounters();
       setTimeout(loadSettingsOllamaInfo, 0);
       setTimeout(updateSettingsPatternPreview, 0);
+      setTimeout(updateCustomerNumberPreview, 0);
       setTimeout(renderSettingsPreview, 0);
     }
 
@@ -6332,6 +6362,31 @@ ${classicFooterHtml(letterComp)}
       const preview = formatInvoiceNumberString(pattern, counter, new Date());
       const el = document.getElementById('settings-pattern-preview');
       if (el) el.innerText = preview;
+    }
+
+    function updateCustomerNumberPreview() {
+      const el = document.getElementById('settings-customer-preview');
+      if (!el) return;
+      const pattern = document.getElementById('set-customer-pattern').value.trim();
+      const counter = parseInt(document.getElementById('set-next-customer-num').value, 10) || 1;
+      el.textContent = pattern
+        ? T('Beispiel: {0}. Ist die Nummer vergeben, gilt die nächste freie.', [formatInvoiceNumberString(pattern, counter, new Date())])
+        : T('Automatische Kundennummern sind ausgeschaltet.');
+    }
+
+    /** Numbers existing clients, only on this request and only those without a number. */
+    async function assignCustomerNumbers() {
+      if (settingsDirty) return showToast(T('Bitte speichern Sie zuerst die Einstellungen.'), 'warning');
+      if (!currentStore.company?.customer_number_pattern) return showToast(T('Bitte legen Sie zuerst ein Format für Kundennummern fest.'), 'warning');
+      const missing = (currentStore.clients || []).filter(c => !c.customer_number).length;
+      if (!missing) return showToast(T('Alle Kunden haben bereits eine Nummer.'));
+      if (!confirm(T('{0} Kunden ohne Nummer jetzt nummerieren? Vorhandene Nummern bleiben. Die neuen Nummern stehen danach auf Ihren Dokumenten.', [missing]))) return;
+      try {
+        const count = await window.rechly.assignCustomerNumbers();
+        currentStore = await window.rechly.getStore();
+        showToast(T('{0} Kundennummern vergeben', [count]));
+        showView('settings');
+      } catch (err) { showToast(err?.message || T('Kundennummern konnten nicht vergeben werden.'), 'error'); }
     }
 
     // ─── Settings: tabs, unsaved changes, document design and live preview ───
@@ -6518,6 +6573,8 @@ ${classicFooterHtml(letterComp)}
         invoice_number_pattern: value('set-invoice-pattern')?.trim() || 'RE-{YYYY}-{###}',
         next_invoice_number: parseInt(value('set-next-invoice-num'), 10) || 1,
         nextInvoiceNumber: parseInt(value('set-next-invoice-num'), 10) || 1,
+        customer_number_pattern: value('set-customer-pattern')?.trim() ?? base.customer_number_pattern ?? '',
+        next_customer_number: parseInt(value('set-next-customer-num'), 10) || base.next_customer_number || 1,
         invoice_template: document.querySelector('input[name="set-tpl"]:checked')?.value || base.invoice_template || 'classic',
         intro_text_invoice: text('set-intro-invoice'),
         intro_text_offer: text('set-intro-offer'),
@@ -6531,7 +6588,8 @@ ${classicFooterHtml(letterComp)}
         pdf_font_size: value('set-pdf-font-size') || base.pdf_font_size || 'normal',
         show_return_address_line: document.getElementById('set-return-address')?.checked ?? base.show_return_address_line !== false,
       };
-      for (const key of ['managing_directors', 'register_court', 'commercial_register_number']) if (!comp[key]) delete comp[key];
+      if (!comp.customer_number_pattern && base.next_customer_number === undefined) delete comp.next_customer_number;
+      for (const key of ['managing_directors', 'register_court', 'commercial_register_number', 'customer_number_pattern']) if (!comp[key]) delete comp[key];
       if (comp.pdf_font_size !== 'compact' && comp.pdf_font_size !== 'large') delete comp.pdf_font_size;
       if (comp.show_return_address_line !== false) delete comp.show_return_address_line;
       if (!comp.accent_color) delete comp.accent_color;
@@ -7056,7 +7114,7 @@ ${classicFooterHtml(letterComp)}
         group: T('Kunden'), icon: 'users', searchOnly: true,
         title: client.name || T('Unbekannter Kunde'),
         subtitle: [client.contact_person, client.city, client.email].filter(Boolean).join(' · '),
-        keywords: [client.vat_id, client.leitweg_id, client.postal_code].filter(Boolean).join(' '),
+        keywords: [client.customer_number, client.vat_id, client.leitweg_id, client.postal_code].filter(Boolean).join(' '),
         run: () => { showView('clients'); editClient(client.id); },
       }));
       (currentStore.products || []).forEach(product => entries.push({

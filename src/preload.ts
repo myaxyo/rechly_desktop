@@ -86,6 +86,9 @@ const api = {
 
     // Clients
     getClients: () => ipcRenderer.invoke("clients:getAll"),
+    /** Next free customer number, or "" without an automatic range. */
+    getNextCustomerNumber: (): Promise<string> => ipcRenderer.invoke("clients:getNextNumber"),
+    assignCustomerNumbers: (): Promise<number> => ipcRenderer.invoke("clients:assignNumbers"),
     createClient: (data: Draft<Client>) => ipcRenderer.invoke("clients:create", data),
     updateClient: (id: string, data: Draft<Client>) =>
         ipcRenderer.invoke("clients:update", id, data),

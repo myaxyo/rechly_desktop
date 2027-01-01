@@ -46,6 +46,9 @@ export interface Company {
     invoice_number_prefix?: string;
     invoiceNumberPrefix?: string;
     next_invoice_number?: number;
+    /** Range for automatic customer numbers; off without a format. */
+    customer_number_pattern?: string;
+    next_customer_number?: number;
     nextInvoiceNumber?: number;
     intro_text_invoice?: string;
     intro_text_offer?: string;
@@ -171,6 +174,8 @@ export interface InvoiceTemplate {
 export interface Client {
     id: string;
     name?: string;
+    /** Kundennummer: free text, unique among the clients (BT-46 without an own buyer identifier). */
+    customer_number?: string;
     contact_person?: string;
     address_line1?: string;
     postal_code?: string;

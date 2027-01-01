@@ -410,7 +410,9 @@ function generateCiiInvoiceXml(
     const sellerIdFromCompany = parseIdentifier(company.seller_identifier);
     const buyerIdFromClient = parseIdentifier(client.buyer_identifier);
     const effectiveSellerId = invEInvoice.seller_identifier || sellerIdFromCompany;
-    const effectiveBuyerId = invEInvoice.buyer_identifier || buyerIdFromClient;
+    // BT-46 occurs once: an identifier entered for the e-invoice goes before the customer number.
+    const customerNumber = trimmed(client.customer_number);
+    const effectiveBuyerId = invEInvoice.buyer_identifier || buyerIdFromClient || (customerNumber ? { value: customerNumber } : undefined);
     // BR-IC-12: an intra-Community supply states where the goods went; without a
     // separate delivery location that is the customer's address.
     const deliveryLocation: DeliveryLocation | undefined = invEInvoice.delivery ?? (zeroVat.code === "K"
