@@ -167,12 +167,14 @@ export class SnapshotCopies {
     }
   }
 
-  /** The real path of a folder that can hold the copies; throws the reason when it cannot. */
+  /** The folder as picked, when it can hold the copies; throws the reason when it cannot. */
   private async checkFolder(folder: string): Promise<string> {
-    let chosen: string;
+    const chosen = path.resolve(folder);
+    let real: string;
     try {
-      chosen = await this.inTime(() => this.files.realpath(folder));
       if (!(await this.inTime(() => this.files.stat(chosen))).isDirectory()) throw new CopyError("unreachable");
+      // Links are only followed for the check below. Some virtual drives on Windows cannot do that.
+      real = await this.inTime(() => this.files.realpath(chosen).catch(() => chosen));
     } catch (error) {
       const { failure, detail } = failureOf(error);
       throw new Error(failureText(failure, detail));
@@ -180,7 +182,7 @@ export class SnapshotCopies {
     // A company below "profiles" shares the data folder with the other companies.
     const own = await this.files.realpath(this.directory);
     const dataFolder = path.basename(path.dirname(own)) === "profiles" ? path.dirname(path.dirname(own)) : own;
-    if (isInside(chosen, dataFolder))
+    if (isInside(real, dataFolder))
       throw new Error(T("Hier liegen bereits die Daten von Rechly. Bitte wählen Sie einen anderen Ordner, am besten auf einem anderen Laufwerk."));
     return chosen;
   }
