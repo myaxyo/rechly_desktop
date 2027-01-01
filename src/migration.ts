@@ -3039,6 +3039,9 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               name: storeData.company.name || "",
               legal_form: storeData.company.legal_form || "",
               ...(storeData.company.managing_directors?.trim() ? { managing_directors: storeData.company.managing_directors.trim() } : {}),
+              ...(storeData.company.commercial_register_number?.trim() ? { commercial_register_number: storeData.company.commercial_register_number.trim() } : {}),
+              // Rechly Web calls this field registry_court.
+              ...(storeData.company.register_court?.trim() ? { register_court: storeData.company.register_court.trim(), registry_court: storeData.company.register_court.trim() } : {}),
               address_line1: storeData.company.address_line1 || "",
               postal_code: storeData.company.postal_code || "",
               city: storeData.company.city || "",
@@ -3260,6 +3263,12 @@ function importedLongDescription(raw: unknown): { long_description?: string } {
     }
 }
 
+/** Optional one-line text field of an import: cleaned and cut to length, left out when empty. */
+function importedText<K extends string>(key: K, raw: unknown, max: number): { [P in K]?: string } {
+    const text = typeof raw === "string" ? raw.replace(/[\x00-\x1F\x7F]+/g, " ").trim().slice(0, max) : "";
+    return (text ? { [key]: text } : {}) as { [P in K]?: string };
+}
+
 function importedItemPeriod(it: Partial<NormalizedMigrationInvoiceItem>): { delivery_date?: string; delivery_date_until?: string } {
     const start = typeof it.delivery_date === "string" && validIsoDate(it.delivery_date.trim()) ? it.delivery_date.trim() : "";
     const end = typeof it.delivery_date_until === "string" && validIsoDate(it.delivery_date_until.trim()) ? it.delivery_date_until.trim() : "";
@@ -3322,6 +3331,8 @@ export function executeMigrationImport(
                 name: String(comp.name || ""),
                 legal_form: String(comp.legal_form || nextStore.company?.legal_form || ""),
                 ...(typeof comp.managing_directors === "string" && comp.managing_directors.trim() ? { managing_directors: comp.managing_directors.replace(/[\x00-\x1F\x7F]/g, " ").trim().slice(0, 255) } : {}),
+                ...importedText("commercial_register_number", comp.commercial_register_number, 100),
+                ...importedText("register_court", comp.register_court || comp.registry_court, 100),
                 address_line1: String(comp.address_line1 || ""),
                 postal_code: String(comp.postal_code || ""),
                 city: String(comp.city || ""),

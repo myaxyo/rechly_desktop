@@ -3003,7 +3003,7 @@
     }
     /** Space the pinned Modern/Minimal footer needs on every page (one footer row + optional rows). */
     function pinnedFooterSpaceMm(comp) {
-      const rows = 1 + (companyFooterContacts(comp).length ? 1 : 0) + (secondBankAccount(comp) ? 1 : 0) + (managingDirectors(comp) ? 1 : 0);
+      const rows = 1 + (companyFooterContacts(comp).length ? 1 : 0) + (secondBankAccount(comp) ? 1 : 0) + (managingDirectors(comp) ? 1 : 0) + (registerDetails(comp).length ? 1 : 0);
       return Math.ceil(12 + rows * 4.5 + rechlyCreditSpaceMm(comp));
     }
     /**
@@ -3036,6 +3036,15 @@
       const names = managingDirectors(comp);
       return names ? DT('Geschäftsführer: {0}', [esc(names)]) : '';
     }
+    /** Register court and number for the footer (§ 35a GmbHG); empty list when not set. */
+    function registerDetails(comp) {
+      const court = String(comp?.register_court ?? '').trim();
+      const number = String(comp?.commercial_register_number ?? '').trim();
+      return [court ? DT('Registergericht: {0}', [court]) : '', number ? DT('Registernummer: {0}', [number]) : ''].filter(Boolean);
+    }
+    /** Lines a text takes in a DIN 5008 footer column (51 mm at 7.5 pt). */
+    const CLASSIC_FOOTER_LINE_CHARS = 38;
+    const classicFooterLineCount = text => Math.ceil(text.length / CLASSIC_FOOTER_LINE_CHARS);
     /** § 13b UStG invoice or credit note: the recipient owes the VAT (never with § 19, never on offers). */
     function isReverseChargeDocument(inv, comp) {
       return activePreviewKind !== 'offer' && inv?.reverse_charge === true && !comp?.is_small_business;
@@ -3098,7 +3107,7 @@
       const bank2 = secondBankAccount(comp);
       return Math.max(
         3 + footerContacts.length,
-        1 + [comp.vat_id, comp.tax_number, comp.legal_form, managingDirectors(comp)].filter(Boolean).length,
+        1 + [comp.vat_id, comp.tax_number, comp.legal_form, managingDirectors(comp)].filter(Boolean).length + registerDetails(comp).reduce((sum, text) => sum + classicFooterLineCount(text), 0),
         4 + (bank2 ? 1 + (bank2.name ? 1 : 0) + (bank2.bic ? 1 : 0) : 0),
       );
     }
@@ -3119,7 +3128,7 @@
               <b style="color: #334155;">${DT('Steuer- & Unternehmensangaben')}</b><br>
               ${comp.vat_id ? `${DT('USt-IdNr.:')} ${esc(comp.vat_id)}<br>` : ''}
               ${comp.tax_number ? `${DT('Steuernr.:')} ${esc(comp.tax_number)}<br>` : ''}
-              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}${managingDirectors(comp) ? `${comp.legal_form ? '<br>' : ''}${managingDirectorsLine(comp)}` : ''}
+              ${comp.legal_form ? DT('Rechtsform: {0}', [esc(comp.legal_form)]) : ''}${managingDirectors(comp) ? `${comp.legal_form ? '<br>' : ''}${managingDirectorsLine(comp)}` : ''}${registerDetails(comp).length ? `${comp.legal_form || managingDirectors(comp) ? '<br>' : ''}${registerDetails(comp).map(esc).join('<br>')}` : ''}
             </div>
             <div>
               <b style="color: #334155;">${DT('Bankverbindung')}</b><br>
@@ -3427,7 +3436,7 @@ ${classicFooterHtml(comp)}        </div>
           <div class="print-footer-section pinned-footer" style="border-top: 1px solid #e2e8f0; padding-top: 14px; font-size: 8pt; color: #64748b; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap;">
             <div><b>${esc(comp.name || DT('Meine Firma'))}</b> • ${esc(comp.address_line1 || '')}, ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</div>
             <div>${DT('USt-IdNr.:')} ${esc(comp.vat_id || comp.tax_number || '-')}</div>
-            ${managingDirectors(comp) ? `<div class="footer-directors" style="flex-basis: 100%; margin-top: 3px;">${managingDirectorsLine(comp)}</div>` : ''}${companyFooterContacts(comp).length ? `<div class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</div>` : ''}
+            ${managingDirectors(comp) ? `<div class="footer-directors" style="flex-basis: 100%; margin-top: 3px;">${managingDirectorsLine(comp)}</div>` : ''}${registerDetails(comp).length ? `<div class="footer-register" style="flex-basis: 100%; margin-top: 3px;">${registerDetails(comp).map(esc).join(' • ')}</div>` : ''}${companyFooterContacts(comp).length ? `<div class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</div>` : ''}
             ${secondBankAccount(comp) ? `<div class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</div>` : ''}
             ${rechlyCreditLine(comp)}
           </div>
@@ -3544,7 +3553,7 @@ ${classicFooterHtml(comp)}        </div>
           <div class="print-footer-section pinned-footer" style="border-top: 1px solid #e2e8f0; padding-top: 16px; font-size: 7.5pt; color: #94a3b8; display: flex; justify-content: space-between; flex-wrap: wrap;">
             <span>${esc(comp.name || '')} • ${esc(comp.address_line1 || '')} • ${esc(comp.postal_code || '')} ${esc(comp.city || '')}</span>
             <span>${DT('USt-IdNr.:')} ${esc(comp.vat_id || comp.tax_number || '-')}</span>
-            ${managingDirectors(comp) ? `<span class="footer-directors" style="flex-basis: 100%; margin-top: 3px;">${managingDirectorsLine(comp)}</span>` : ''}${companyFooterContacts(comp).length ? `<span class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</span>` : ''}
+            ${managingDirectors(comp) ? `<span class="footer-directors" style="flex-basis: 100%; margin-top: 3px;">${managingDirectorsLine(comp)}</span>` : ''}${registerDetails(comp).length ? `<span class="footer-register" style="flex-basis: 100%; margin-top: 3px;">${registerDetails(comp).map(esc).join(' • ')}</span>` : ''}${companyFooterContacts(comp).length ? `<span class="footer-contacts" style="flex-basis: 100%; margin-top: 3px;">${companyFooterContacts(comp).join(' • ')}</span>` : ''}
             ${secondBankAccount(comp) ? `<span class="footer-bank2" style="flex-basis: 100%; margin-top: 3px;">${secondBankFooterLine(comp)}</span>` : ''}
             ${rechlyCreditLine(comp)}
           </div>
@@ -5880,6 +5889,8 @@ ${classicFooterHtml(letterComp)}
             <div class="form-group"><label>${T('Firmenname')}</label><input type="text" id="set-name" value="${esc(comp.name || '')}"></div>
             <div class="form-group"><label>${T('Rechtsform')}</label><input type="text" id="set-legal" value="${esc(comp.legal_form || '')}"></div>
             <div class="form-group"><label for="set-directors">${T('Geschäftsführer (optional)')}</label><input type="text" id="set-directors" maxlength="255" value="${esc(comp.managing_directors || '')}" placeholder="${T('z. B. Max Mustermann')}" aria-describedby="set-directors-hint"><small id="set-directors-hint" style="font-size:11px; color:#64748b;">${T('Für GmbH und UG Pflicht (§ 35a GmbHG). Steht in der Fußzeile unter der Rechtsform.')}</small></div>
+            <div class="form-group"><label for="set-register-court">${T('Registergericht (optional)')}</label><input type="text" id="set-register-court" maxlength="100" value="${esc(comp.register_court || '')}" placeholder="${T('z. B. Amtsgericht Musterstadt')}" aria-describedby="set-register-hint"></div>
+            <div class="form-group"><label for="set-register-number">${T('Registernummer (optional)')}</label><input type="text" id="set-register-number" maxlength="100" value="${esc(comp.commercial_register_number || '')}" placeholder="${T('z. B. HRB 12345')}" aria-describedby="set-register-hint"><small id="set-register-hint" style="font-size:11px; color:#64748b;">${T('Für Firmen im Handelsregister. Beides steht in der Fußzeile und in der E-Rechnung (BT-33 und BT-30).')}</small></div>
             <div class="form-group"><label>${T('Straße & Hausnummer')}</label><input type="text" id="set-addr" value="${esc(comp.address_line1 || '')}"></div>
             <div class="form-group"><label>${T('PLZ')}</label><input type="text" id="set-plz" value="${esc(comp.postal_code || '')}"></div>
             <div class="form-group"><label>${T('Stadt')}</label><input type="text" id="set-city" value="${esc(comp.city || '')}"></div>
@@ -6459,6 +6470,8 @@ ${classicFooterHtml(letterComp)}
         name: value('set-name') ?? base.name,
         legal_form: value('set-legal') ?? base.legal_form,
         managing_directors: value('set-directors')?.trim() ?? base.managing_directors ?? '',
+        register_court: value('set-register-court')?.trim() ?? base.register_court ?? '',
+        commercial_register_number: value('set-register-number')?.trim() ?? base.commercial_register_number ?? '',
         address_line1: value('set-addr') ?? base.address_line1,
         postal_code: value('set-plz') ?? base.postal_code,
         city: value('set-city') ?? base.city,
@@ -6494,7 +6507,7 @@ ${classicFooterHtml(letterComp)}
         pdf_font_size: value('set-pdf-font-size') || base.pdf_font_size || 'normal',
         show_return_address_line: document.getElementById('set-return-address')?.checked ?? base.show_return_address_line !== false,
       };
-      if (!comp.managing_directors) delete comp.managing_directors;
+      for (const key of ['managing_directors', 'register_court', 'commercial_register_number']) if (!comp[key]) delete comp[key];
       if (comp.pdf_font_size !== 'compact' && comp.pdf_font_size !== 'large') delete comp.pdf_font_size;
       if (comp.show_return_address_line !== false) delete comp.show_return_address_line;
       if (!comp.accent_color) delete comp.accent_color;

@@ -114,6 +114,8 @@ export function validateStore(raw: unknown): StoreData {
     "name",
     "legal_form",
     "managing_directors",
+    "commercial_register_number",
+    "register_court",
     "address_line1",
     "postal_code",
     "city",

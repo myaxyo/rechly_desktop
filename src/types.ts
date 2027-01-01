@@ -13,6 +13,10 @@ export interface Company {
     legal_form?: string;
     /** Managing director(s) of a GmbH/UG etc. (§ 35a GmbHG), printed in the footer; same field name as Rechly Web. */
     managing_directors?: string;
+    /** Register number, e.g. "HRB 12345" (BT-30); same field name as Rechly Web. */
+    commercial_register_number?: string;
+    /** Register court, e.g. "Amtsgericht …" (BT-33); called registry_court in Rechly Web. */
+    register_court?: string;
     address_line1?: string;
     postal_code?: string;
     city?: string;

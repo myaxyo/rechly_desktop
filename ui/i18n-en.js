@@ -2050,5 +2050,15 @@
   "Die Skontofrist endete am {0}. Sie können die Zahlung trotzdem so erfassen.": "The discount period ended on {0}. You can still record the payment this way.",
   "Bitte geben Sie das Zahlungsdatum an.": "Please enter the payment date.",
   "Als bezahlt speichern": "Save as paid",
-  "Abgezogenes Skonto mindert Umsatz und Umsatzsteuer im Zeitraum der Zahlung.": "A deducted early payment discount lowers revenue and VAT in the period of the payment."
+  "Abgezogenes Skonto mindert Umsatz und Umsatzsteuer im Zeitraum der Zahlung.": "A deducted early payment discount lowers revenue and VAT in the period of the payment.",
+  "Registernummer": "Register number",
+  "Registergericht": "Register court",
+  "{0}: maximal {1} Zeichen.": "{0}: at most {1} characters.",
+  "Registergericht: {0}": "Register court: {0}",
+  "Registernummer: {0}": "Register number: {0}",
+  "Registergericht (optional)": "Register court (optional)",
+  "Registernummer (optional)": "Register number (optional)",
+  "z. B. Amtsgericht Musterstadt": "e.g. Amtsgericht Musterstadt",
+  "z. B. HRB 12345": "e.g. HRB 12345",
+  "Für Firmen im Handelsregister. Beides steht in der Fußzeile und in der E-Rechnung (BT-33 und BT-30).": "For companies in the commercial register. Both are printed in the footer and written to the e-invoice (BT-33 and BT-30)."
 });

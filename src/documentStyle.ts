@@ -104,6 +104,16 @@ export function normalizeDocumentOptions(company: Company): Company {
         else delete cleaned.managing_directors;
     }
 
+    for (const [key, label] of [["commercial_register_number", T("Registernummer")], ["register_court", T("Registergericht")]] as const) {
+        const value = cleaned[key];
+        delete cleaned[key];
+        if (value === undefined || value === null) continue;
+        if (typeof value !== "string") throw new Error(T("{0} muss Text sein.", [label]));
+        const text = value.replace(/[\x00-\x1F\x7F]+/g, " ").replace(/\s+/g, " ").trim();
+        if (text.length > 100) throw new Error(T("{0}: maximal {1} Zeichen.", [label, 100]));
+        if (text) cleaned[key] = text;
+    }
+
     if (typeof cleaned.payment_terms_default === "string") {
         cleaned.payment_terms_default = cleaned.payment_terms_default.replace(/\r\n?/g, "\n").trim();
         if (cleaned.payment_terms_default.length > 500) {
