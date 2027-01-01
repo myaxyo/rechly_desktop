@@ -42,7 +42,7 @@ test('overdue invoice: the payment reminder is visible, Als bezahlt moves to the
 test('paid invoice: Gutschrift is visible', () => {
     const { visible, menu } = rowOf(invoice({ status: 'paid' }));
     assert.deepEqual(visible, ['PDF', 'Gutschrift']);
-    assert.deepEqual(menu, ['Per E-Mail senden', 'ZUGFeRD (PDF)', 'XRechnung (XML)', 'Duplizieren']);
+    assert.deepEqual(menu, ['Zahlungsdatum ändern', 'Per E-Mail senden', 'ZUGFeRD (PDF)', 'XRechnung (XML)', 'Duplizieren']);
 });
 
 test('credit note: never offers a credit note of a credit note or a payment reminder', () => {

@@ -23,6 +23,7 @@ function loadUi() {
         dataset: {},
         addEventListener() {},
         setAttribute() {},
+        focus() {},
         classList: { add() {}, remove() {}, toggle() {} },
         querySelector() { return null; },
         querySelectorAll() { return []; },

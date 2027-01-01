@@ -408,8 +408,7 @@
           return;
         }
       }
-      // With a Skonto the amount that arrived is not known: ask for it.
-      if (!payment && status === 'paid' && normalizeInvoiceStatus(inv?.status) !== 'paid' && RechlySkonto.invoiceSkonto(inv)) {
+      if (!payment && inv && status === 'paid' && normalizeInvoiceStatus(inv.status) !== 'paid') {
         showView(currentView);
         openPaymentModal(inv, details => setInvoiceStatus(id, status, details));
         return;
@@ -421,6 +420,24 @@
         showToast(T('Status geändert: {0}', [label]));
         showView(currentView);
       } catch (err) { showToast(err?.message || T('Status konnte nicht geändert werden.'), 'error'); }
+    }
+
+    /** Corrects the day of the payment; the invoice itself stays as issued. */
+    function changePaymentDate(id) {
+      const inv = (currentStore.invoices || []).find(i => i.id === id);
+      if (!inv) return;
+      openPaymentModal(inv, async ({ paid_at }) => {
+        try {
+          await window.rechly.updateInvoice(id, { paid_at });
+          currentStore = await window.rechly.getStore();
+          showToast(T('Zahlungsdatum geändert'));
+          showView(currentView);
+        } catch (err) { showToast(err?.message || T('Das Zahlungsdatum konnte nicht geändert werden.'), 'error'); }
+      }, { alreadyPaid: true });
+    }
+    /** Small line under the status: the day of the payment. */
+    function paidAtLine(inv) {
+      return normalizeInvoiceStatus(inv.status) === 'paid' && inv.paid_at ? `<span class="cell-sub">${T('am {0}', [dateLabel(inv.paid_at)])}</span>` : '';
     }
 
     // ─── Skonto (rules: ui/skonto.js) ───
@@ -454,26 +471,32 @@
     }
 
     let pendingPayment = null;
-    /** Asks for the day of the payment and whether the Skonto was deducted, then calls `save` with both. */
-    function openPaymentModal(inv, save) {
-      const skonto = RechlySkonto.invoiceSkonto(inv);
+    /**
+     * Asks for the day of the payment and, for an invoice with Skonto, whether it was deducted,
+     * then calls `save` with both. On an invoice that is already paid only the day can change.
+     */
+    function openPaymentModal(inv, save, { alreadyPaid = false } = {}) {
+      const skonto = alreadyPaid ? null : RechlySkonto.invoiceSkonto(inv);
+      const number = inv.invoice_number || T('Ohne Nummer');
       pendingPayment = { skonto, save };
-      document.getElementById('modal-payment-title').textContent = T('Zahlung zu {0} erfassen', [inv.invoice_number || T('Ohne Nummer')]);
-      document.getElementById('modal-payment-date').value = localToday();
+      document.getElementById('modal-payment-title').textContent = alreadyPaid ? T('Zahlungsdatum zu {0} ändern', [number]) : T('Zahlung zu {0} erfassen', [number]);
+      document.getElementById('modal-payment-date').value = alreadyPaid ? inv.paid_at || '' : localToday();
+      document.getElementById('modal-payment-save').textContent = alreadyPaid ? T('Datum speichern') : T('Als bezahlt speichern');
+      document.getElementById('modal-payment-skonto').hidden = !skonto;
       const option = (value, label, amount, hint) => `<label class="payment-option"><input type="radio" name="payment-amount" value="${value}" ${value === 'full' ? 'checked' : ''} onchange="refreshPaymentModal()"><span class="payment-option-text"><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</span><strong>${money(amount)}</strong></label>`;
-      document.getElementById('modal-payment-options').innerHTML = option('full', T('Voller Betrag'), skonto.due, '')
-        + option('skonto', T('Mit {0} Skonto', [formatPercentLabel(skonto.percent)]), skonto.payable, T('{0} abgezogen, Frist bis {1}', [money(skonto.amount), dateLabel(skonto.until)]));
+      document.getElementById('modal-payment-options').innerHTML = skonto ? option('full', T('Voller Betrag'), skonto.due, '')
+        + option('skonto', T('Mit {0} Skonto', [formatPercentLabel(skonto.percent)]), skonto.payable, T('{0} abgezogen, Frist bis {1}', [money(skonto.amount), dateLabel(skonto.until)])) : '';
       document.getElementById('modal-payment-save').disabled = false;
       document.getElementById('modal-payment').style.display = 'flex';
       refreshPaymentModal();
-      document.querySelector('#modal-payment-options input')?.focus();
+      (document.querySelector('#modal-payment-options input') || document.getElementById(alreadyPaid ? 'modal-payment-date' : 'modal-payment-save')).focus();
     }
     function paymentModalWithSkonto() {
       return document.querySelector('#modal-payment-options input:checked')?.value === 'skonto';
     }
     function refreshPaymentModal() {
       if (!pendingPayment) return;
-      const { until } = pendingPayment.skonto;
+      const until = pendingPayment.skonto?.until;
       const late = paymentModalWithSkonto() && document.getElementById('modal-payment-date').value > until;
       const note = document.getElementById('modal-payment-late');
       note.hidden = !late;
@@ -1292,7 +1315,7 @@
       const total = invoices.reduce((n, i) => n + signedGross(i), 0);
       return `<p class="result-count" role="status">${T('{0} von {1} Rechnungen', [invoices.length, all.length])}${term ? (' ' + T('· Suche: „{0}“', [esc(term)]) + '') : ''}${invoices.length > 1 ? ` <span class="result-sum">${T('Summe {0}', [money(total)])}</span>` : ''}</p>
         <div class="table-scroll"><table><thead><tr>${sortTh('invoices', 'number', T('Rechnung / Kunde'))}${sortTh('invoices', 'date', T('Datum'), 'col-issue', 'desc')}${sortTh('invoices', 'due', T('Fällig'))}${sortTh('invoices', 'amount', T('Betrag'), 'numeric', 'desc')}${sortTh('invoices', 'status', T('Status'))}<th>${T('Aktionen')}</th></tr></thead><tbody>
-        ${invoices.map(i=>`<tr class="row-link" data-open="invoice:${esc(i.id)}"><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${dunningStatusLine(i)}${skontoStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">${icon(all.length ? 'search' : 'receipt')}</div><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn ${all.length ? 'btn-secondary' : 'btn-primary'}" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
+        ${invoices.map(i=>`<tr class="row-link" data-open="invoice:${esc(i.id)}"><td><button class="text-button" onclick="editInvoice('${i.id}')">${esc(i.invoice_number || T('Ohne Nummer'))}</button>${i.document_type === 'credit_note' ? (' <span class="badge" style="background:#fef3c7;color:#92400e;font-size:10px;padding:1px 6px;border-radius:4px;">' + T('Gutschrift') + '</span>') : ''}<span class="cell-sub">${esc(clients.find(c=>c.id===i.client_id)?.name || T('Unbekannter Kunde'))}${i.preceding_invoice_number ? (' ' + T('· zu {0}', [esc(i.preceding_invoice_number)]) + '') : ''}</span></td><td class="col-issue">${dateLabel(i.issue_date)}</td><td class="${isOverdue(i)?'overdue-text':''}">${dateLabel(i.due_date)}${isOverdue(i)?('<span class="cell-sub">' + T('Überfällig') + '</span>'):''}</td><td class="numeric">${money(signedGross(i))}${invoiceTotalPrepaid(i) > 0 ? `<span class="cell-sub">${T('Offen: {0}', [money(invoiceDuePayable(i))])}</span>` : ''}</td><td>${invoiceStatusSelect(i)}${paidAtLine(i)}${dunningStatusLine(i)}${skontoStatusLine(i)}</td><td><div class="row-actions">${invoiceRowActions(i)}</div></td></tr>`).join('') || `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">${icon(all.length ? 'search' : 'receipt')}</div><h3>${all.length?T('Keine passenden Rechnungen'):T('Ihre erste Rechnung beginnt hier')}</h3><p>${all.length?T('Ändern Sie den Suchbegriff oder setzen Sie die Filter zurück.'):T('Erfassen Sie Ihre Leistungen und behalten Sie Zahlungen im Blick.')}</p><button class="btn ${all.length ? 'btn-secondary' : 'btn-primary'}" onclick="${all.length?"openInvoiceFilter('all')":"createNewInvoice()"}">${all.length?T('Filter zurücksetzen'):T('Rechnung erstellen')}</button></div></td></tr>`}
         </tbody></table></div>`;
     }
     function renderInvoicesView(container) {
@@ -2557,7 +2580,7 @@
           const limitWarning = smallBusinessCrossingWarning({ ...invoiceData, id: editingInvoiceId || undefined });
           if (limitWarning && !confirm(`${limitWarning}\n\n${T('Trotzdem speichern?')}`)) return;
         }
-        if (previousStatus !== 'paid' && invoiceData.status === 'paid' && RechlySkonto.invoiceSkonto(invoiceData)) {
+        if (previousStatus !== 'paid' && invoiceData.status === 'paid') {
           if (!payment) {
             openPaymentModal(invoiceData, details => saveNewInvoice(details));
             return;
@@ -3874,6 +3897,7 @@ ${classicFooterHtml(comp)}        </div>
         visible.push(btn(T('Gutschrift'), `createCreditNoteFromInvoice('${id}')`, 'undo', 'btn-secondary', T('Gutschrift zu dieser Rechnung erstellen')));
         creditShown = true;
       }
+      if (status === 'paid') menu.push({ label: T('Zahlungsdatum ändern'), icon: 'calendar', action: `changePaymentDate('${id}')` });
       menu.push({ label: T('Per E-Mail senden'), icon: 'mail', action: `sendInvoiceByEmail('${id}')` });
       menu.push({ label: 'ZUGFeRD (PDF)', icon: 'paperclip', action: `exportZugferd('${id}')` });
       menu.push({ label: T('XRechnung (XML)'), icon: 'code', action: `exportXRechnung('${id}')` });

@@ -2060,5 +2060,11 @@
   "Registernummer (optional)": "Register number (optional)",
   "z. B. Amtsgericht Musterstadt": "e.g. Amtsgericht Musterstadt",
   "z. B. HRB 12345": "e.g. HRB 12345",
-  "Für Firmen im Handelsregister. Beides steht in der Fußzeile und in der E-Rechnung (BT-33 und BT-30).": "For companies in the commercial register. Both are printed in the footer and written to the e-invoice (BT-33 and BT-30)."
+  "Für Firmen im Handelsregister. Beides steht in der Fußzeile und in der E-Rechnung (BT-33 und BT-30).": "For companies in the commercial register. Both are printed in the footer and written to the e-invoice (BT-33 and BT-30).",
+  "Zahlungsdatum geändert": "Payment date changed",
+  "Das Zahlungsdatum konnte nicht geändert werden.": "The payment date could not be changed.",
+  "am {0}": "on {0}",
+  "Zahlungsdatum zu {0} ändern": "Change payment date of {0}",
+  "Datum speichern": "Save date",
+  "Zahlungsdatum ändern": "Change payment date"
 });

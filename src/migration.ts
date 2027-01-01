@@ -316,6 +316,8 @@ export interface NormalizedMigrationInvoice {
     prepayments?: InvoicePrepayment[];
     /** Payment reminders (Rechly backups only). */
     dunning_notices?: DunningNotice[];
+    /** Day of the payment of a paid invoice (Rechly backups only). */
+    paid_at?: string;
     /** Skonto granted, and the amount deducted from the payment (Rechly backups only). */
     skonto_percent?: number;
     skonto_days?: number;
@@ -3170,6 +3172,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.preceding_invoice_date ? { preceding_invoice_date: inv.preceding_invoice_date } : {}),
             ...(inv.prepayments?.length ? { prepayments: inv.prepayments } : {}),
             ...(inv.dunning_notices?.length ? { dunning_notices: inv.dunning_notices } : {}),
+            ...(inv.status === "paid" && inv.paid_at ? { paid_at: inv.paid_at } : {}),
             ...cleanSkontoFields(inv, inv.status === "paid"),
             ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
@@ -3689,6 +3692,7 @@ export function executeMigrationImport(
                     return {};
                 }
             })(),
+            ...(toDesktopInvoiceStatus(inv.status) === "paid" && validIsoDate(String(inv.paid_at ?? "")) ? { paid_at: inv.paid_at } : {}),
             ...cleanSkontoFields(inv, toDesktopInvoiceStatus(inv.status) === "paid"),
             ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
