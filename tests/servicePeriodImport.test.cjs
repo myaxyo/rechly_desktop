@@ -4,6 +4,8 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const {
   parseServicePeriod,
+  parseEInvoiceXmlForMigration,
+  eInvoiceToMigrationInvoice,
   parseCsvTextToRows,
   autoDetectColumnMapping,
   mapRowsToInvoices,
@@ -30,6 +32,8 @@ describe("A9: parseServicePeriod", () => {
       "2026-10-01 - 2026-10-31",
       "1.10.2026 bis 31.10.2026",
       "20261001-20261031",
+      "2026/10/01-2026/10/31",
+      "01/10/2026 - 31/10/2026",
     ]) {
       assert.deepEqual({ ...parseServicePeriod(text) }, october, text);
     }
@@ -47,7 +51,9 @@ describe("A9: parseServicePeriod", () => {
   it("keeps single dates and rejects unknown or impossible values", () => {
     assert.deepEqual({ ...parseServicePeriod("05.10.2026") }, { start: "2026-10-05" });
     assert.deepEqual({ ...parseServicePeriod("2026-10-05") }, { start: "2026-10-05" });
-    for (const text of ["", "Herbst 2026", "31.02.2026", "13/2026", "2026-13", "01.10.2026-31.02.2026", "Oktober"]) {
+    assert.deepEqual({ ...parseServicePeriod("2026/10/05") }, { start: "2026-10-05" });
+    assert.deepEqual({ ...parseServicePeriod("05/10/2026") }, { start: "2026-10-05" });
+    for (const text of ["", "Herbst 2026", "31.02.2026", "13/2026", "2026-13", "01.10.2026-31.02.2026", "Oktober", "2026/02/31", "31/02/2026"]) {
       assert.equal(parseServicePeriod(text), null, text);
     }
   });
@@ -218,6 +224,56 @@ describe("CSV import keeps the service date of each line", () => {
         assertCiiXsd(xml);
       }
     }
+  });
+});
+
+describe("importing your own e-invoice files keeps the service dates", () => {
+  function importXml(xml) {
+    const target = getDefaultStore();
+    target.invoices = [];
+    const invoice = eInvoiceToMigrationInvoice(parseEInvoiceXmlForMigration(xml), "Importierter Kunde");
+    const { updatedStore } = executeMigrationImport(target, { invoices: [invoice] });
+    validateStore(updatedStore);
+    return updatedStore.invoices[0];
+  }
+  const dates = ({ delivery_date, delivery_date_until }) => [delivery_date, delivery_date_until];
+
+  it("reads the dates of XRechnung and ZUGFeRD files written by Rechly", () => {
+    const store = getDefaultStore();
+    const invoice = store.invoices[0];
+    const client = store.clients.find((c) => c.id === invoice.client_id);
+    invoice.issue_date = "2026-11-05";
+    invoice.items = [invoice.items[0], { ...invoice.items[0], id: "item-b" }, { ...invoice.items[0], id: "item-c" }];
+    for (const write of [generateXRechnungXML, generateZugferdXML]) {
+      Object.assign(invoice, { delivery_date: "2026-10-01", delivery_date_until: "2026-10-31" });
+      Object.assign(invoice.items[0], { delivery_date: "2026-10-01", delivery_date_until: "2026-10-15" });
+      Object.assign(invoice.items[1], { delivery_date: "2026-10-31", delivery_date_until: undefined });
+      const period = importXml(write(invoice, store.company, client));
+      assert.equal(period.issue_date, "2026-11-05");
+      assert.deepEqual(dates(period), ["2026-10-01", "2026-10-31"]);
+      assert.deepEqual(period.items.map(dates), [["2026-10-01", "2026-10-15"], ["2026-10-31", undefined], [undefined, undefined]]);
+
+      Object.assign(invoice, { delivery_date: "2026-10-20", delivery_date_until: undefined });
+      for (const item of invoice.items) Object.assign(item, { delivery_date: undefined, delivery_date_until: undefined });
+      assert.deepEqual(dates(importXml(write(invoice, store.company, client))), ["2026-10-20", undefined]);
+    }
+  });
+
+  it("reads the dates of UBL files and uses the invoice date when there is none", () => {
+    const ubl = (header, line = "") => `<?xml version="1.0"?>
+<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2">
+<cbc:ID>RE-UBL-1</cbc:ID><cbc:IssueDate>2026-11-05</cbc:IssueDate>${header}
+<cac:AccountingCustomerParty><cac:Party><cac:PartyLegalEntity><cbc:RegistrationName>Beispiel GmbH</cbc:RegistrationName></cac:PartyLegalEntity></cac:Party></cac:AccountingCustomerParty>
+<cac:InvoiceLine><cbc:InvoicedQuantity unitCode="HUR">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount>100.00</cbc:LineExtensionAmount>${line}<cac:Item><cbc:Name>Beratung</cbc:Name><cac:ClassifiedTaxCategory><cbc:Percent>19</cbc:Percent></cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount>100.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>
+</Invoice>`;
+    const period = "<cac:InvoicePeriod><cbc:StartDate>2026-10-01</cbc:StartDate><cbc:EndDate>2026-10-31</cbc:EndDate></cac:InvoicePeriod>";
+    const delivery = "<cac:Delivery><cbc:ActualDeliveryDate>2026-10-31</cbc:ActualDeliveryDate></cac:Delivery>";
+    const both = importXml(ubl(period + delivery, period));
+    assert.deepEqual(dates(both), ["2026-10-01", "2026-10-31"]);
+    assert.deepEqual(dates(both.items[0]), ["2026-10-01", "2026-10-31"]);
+    assert.deepEqual(dates(importXml(ubl(delivery))), ["2026-10-31", undefined]);
+    assert.deepEqual(dates(importXml(ubl(""))), ["2026-11-05", undefined]);
+    assert.deepEqual(dates(importXml(ubl(period.replace("2026-10-31", "2026-09-30")))), ["2026-11-05", undefined], "a period that ends before it starts is ignored");
   });
 });
 

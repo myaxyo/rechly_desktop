@@ -50,6 +50,7 @@ import {
     createRechlyBackupBundle,
     decodeFileBuffer,
     executeMigrationImport,
+    eInvoiceToMigrationInvoice,
     extractXmlFromPdf,
     generateSampleCsvTemplate,
     mapRowsToClientsWithIssues,
@@ -1308,24 +1309,7 @@ ipcMain.handle(
                 if (einv.buyer?.name && einv.buyer.name !== "Unbekannt") {
                     clients.push(einv.buyer);
                 }
-                invoices.push({
-                    invoice_number: einv.invoiceNumber,
-                    issue_date: einv.issueDate,
-                    due_date: einv.dueDate,
-                    status: "paid",
-                    client_name: einv.buyer?.name || T("Importierter Kunde"),
-                    client_email: einv.buyer?.email,
-                    client_address: einv.buyer?.address_line1,
-                    client_postal_code: einv.buyer?.postal_code,
-                    client_city: einv.buyer?.city,
-                    client_country: einv.buyer?.country,
-                    client_vat_id: einv.buyer?.vat_id,
-                    client_leitweg_id: einv.buyer?.leitweg_id,
-                    subtotal: einv.subtotal,
-                    total_vat: einv.totalVat,
-                    total_gross: einv.totalGross,
-                    items: einv.items,
-                });
+                invoices.push(eInvoiceToMigrationInvoice(einv, T("Importierter Kunde")));
             } else {
                 const desc =
                     einv.items.map((i) => i.description).join(", ") ||

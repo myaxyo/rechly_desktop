@@ -1252,7 +1252,9 @@ export function parseFlexibleNumber(
  * - "24.10.26"   -> "2026-10-24"
  * - "2026-10-24" -> "2026-10-24"
  * - "20261024"   -> "2026-10-24"
- * - "10/24/2026" -> "2026-10-24"
+ * - "2026/10/24" -> "2026-10-24"
+ * - "24/10/2026" -> "2026-10-24"
+ * - "10/24/2026" -> "2026-10-24" (month first only when it cannot be a day)
  */
 export function parseFlexibleDate(
     raw: string | null | undefined,
@@ -1263,9 +1265,10 @@ export function parseFlexibleDate(
     const str = String(raw).trim().split(" ")[0].split("T")[0];
     if (!str) return defaultDate;
 
-    // YYYY-MM-DD
-    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-        return str;
+    // YYYY-MM-DD, YYYY/MM/DD or YYYY.MM.DD
+    const yearFirst = str.match(/^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/);
+    if (yearFirst) {
+        return `${yearFirst[1]}-${yearFirst[3].padStart(2, "0")}-${yearFirst[4].padStart(2, "0")}`;
     }
 
     // DD.MM.YYYY or D.M.YYYY or DD.MM.YY
@@ -1286,21 +1289,17 @@ export function parseFlexibleDate(
         return `${compactMatch[1]}-${compactMatch[2]}-${compactMatch[3]}`;
     }
 
-    // DD/MM/YYYY
+    // DD/MM/YYYY, or MM/DD/YYYY when the second number cannot be a month
     const slashMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (slashMatch) {
-        const p1 = Number(slashMatch[1]);
-        const p2 = Number(slashMatch[2]);
-        const year = slashMatch[3];
-        if (p1 > 12) {
-            return `${year}-${String(p2).padStart(2, "0")}-${String(p1).padStart(2, "0")}`;
-        }
-        return `${year}-${String(p1).padStart(2, "0")}-${String(p2).padStart(2, "0")}`;
+        const [, first, second, year] = slashMatch;
+        const [day, month] = Number(second) > 12 ? [second, first] : [first, second];
+        return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
     }
 
     const parsed = new Date(str);
     if (!Number.isNaN(parsed.getTime())) {
-        return parsed.toISOString().slice(0, 10);
+        return localIsoDate(parsed);
     }
 
     return defaultDate;
@@ -2017,10 +2016,13 @@ function wholeMonth(year: number, month: number): { start: string; end: string }
     return { start: `${year}-${mm}-01`, end: `${year}-${mm}-${String(lastDay).padStart(2, "0")}` };
 }
 
-/** Strict single date: DD.MM.YYYY (or YY), YYYY-MM-DD, YYYYMMDD; null when it is no valid calendar date. */
+/** One date as people write it in a service period cell. */
+const DATE_PATTERN = "\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{4}-\\d{2}-\\d{2}|\\d{4}/\\d{1,2}/\\d{1,2}|\\d{8}";
+
+/** Strict single date: DD.MM.YYYY (or YY), DD/MM/YYYY, YYYY-MM-DD, YYYY/MM/DD, YYYYMMDD; null when it is no valid calendar date. */
 function parseStrictDate(raw: string): string | null {
     const text = raw.trim();
-    if (!/^(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\d{8})$/.test(text)) return null;
+    if (!new RegExp(`^(?:${DATE_PATTERN})$`).test(text)) return null;
     const iso = parseFlexibleDate(text, "invalid");
     return validIsoDate(iso) ? iso : null;
 }
@@ -2038,8 +2040,7 @@ export function parseServicePeriod(raw: string | null | undefined): { start: str
     const single = parseStrictDate(text);
     if (single) return { start: single };
 
-    const DATE = "(\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}|\\d{4}-\\d{2}-\\d{2}|\\d{8})";
-    const range = text.match(new RegExp(`^${DATE}\\s*(?:-|–|—|/|bis)\\s*${DATE}$`, "i"));
+    const range = text.match(new RegExp(`^(${DATE_PATTERN})\\s*(?:-|–|—|/|bis)\\s*(${DATE_PATTERN})$`, "i"));
     if (range) {
         const start = parseStrictDate(range[1]);
         const end = parseStrictDate(range[2]);
@@ -2345,6 +2346,8 @@ export interface ParsedMigrationEInvoice {
     issueDate: string;
     dueDate: string;
     deliveryDate?: string;
+    /** End of the service period (BT-74), when the file states a period. */
+    deliveryDateUntil?: string;
     currency: string;
     seller: NormalizedMigrationClient;
     buyer: NormalizedMigrationClient;
@@ -2354,6 +2357,33 @@ export interface ParsedMigrationEInvoice {
     taxRatePercent: number;
     notes?: string;
     items: NormalizedMigrationInvoiceItem[];
+}
+
+/** An e-invoice file of the user's own, as an invoice to import. */
+export function eInvoiceToMigrationInvoice(
+    einv: ParsedMigrationEInvoice,
+    unnamedClient: string,
+): NormalizedMigrationInvoice {
+    return {
+        invoice_number: einv.invoiceNumber,
+        issue_date: einv.issueDate,
+        due_date: einv.dueDate,
+        delivery_date: einv.deliveryDate,
+        delivery_date_until: einv.deliveryDateUntil,
+        status: "paid",
+        client_name: einv.buyer?.name || unnamedClient,
+        client_email: einv.buyer?.email,
+        client_address: einv.buyer?.address_line1,
+        client_postal_code: einv.buyer?.postal_code,
+        client_city: einv.buyer?.city,
+        client_country: einv.buyer?.country,
+        client_vat_id: einv.buyer?.vat_id,
+        client_leitweg_id: einv.buyer?.leitweg_id,
+        subtotal: einv.subtotal,
+        total_vat: einv.totalVat,
+        total_gross: einv.totalGross,
+        items: einv.items,
+    };
 }
 
 function decodeXmlEntities(text: string): string {
@@ -2513,6 +2543,28 @@ function asArray<T = Record<string, any>>(val: unknown): T[] {
     return (Array.isArray(val) ? val : [val]) as T[];
 }
 
+/** Service dates of an e-invoice or one of its lines. A complete period wins over a single delivery date. */
+function servicePeriodOf(
+    start: string,
+    end: string,
+    delivered = "",
+): { delivery_date?: string; delivery_date_until?: string } {
+    const [from, until, single] = [start, end, delivered].map((text) => parseStrictDate(text));
+    if (from && until && until >= from) return { delivery_date: from, delivery_date_until: until };
+    const date = single ?? (until ? null : from);
+    return date ? { delivery_date: date } : {};
+}
+
+function ciiServicePeriod(settlement: Record<string, any>, delivered?: string) {
+    const period = asArray(settlement.BillingSpecifiedPeriod)[0];
+    return servicePeriodOf(textOf(period?.StartDateTime?.DateTimeString), textOf(period?.EndDateTime?.DateTimeString), delivered);
+}
+
+function ublServicePeriod(node: Record<string, any>, delivered?: string) {
+    const period = asArray(node.InvoicePeriod)[0];
+    return servicePeriodOf(textOf(period?.StartDate), textOf(period?.EndDate), delivered);
+}
+
 export function parseEInvoiceXmlForMigration(
     xmlContent: string,
 ): ParsedMigrationEInvoice | null {
@@ -2609,12 +2661,12 @@ function parseCiiForMigration(
     const issueDate = parseFlexibleDate(
         textOf(headerDoc.IssueDateTime?.DateTimeString),
     );
-    const deliveryDate = parseFlexibleDate(
+    const service = ciiServicePeriod(
+        settlement,
         textOf(
             delivery.ActualDeliverySupplyChainEvent?.OccurrenceDateTime
                 ?.DateTimeString,
         ),
-        issueDate,
     );
 
     const paymentTermsNode = Array.isArray(settlement.SpecifiedTradePaymentTerms)
@@ -2671,6 +2723,7 @@ function parseCiiForMigration(
 
         items.push({
             description: desc,
+            ...ciiServicePeriod(lineSettle),
             quantity: qty,
             unit_of_measure: unit,
             price: unitPrice,
@@ -2713,7 +2766,8 @@ function parseCiiForMigration(
         invoiceNumber,
         issueDate,
         dueDate,
-        deliveryDate,
+        deliveryDate: service.delivery_date ?? issueDate,
+        deliveryDateUntil: service.delivery_date_until,
         currency: textOf(settlement.InvoiceCurrencyCode) || "EUR",
         seller,
         buyer,
@@ -2778,9 +2832,9 @@ function parseUblForMigration(
         textOf(root.DueDate),
         addDaysToIsoDate(issueDate, 14),
     );
-    const deliveryDate = parseFlexibleDate(
-        textOf(root.Delivery?.ActualDeliveryDate),
-        issueDate,
+    const service = ublServicePeriod(
+        root,
+        textOf(asArray(root.Delivery)[0]?.ActualDeliveryDate),
     );
 
     const buyerRef = textOf(root.BuyerReference);
@@ -2826,6 +2880,7 @@ function parseUblForMigration(
 
         items.push({
             description: desc,
+            ...ublServicePeriod(line),
             quantity: qty,
             unit_of_measure: unit,
             price: unitPrice,
@@ -2869,7 +2924,8 @@ function parseUblForMigration(
         invoiceNumber,
         issueDate,
         dueDate,
-        deliveryDate,
+        deliveryDate: service.delivery_date ?? issueDate,
+        deliveryDateUntil: service.delivery_date_until,
         currency: textOf(root.DocumentCurrencyCode) || "EUR",
         seller,
         buyer,
