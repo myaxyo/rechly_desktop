@@ -40,6 +40,7 @@ import { localIsoDate, localIsoDateInDays } from "./localDate";
 import { validateDunningNotices } from "./dunning";
 import { lineAmounts } from "./priceMode";
 import { cleanSkontoFields } from "./skonto";
+import { customerNumberFor } from "./customerNumbers";
 
 export type MigrationEntityType =
     | "clients"
@@ -252,7 +253,7 @@ export interface NormalizedMigrationClient {
     e_invoice?: EInvoiceData;
     payment_terms_days?: number;
     notes?: string;
-    source_reference?: string;
+    customer_number?: string;
 }
 
 export interface NormalizedMigrationProduct {
@@ -316,6 +317,8 @@ export interface NormalizedMigrationInvoice {
     prepayments?: InvoicePrepayment[];
     /** Payment reminders (Rechly backups only). */
     dunning_notices?: DunningNotice[];
+    /** Day of the payment of a paid invoice (Rechly backups only). */
+    paid_at?: string;
     /** Skonto granted, and the amount deducted from the payment (Rechly backups only). */
     skonto_percent?: number;
     skonto_days?: number;
@@ -684,7 +687,7 @@ export const CLIENT_FIELD_DEFINITIONS: MigrationFieldDefinition[] = [
         ],
     },
     {
-        key: "source_reference",
+        key: "customer_number",
         labelDe: "Kundennummer (Altsystem)",
         labelEn: "Customer Number (Legacy)",
         aliases: [
@@ -1249,7 +1252,9 @@ export function parseFlexibleNumber(
  * - "24.10.26"   -> "2026-10-24"
  * - "2026-10-24" -> "2026-10-24"
  * - "20261024"   -> "2026-10-24"
- * - "10/24/2026" -> "2026-10-24"
+ * - "2026/10/24" -> "2026-10-24"
+ * - "24/10/2026" -> "2026-10-24"
+ * - "10/24/2026" -> "2026-10-24" (month first only when it cannot be a day)
  */
 export function parseFlexibleDate(
     raw: string | null | undefined,
@@ -1260,9 +1265,10 @@ export function parseFlexibleDate(
     const str = String(raw).trim().split(" ")[0].split("T")[0];
     if (!str) return defaultDate;
 
-    // YYYY-MM-DD
-    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) {
-        return str;
+    // YYYY-MM-DD, YYYY/MM/DD or YYYY.MM.DD
+    const yearFirst = str.match(/^(\d{4})([-/.])(\d{1,2})\2(\d{1,2})$/);
+    if (yearFirst) {
+        return `${yearFirst[1]}-${yearFirst[3].padStart(2, "0")}-${yearFirst[4].padStart(2, "0")}`;
     }
 
     // DD.MM.YYYY or D.M.YYYY or DD.MM.YY
@@ -1283,21 +1289,17 @@ export function parseFlexibleDate(
         return `${compactMatch[1]}-${compactMatch[2]}-${compactMatch[3]}`;
     }
 
-    // DD/MM/YYYY
+    // DD/MM/YYYY, or MM/DD/YYYY when the second number cannot be a month
     const slashMatch = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
     if (slashMatch) {
-        const p1 = Number(slashMatch[1]);
-        const p2 = Number(slashMatch[2]);
-        const year = slashMatch[3];
-        if (p1 > 12) {
-            return `${year}-${String(p2).padStart(2, "0")}-${String(p1).padStart(2, "0")}`;
-        }
-        return `${year}-${String(p1).padStart(2, "0")}-${String(p2).padStart(2, "0")}`;
+        const [, first, second, year] = slashMatch;
+        const [day, month] = Number(second) > 12 ? [second, first] : [first, second];
+        return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
     }
 
     const parsed = new Date(str);
     if (!Number.isNaN(parsed.getTime())) {
-        return parsed.toISOString().slice(0, 10);
+        return localIsoDate(parsed);
     }
 
     return defaultDate;
@@ -1862,7 +1864,7 @@ export function validateAndNormalizeMigrationClient(
             leitweg_id: String(raw.leitweg_id ?? "").trim() || undefined,
             payment_terms_days: paymentDays,
             notes: String(raw.notes ?? "").trim() || undefined,
-            source_reference: String(raw.source_reference ?? "").trim() || undefined,
+            customer_number: String(raw.customer_number ?? "").trim() || undefined,
         },
     };
 }
@@ -1925,7 +1927,7 @@ export function mapRowsToClientsWithIssues(
                 leitweg_id: readMappedCell(row, mapping, "leitweg_id") || undefined,
                 payment_terms_days: paymentDays,
                 notes: readMappedCell(row, mapping, "notes") || undefined,
-                source_reference: readMappedCell(row, mapping, "source_reference") || undefined,
+                customer_number: readMappedCell(row, mapping, "customer_number") || undefined,
             },
             rowNumber,
         );
@@ -2014,10 +2016,13 @@ function wholeMonth(year: number, month: number): { start: string; end: string }
     return { start: `${year}-${mm}-01`, end: `${year}-${mm}-${String(lastDay).padStart(2, "0")}` };
 }
 
-/** Strict single date: DD.MM.YYYY (or YY), YYYY-MM-DD, YYYYMMDD; null when it is no valid calendar date. */
+/** One date as people write it in a service period cell. */
+const DATE_PATTERN = "\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}|\\d{1,2}/\\d{1,2}/\\d{4}|\\d{4}-\\d{2}-\\d{2}|\\d{4}/\\d{1,2}/\\d{1,2}|\\d{8}";
+
+/** Strict single date: DD.MM.YYYY (or YY), DD/MM/YYYY, YYYY-MM-DD, YYYY/MM/DD, YYYYMMDD; null when it is no valid calendar date. */
 function parseStrictDate(raw: string): string | null {
     const text = raw.trim();
-    if (!/^(?:\d{1,2}\.\d{1,2}\.\d{2,4}|\d{4}-\d{2}-\d{2}|\d{8})$/.test(text)) return null;
+    if (!new RegExp(`^(?:${DATE_PATTERN})$`).test(text)) return null;
     const iso = parseFlexibleDate(text, "invalid");
     return validIsoDate(iso) ? iso : null;
 }
@@ -2035,8 +2040,7 @@ export function parseServicePeriod(raw: string | null | undefined): { start: str
     const single = parseStrictDate(text);
     if (single) return { start: single };
 
-    const DATE = "(\\d{1,2}\\.\\d{1,2}\\.\\d{2,4}|\\d{4}-\\d{2}-\\d{2}|\\d{8})";
-    const range = text.match(new RegExp(`^${DATE}\\s*(?:-|–|—|/|bis)\\s*${DATE}$`, "i"));
+    const range = text.match(new RegExp(`^(${DATE_PATTERN})\\s*(?:-|–|—|/|bis)\\s*(${DATE_PATTERN})$`, "i"));
     if (range) {
         const start = parseStrictDate(range[1]);
         const end = parseStrictDate(range[2]);
@@ -2060,6 +2064,19 @@ function germanDate(iso: string): string {
     return iso.split("-").reverse().join(".");
 }
 
+interface RowServicePeriod {
+    /** As written in the row; missing when the row has no date. Stored on the line. */
+    line: { delivery_date?: string; delivery_date_until?: string };
+    /** Days the invoice period must cover; missing when the row has no date. */
+    covers?: { start: string; end: string };
+}
+
+/** Text of a date cell; a placeholder such as "-" counts as empty. */
+function dateCell(row: Record<string, string>, mapping: Record<string, string>, key: string): string {
+    const text = readMappedCell(row, mapping, key);
+    return /[\p{L}\p{N}]/u.test(text) ? text : "";
+}
+
 /**
  * Service period of one CSV invoice row from the "Leistungsdatum / Leistungszeitraum (von)"
  * column (single date, range or whole month) and the optional "Leistungszeitraum bis" column.
@@ -2068,31 +2085,42 @@ function readServicePeriod(
     row: Record<string, string>,
     mapping: Record<string, string>,
     issueDate: string,
-): { start: string; end?: string } | { error: string } {
-    const startRaw = readMappedCell(row, mapping, "delivery_date");
-    const endRaw = readMappedCell(row, mapping, "delivery_date_until");
-    let start = issueDate;
+): RowServicePeriod | { error: string } {
+    const startRaw = dateCell(row, mapping, "delivery_date");
+    const endRaw = dateCell(row, mapping, "delivery_date_until");
+    let start: string | undefined;
     let end: string | undefined;
     if (startRaw) {
         const period = parseServicePeriod(startRaw);
-        if (period) {
-            start = period.start;
-            end = period.end;
-        } else {
-            // Unknown formats keep the historical lenient behaviour (fallback: issue date).
-            start = parseFlexibleDate(startRaw, issueDate);
-            if (!validIsoDate(start)) start = issueDate;
-        }
+        start = period ? period.start : parseFlexibleDate(startRaw, "invalid");
+        end = period?.end;
+        if (!validIsoDate(start)) return { error: `Leistungsdatum „${startRaw}“ ist kein gültiges Datum.` };
     }
     if (endRaw) {
         const period = parseServicePeriod(endRaw);
         if (!period) return { error: `Leistungszeitraum bis „${endRaw}“ ist kein gültiges Datum.` };
         end = period.end ?? period.start;
     }
-    if (end && end < start) {
-        return { error: `Leistungszeitraum: Das Ende (${germanDate(end)}) liegt vor dem Beginn (${germanDate(start)}).` };
+    if (!start && !end) return { line: {} };
+    // Only an end date: the invoice period starts on the invoice date.
+    const from = start ?? issueDate;
+    if (end && end < from) {
+        return { error: `Leistungszeitraum: Das Ende (${germanDate(end)}) liegt vor dem Beginn (${germanDate(from)}).` };
     }
-    return end ? { start, end } : { start };
+    return {
+        line: { ...(start ? { delivery_date: start } : {}), ...(end ? { delivery_date_until: end } : {}) },
+        covers: { start: from, end: end ?? from },
+    };
+}
+
+/** The invoice period runs from the earliest to the latest day of its lines; a single day has no end date. */
+function applyInvoicePeriods(invoices: Iterable<NormalizedMigrationInvoice>, covered: Map<string, { start: string; end: string }>): void {
+    for (const invoice of invoices) {
+        const period = covered.get(invoice.invoice_number);
+        if (!period) continue;
+        invoice.delivery_date = period.start;
+        if (period.end !== period.start || invoice.items.some((item) => item.delivery_date_until)) invoice.delivery_date_until = period.end;
+    }
 }
 
 export function mapRowsToInvoices(
@@ -2109,6 +2137,7 @@ export function mapRowsToInvoicesWithIssues(
     const grouped = new Map<string, NormalizedMigrationInvoice>();
     const invalidRows: InvalidInvoiceRow[] = [];
     const rejectedNumbers = new Set<string>();
+    const covered = new Map<string, { start: string; end: string }>();
 
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex++) {
         const row = rows[rowIndex];
@@ -2131,7 +2160,14 @@ export function mapRowsToInvoicesWithIssues(
             invalidRows.push({ rowNumber: rowIndex + 2, reason: `Zeile ${rowIndex + 2} (Rechnung ${invoiceNumber}): ${servicePeriod.error}` });
             continue;
         }
-        const deliveryDate = servicePeriod.start;
+        if (servicePeriod.covers) {
+            const { start, end } = servicePeriod.covers;
+            const known = covered.get(invoiceNumber);
+            covered.set(invoiceNumber, {
+                start: known && known.start < start ? known.start : start,
+                end: known && known.end > end ? known.end : end,
+            });
+        }
 
         const clientName =
             readMappedCell(row, mapping, "client_name") || "Importierter Kunde";
@@ -2202,6 +2238,7 @@ export function mapRowsToInvoicesWithIssues(
             subtotal: lineNet,
             tax_amount: lineVat,
             total: lineGross,
+            ...servicePeriod.line,
         };
 
         const existing = grouped.get(invoiceNumber);
@@ -2218,8 +2255,7 @@ export function mapRowsToInvoicesWithIssues(
                 invoice_number: invoiceNumber,
                 issue_date: issueDate,
                 due_date: dueDate,
-                delivery_date: deliveryDate,
-                ...(servicePeriod.end ? { delivery_date_until: servicePeriod.end } : {}),
+                delivery_date: issueDate,
                 status,
                 client_name: clientName,
                 client_email: clientEmail,
@@ -2231,6 +2267,7 @@ export function mapRowsToInvoicesWithIssues(
         }
     }
 
+    applyInvoicePeriods(grouped.values(), covered);
     return { invoices: Array.from(grouped.values()), invalidRows };
 }
 
@@ -2309,6 +2346,8 @@ export interface ParsedMigrationEInvoice {
     issueDate: string;
     dueDate: string;
     deliveryDate?: string;
+    /** End of the service period (BT-74), when the file states a period. */
+    deliveryDateUntil?: string;
     currency: string;
     seller: NormalizedMigrationClient;
     buyer: NormalizedMigrationClient;
@@ -2318,6 +2357,33 @@ export interface ParsedMigrationEInvoice {
     taxRatePercent: number;
     notes?: string;
     items: NormalizedMigrationInvoiceItem[];
+}
+
+/** An e-invoice file of the user's own, as an invoice to import. */
+export function eInvoiceToMigrationInvoice(
+    einv: ParsedMigrationEInvoice,
+    unnamedClient: string,
+): NormalizedMigrationInvoice {
+    return {
+        invoice_number: einv.invoiceNumber,
+        issue_date: einv.issueDate,
+        due_date: einv.dueDate,
+        delivery_date: einv.deliveryDate,
+        delivery_date_until: einv.deliveryDateUntil,
+        status: "paid",
+        client_name: einv.buyer?.name || unnamedClient,
+        client_email: einv.buyer?.email,
+        client_address: einv.buyer?.address_line1,
+        client_postal_code: einv.buyer?.postal_code,
+        client_city: einv.buyer?.city,
+        client_country: einv.buyer?.country,
+        client_vat_id: einv.buyer?.vat_id,
+        client_leitweg_id: einv.buyer?.leitweg_id,
+        subtotal: einv.subtotal,
+        total_vat: einv.totalVat,
+        total_gross: einv.totalGross,
+        items: einv.items,
+    };
 }
 
 function decodeXmlEntities(text: string): string {
@@ -2477,6 +2543,28 @@ function asArray<T = Record<string, any>>(val: unknown): T[] {
     return (Array.isArray(val) ? val : [val]) as T[];
 }
 
+/** Service dates of an e-invoice or one of its lines. A complete period wins over a single delivery date. */
+function servicePeriodOf(
+    start: string,
+    end: string,
+    delivered = "",
+): { delivery_date?: string; delivery_date_until?: string } {
+    const [from, until, single] = [start, end, delivered].map((text) => parseStrictDate(text));
+    if (from && until && until > from) return { delivery_date: from, delivery_date_until: until };
+    const date = single ?? (until && until !== from ? null : from);
+    return date ? { delivery_date: date } : {};
+}
+
+function ciiServicePeriod(settlement: Record<string, any>, delivered?: string) {
+    const period = asArray(settlement.BillingSpecifiedPeriod)[0];
+    return servicePeriodOf(textOf(period?.StartDateTime?.DateTimeString), textOf(period?.EndDateTime?.DateTimeString), delivered);
+}
+
+function ublServicePeriod(node: Record<string, any>, delivered?: string) {
+    const period = asArray(node.InvoicePeriod)[0];
+    return servicePeriodOf(textOf(period?.StartDate), textOf(period?.EndDate), delivered);
+}
+
 export function parseEInvoiceXmlForMigration(
     xmlContent: string,
 ): ParsedMigrationEInvoice | null {
@@ -2573,12 +2661,12 @@ function parseCiiForMigration(
     const issueDate = parseFlexibleDate(
         textOf(headerDoc.IssueDateTime?.DateTimeString),
     );
-    const deliveryDate = parseFlexibleDate(
+    const service = ciiServicePeriod(
+        settlement,
         textOf(
             delivery.ActualDeliverySupplyChainEvent?.OccurrenceDateTime
                 ?.DateTimeString,
         ),
-        issueDate,
     );
 
     const paymentTermsNode = Array.isArray(settlement.SpecifiedTradePaymentTerms)
@@ -2635,6 +2723,7 @@ function parseCiiForMigration(
 
         items.push({
             description: desc,
+            ...ciiServicePeriod(lineSettle),
             quantity: qty,
             unit_of_measure: unit,
             price: unitPrice,
@@ -2677,7 +2766,8 @@ function parseCiiForMigration(
         invoiceNumber,
         issueDate,
         dueDate,
-        deliveryDate,
+        deliveryDate: service.delivery_date ?? issueDate,
+        deliveryDateUntil: service.delivery_date_until,
         currency: textOf(settlement.InvoiceCurrencyCode) || "EUR",
         seller,
         buyer,
@@ -2742,9 +2832,9 @@ function parseUblForMigration(
         textOf(root.DueDate),
         addDaysToIsoDate(issueDate, 14),
     );
-    const deliveryDate = parseFlexibleDate(
-        textOf(root.Delivery?.ActualDeliveryDate),
-        issueDate,
+    const service = ublServicePeriod(
+        root,
+        textOf(asArray(root.Delivery)[0]?.ActualDeliveryDate),
     );
 
     const buyerRef = textOf(root.BuyerReference);
@@ -2790,6 +2880,7 @@ function parseUblForMigration(
 
         items.push({
             description: desc,
+            ...ublServicePeriod(line),
             quantity: qty,
             unit_of_measure: unit,
             price: unitPrice,
@@ -2833,7 +2924,8 @@ function parseUblForMigration(
         invoiceNumber,
         issueDate,
         dueDate,
-        deliveryDate,
+        deliveryDate: service.delivery_date ?? issueDate,
+        deliveryDateUntil: service.delivery_date_until,
         currency: textOf(root.DocumentCurrencyCode) || "EUR",
         seller,
         buyer,
@@ -3006,6 +3098,9 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               name: storeData.company.name || "",
               legal_form: storeData.company.legal_form || "",
               ...(storeData.company.managing_directors?.trim() ? { managing_directors: storeData.company.managing_directors.trim() } : {}),
+              ...(storeData.company.commercial_register_number?.trim() ? { commercial_register_number: storeData.company.commercial_register_number.trim() } : {}),
+              // Rechly Web calls this field registry_court.
+              ...(storeData.company.register_court?.trim() ? { register_court: storeData.company.register_court.trim(), registry_court: storeData.company.register_court.trim() } : {}),
               address_line1: storeData.company.address_line1 || "",
               postal_code: storeData.company.postal_code || "",
               city: storeData.company.city || "",
@@ -3031,6 +3126,8 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
               ...(storeData.company.logo_size ? { logo_size: storeData.company.logo_size } : {}),
               ...(storeData.company.invoice_number_pattern ? { invoice_number_pattern: storeData.company.invoice_number_pattern } : {}),
               ...(typeof storeData.company.next_invoice_number === "number" ? { next_invoice_number: storeData.company.next_invoice_number } : {}),
+              ...(storeData.company.customer_number_pattern ? { customer_number_pattern: storeData.company.customer_number_pattern } : {}),
+              ...(typeof storeData.company.next_customer_number === "number" ? { next_customer_number: storeData.company.next_customer_number } : {}),
               ...(typeof storeData.company.intro_text_invoice === "string" ? { intro_text_invoice: storeData.company.intro_text_invoice } : {}),
               ...(typeof storeData.company.intro_text_offer === "string" ? { intro_text_offer: storeData.company.intro_text_offer } : {}),
               ...(storeData.company.closing_text_invoice ? { closing_text_invoice: storeData.company.closing_text_invoice } : {}),
@@ -3045,6 +3142,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
 
     const clients: NormalizedMigrationClient[] = (storeData.clients || []).map((c) => ({
         name: String(c.name || ""),
+        ...(c.customer_number ? { customer_number: c.customer_number } : {}),
         client_type: "company",
         contact_person: c.contact_person || undefined,
         email: c.email || undefined,
@@ -3134,6 +3232,7 @@ export function createRechlyBackupBundle(storeData: StoreData): RechlyBackupBund
             ...(inv.preceding_invoice_date ? { preceding_invoice_date: inv.preceding_invoice_date } : {}),
             ...(inv.prepayments?.length ? { prepayments: inv.prepayments } : {}),
             ...(inv.dunning_notices?.length ? { dunning_notices: inv.dunning_notices } : {}),
+            ...(inv.status === "paid" && inv.paid_at ? { paid_at: inv.paid_at } : {}),
             ...cleanSkontoFields(inv, inv.status === "paid"),
             ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,
@@ -3227,6 +3326,12 @@ function importedLongDescription(raw: unknown): { long_description?: string } {
     }
 }
 
+/** Optional one-line text field of an import: cleaned and cut to length, left out when empty. */
+function importedText<K extends string>(key: K, raw: unknown, max: number): { [P in K]?: string } {
+    const text = typeof raw === "string" ? raw.replace(/[\x00-\x1F\x7F]+/g, " ").trim().slice(0, max) : "";
+    return (text ? { [key]: text } : {}) as { [P in K]?: string };
+}
+
 function importedItemPeriod(it: Partial<NormalizedMigrationInvoiceItem>): { delivery_date?: string; delivery_date_until?: string } {
     const start = typeof it.delivery_date === "string" && validIsoDate(it.delivery_date.trim()) ? it.delivery_date.trim() : "";
     const end = typeof it.delivery_date_until === "string" && validIsoDate(it.delivery_date_until.trim()) ? it.delivery_date_until.trim() : "";
@@ -3289,6 +3394,10 @@ export function executeMigrationImport(
                 name: String(comp.name || ""),
                 legal_form: String(comp.legal_form || nextStore.company?.legal_form || ""),
                 ...(typeof comp.managing_directors === "string" && comp.managing_directors.trim() ? { managing_directors: comp.managing_directors.replace(/[\x00-\x1F\x7F]/g, " ").trim().slice(0, 255) } : {}),
+                ...importedText("commercial_register_number", comp.commercial_register_number, 100),
+                ...importedText("customer_number_pattern", comp.customer_number_pattern, 100),
+                ...(typeof comp.next_customer_number === "number" ? { next_customer_number: comp.next_customer_number } : {}),
+                ...importedText("register_court", comp.register_court || comp.registry_court, 100),
                 address_line1: String(comp.address_line1 || ""),
                 postal_code: String(comp.postal_code || ""),
                 city: String(comp.city || ""),
@@ -3428,6 +3537,12 @@ export function executeMigrationImport(
                 })(),
                 created_at: Date.now(),
             };
+            try {
+                const customerNumber = customerNumberFor(c.customer_number, newId, nextStore.clients);
+                if (customerNumber) newClient.customer_number = customerNumber;
+            } catch (err) {
+                result.errors.push(`Kunde "${c.name}" ohne Kundennummer importiert: ${err instanceof Error ? err.message : "Fehler"}`);
+            }
 
             nextStore.clients.unshift(newClient);
             clientByName.set(nameKey, newId);
@@ -3645,6 +3760,7 @@ export function executeMigrationImport(
                     return {};
                 }
             })(),
+            ...(toDesktopInvoiceStatus(inv.status) === "paid" && validIsoDate(String(inv.paid_at ?? "")) ? { paid_at: inv.paid_at } : {}),
             ...cleanSkontoFields(inv, toDesktopInvoiceStatus(inv.status) === "paid"),
             ...(inv.price_mode === "gross" ? { price_mode: "gross" as const } : {}),
             items,

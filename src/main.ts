@@ -50,6 +50,7 @@ import {
     createRechlyBackupBundle,
     decodeFileBuffer,
     executeMigrationImport,
+    eInvoiceToMigrationInvoice,
     extractXmlFromPdf,
     generateSampleCsvTemplate,
     mapRowsToClientsWithIssues,
@@ -82,6 +83,8 @@ import {
 import { detectOllama, launchOllama, getSystemProfile } from "./setup";
 import { checkGitHubReleaseUpdate, downloadUpdateAsset, installDownloadedUpdate } from "./updater";
 import { getNextInvoiceNumber, advanceInvoiceNumberCounter } from "./invoiceNumbering";
+import { copiesInProgress } from "./snapshotCopies";
+import { advanceCustomerNumberCounter, assignMissingCustomerNumbers, customerNumberFor, getNextCustomerNumber } from "./customerNumbers";
 import {
     RECHLY_MODEL_FAMILY,
     type AiSettings,
@@ -752,6 +755,22 @@ ipcMain.handle("invoiceTemplates:delete", (_e, id: string) => {
 
 // Clients
 ipcMain.handle("clients:getAll", () => store.get("clients") || []);
+ipcMain.handle("clients:getNextNumber", () => getNextCustomerNumber({ company: store.get("company") || {}, clients: store.get("clients") || [] }));
+/** Gives a number to every client without one; only on request of the user. Returns how many got one. */
+ipcMain.handle("clients:assignNumbers", () => store.transaction((draft) => {
+    const missing = draft.clients.filter((c) => !c.customer_number).length;
+    draft.clients = assignMissingCustomerNumbers({ company: draft.company, clients: draft.clients });
+    return missing;
+}));
+function keepCustomerNumber(client: Client, clients: Client[]): void {
+    const number = customerNumberFor(client.customer_number, client.id, clients);
+    if (number) client.customer_number = number;
+    else delete client.customer_number;
+}
+function countCustomerNumber(client: Client): void {
+    const company = store.get("company") || {};
+    if (advanceCustomerNumberCounter(company, client.customer_number)) store.set("company", company);
+}
 ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
     const clients = store.get("clients") || [];
     const newClient: Client = {
@@ -766,8 +785,10 @@ ipcMain.handle("clients:create", (_e, data: Draft<Client>) => {
     const locations = parseDeliveryLocations(newClient.delivery_locations);
     if (locations) newClient.delivery_locations = locations;
     else delete newClient.delivery_locations;
+    keepCustomerNumber(newClient, clients);
     clients.unshift(newClient);
     store.set("clients", clients);
+    countCustomerNumber(newClient);
     return newClient;
 });
 ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
@@ -786,8 +807,10 @@ ipcMain.handle("clients:update", (_e, id: string, data: Draft<Client>) => {
             if (locations) merged.delivery_locations = locations;
             else delete merged.delivery_locations;
         }
+        if ("customer_number" in data) keepCustomerNumber(merged, clients);
         clients[idx] = merged;
         store.set("clients", clients);
+        countCustomerNumber(merged);
         return clients[idx];
     }
     return null;
@@ -1286,24 +1309,7 @@ ipcMain.handle(
                 if (einv.buyer?.name && einv.buyer.name !== "Unbekannt") {
                     clients.push(einv.buyer);
                 }
-                invoices.push({
-                    invoice_number: einv.invoiceNumber,
-                    issue_date: einv.issueDate,
-                    due_date: einv.dueDate,
-                    status: "paid",
-                    client_name: einv.buyer?.name || T("Importierter Kunde"),
-                    client_email: einv.buyer?.email,
-                    client_address: einv.buyer?.address_line1,
-                    client_postal_code: einv.buyer?.postal_code,
-                    client_city: einv.buyer?.city,
-                    client_country: einv.buyer?.country,
-                    client_vat_id: einv.buyer?.vat_id,
-                    client_leitweg_id: einv.buyer?.leitweg_id,
-                    subtotal: einv.subtotal,
-                    total_vat: einv.totalVat,
-                    total_gross: einv.totalGross,
-                    items: einv.items,
-                });
+                invoices.push(eInvoiceToMigrationInvoice(einv, T("Importierter Kunde")));
             } else {
                 const desc =
                     einv.items.map((i) => i.description).join(", ") ||
@@ -1517,6 +1523,20 @@ ipcMain.handle("storage:openDataFolder", async () => {
     return true;
 });
 
+/** Second folder for copies of the recovery snapshots; always picked in the system dialog. */
+ipcMain.handle("storage:chooseCopyFolder", async () => {
+    if (!mainWindow) return false;
+    const {canceled, filePaths} = await dialog.showOpenDialog(mainWindow, {
+        title: T("Ordner für die Kopien auswählen"),
+        properties: ["openDirectory", "createDirectory"],
+    });
+    if (canceled || !filePaths[0]) return false;
+    await store.copies.choose(filePaths[0]);
+    return true;
+});
+ipcMain.handle("storage:removeCopyFolder", () => store.copies.remove());
+ipcMain.handle("storage:copiesIdle", () => store.copies.idle());
+
 ipcMain.handle("storage:relaunch", () => { store.close(); app.relaunch(); app.exit(0); });
 
 // Appearance chosen in the page: native controls (menus, scroll bars, date pickers) follow it,
@@ -1608,6 +1628,12 @@ app.on("activate", () => {
     if (app.isReady() && BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 app.on("will-quit", () => store.close());
+// The last event: the database is closed and the windows are gone. A drive that does not answer
+// would still keep the process alive, and with it the lock against a second start. The next tick
+// lets the other quit listeners finish first: the updater starts a waiting update in one of them.
+app.on("quit", () => process.nextTick(() => {
+    if (copiesInProgress()) process.kill(process.pid, "SIGKILL");
+}));
 
 app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();

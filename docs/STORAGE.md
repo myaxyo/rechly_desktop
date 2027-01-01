@@ -41,6 +41,18 @@ A wrong password, modified encrypted payload or malformed data leaves the curren
 
 Local snapshots live in the profile's `recovery/` directory: up to seven daily snapshots (created when the app starts with existing data on a new UTC date) and three pre-restore snapshots. They are unencrypted business-data copies on the same disk and cannot protect against loss of that disk. Snapshot creation failures appear in Settings. Use the file picker to select a `.sqlite` snapshot for rollback.
 
+### Second folder for the snapshots
+
+Under **Einstellungen & KI → Lokale Daten & Sicherungen → Zweiter Ordner für Rücksicherungen** you can choose a folder, for example on a network drive or in a cloud folder. Rechly then also copies every local snapshot there and keeps the same number of copies: seven daily and three pre-restore ones.
+
+- The live database stays where it is. Only finished snapshots are copied, each to a temporary file that is renamed when it is complete.
+- Inside the chosen folder Rechly creates its own folder `Rechly-Kopien-<id>`, so several companies or computers can share one place. It only ever removes snapshot files that it named itself.
+- Copying runs in the background. If the folder is not reachable, saving goes on as usual. Settings shows the last successful copy and the failure, and Rechly catches up at the next start or with the next snapshot. A missing folder is not created again, so copies do not end up on the local disk while the drive is not connected.
+- **The copies are not encrypted.** Anyone who can open the folder can read the business data. Use a `.rechly-backup` export where that matters.
+- The choice belongs to one company on one computer. It is stored in `snapshot-copies.json` next to the database and is not part of a backup. Switching the copies off, or deleting the company, leaves the existing copies in place.
+
+To go back to such a copy, pick the `.sqlite` file in the restore dialog.
+
 ## Damaged database or locked credential service
 
 Rechly shows a recovery screen with the error and active path. If the problem is disk space, permissions or a locked keychain, fix that and restart first. It does not substitute sample data.
@@ -60,6 +72,7 @@ Layout below the app's data folder (`userData`):
   rechly.sqlite            # Company 1 ("default") — your existing data, never moved
   storage-location.json    # Company 1 database pointer
   recovery/                # Company 1 local snapshots
+  snapshot-copies.json     # Company 1 second folder (only when one was chosen)
   profiles.json            # Company registry (names, active company, folders)
   profiles/
     prof-<hex>/            # Company 2, 3, … each with their own files above

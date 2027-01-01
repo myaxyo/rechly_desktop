@@ -410,7 +410,9 @@ function generateCiiInvoiceXml(
     const sellerIdFromCompany = parseIdentifier(company.seller_identifier);
     const buyerIdFromClient = parseIdentifier(client.buyer_identifier);
     const effectiveSellerId = invEInvoice.seller_identifier || sellerIdFromCompany;
-    const effectiveBuyerId = invEInvoice.buyer_identifier || buyerIdFromClient;
+    // BT-46 occurs once: an identifier entered for the e-invoice goes before the customer number.
+    const customerNumber = trimmed(client.customer_number);
+    const effectiveBuyerId = invEInvoice.buyer_identifier || buyerIdFromClient || (customerNumber ? { value: customerNumber } : undefined);
     // BR-IC-12: an intra-Community supply states where the goods went; without a
     // separate delivery location that is the customer's address.
     const deliveryLocation: DeliveryLocation | undefined = invEInvoice.delivery ?? (zeroVat.code === "K"
@@ -437,6 +439,14 @@ function generateCiiInvoiceXml(
     const buyerIdentifierXml = effectiveBuyerId
         ? `${partyIdentifierXml(effectiveBuyerId)}\n        `
         : "";
+    // BT-33 (additional legal information) and BT-30 (legal registration identifier, without a
+    // scheme: German registers are not in ISO 6523), in TradePartyType order after the name.
+    const registerCourt = trimmed(company.register_court);
+    const registerNumber = trimmed(company.commercial_register_number);
+    const sellerLegalXml = [
+        registerCourt ? `\n        <ram:Description>${escapeXml(registerCourt)}</ram:Description>` : "",
+        registerNumber ? `\n        <ram:SpecifiedLegalOrganization><ram:ID>${escapeXml(registerNumber)}</ram:ID></ram:SpecifiedLegalOrganization>` : "",
+    ].join("");
     // BT-16 despatch advice reference (Lieferschein-Nr.), after the delivery event in CII order.
     const deliveryNoteRef = trimmed(invoice.delivery_note_ref);
     const despatchAdviceXml = deliveryNoteRef
@@ -479,7 +489,7 @@ function generateCiiInvoiceXml(
       ${buyerReference}
 
       <ram:SellerTradeParty>
-        ${sellerIdentifierXml}<ram:Name>${escapeXml(company.name)}</ram:Name>
+        ${sellerIdentifierXml}<ram:Name>${escapeXml(company.name)}</ram:Name>${sellerLegalXml}
         <ram:DefinedTradeContact>
           <ram:PersonName>${escapeXml(company.name)}</ram:PersonName>
           ${company.phone ? `<ram:TelephoneUniversalCommunication><ram:CompleteNumber>${escapeXml(company.phone)}</ram:CompleteNumber></ram:TelephoneUniversalCommunication>` : ""}

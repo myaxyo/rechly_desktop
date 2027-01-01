@@ -1080,6 +1080,10 @@
   color: white;
 }
 
+:where(html[data-theme="dark"]) .storage-copies:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {
+  border-top: 1px solid var(--border);
+}
+
 /* worklog.css */
 
 :where(html[data-theme="dark"]) .work-hero:where(:not(.print-sheet *, .settings-preview-scaler *, #onboarding *)) {

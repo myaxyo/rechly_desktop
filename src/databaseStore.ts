@@ -13,6 +13,7 @@ import {
 } from "./backupCrypto";
 import { T } from "./i18n";
 import { localIsoDate } from "./localDate";
+import { SnapshotCopies, SNAPSHOTS_TO_KEEP } from "./snapshotCopies";
 
 export interface SecretCodec {
   encrypt(value: string): string;
@@ -34,12 +35,15 @@ export class DatabaseStore {
   private migrated = false;
   file: string;
   readonly backupDirectory: string;
+  /** Second folder for the recovery snapshots. */
+  readonly copies: SnapshotCopies;
   constructor(
     readonly directory: string,
     private readonly secrets: SecretCodec,
   ) {
     this.file = path.join(directory, "rechly.sqlite");
     this.backupDirectory = path.join(directory, "recovery");
+    this.copies = new SnapshotCopies(directory, this.backupDirectory);
   }
   initialize(): void {
     if (this.db) return;
@@ -115,6 +119,8 @@ export class DatabaseStore {
             T("Die automatische lokale Sicherung ist fehlgeschlagen. Bitte Speicherplatz prüfen und eine externe Sicherung erstellen.");
         }
     }
+    // Also catches up with snapshots from a time when the second folder was not reachable.
+    this.copies.start();
   }
   private createDatabase(initial: StoreData, target: string): void {
     const staging = path.join(
@@ -274,6 +280,7 @@ export class DatabaseStore {
       ),
       migrated: this.migrated,
       warning: this.warning,
+      copies: this.copies.status(),
     };
   }
   getAll(): StoreData {
@@ -392,10 +399,14 @@ export class DatabaseStore {
         this.backupDirectory,
         `${reason}-${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}.sqlite`,
       );
+    // The final name appears only after the check, so a file with that name is a finished snapshot.
+    const unfinished = target + ".tmp";
     try {
-      fs.closeSync(fs.openSync(target, "wx", 0o600));
-      this.db!.prepare("VACUUM INTO ?").run(target);
-      const verification = new Database(target, {
+      if (fs.existsSync(target)) throw new Error(T("Diese Sicherung gibt es bereits."));
+      fs.rmSync(unfinished, { force: true });
+      fs.closeSync(fs.openSync(unfinished, "wx", 0o600));
+      this.db!.prepare("VACUUM INTO ?").run(unfinished);
+      const verification = new Database(unfinished, {
         readonly: true,
         fileMustExist: true,
       });
@@ -404,26 +415,30 @@ export class DatabaseStore {
       } finally {
         verification.close();
       }
+      fs.renameSync(unfinished, target);
     } catch (error) {
-      if (fs.existsSync(target)) fs.unlinkSync(target);
+      if (fs.existsSync(unfinished)) fs.unlinkSync(unfinished);
       throw error;
     }
-    const keep = reason === "daily" ? 7 : 3;
+    const keep = SNAPSHOTS_TO_KEEP[reason];
     const old = fs
       .readdirSync(this.backupDirectory)
       .filter((n) => n.startsWith(reason + "-") && n.endsWith(".sqlite"))
       .sort()
       .reverse()
       .slice(keep);
-    for (const name of old)
+    const interrupted = fs.readdirSync(this.backupDirectory).filter((n) => n.endsWith(".sqlite.tmp"));
+    for (const name of [...old, ...interrupted])
       try {
         fs.unlinkSync(path.join(this.backupDirectory, name));
       } catch {
         /* Retention cleanup never invalidates a completed snapshot. */
       }
+    if (path.dirname(target) === this.backupDirectory) this.copies.start();
     return target;
   }
   close(): void {
+    this.copies.stop();
     if (this.db) {
       try {
         // Fold the WAL back into the main file so the next company (or a

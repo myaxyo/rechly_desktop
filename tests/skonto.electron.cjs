@@ -124,12 +124,33 @@ const plain = (text) => text.replace(/\u00a0/g, " ");
         const second = await invoiceByNumber("SK-2");
         assert.deepEqual([second.status, second.skonto_percent, "skonto_taken" in second], ["paid", 2.5, false]);
 
-        // Without Skonto nothing is asked.
+        // Without Skonto only the day is asked; Enter confirms today.
         await fill("SK-3", "", "");
         await page.selectOption("#inv-status", "paid");
         await page.click("#save-document");
+        await page.waitForSelector("#modal-payment", { state: "visible" });
+        assert.equal(await page.locator("#modal-payment-skonto").isVisible(), false);
+        await shot("5-zahlung-ohne-skonto.png");
+        await page.keyboard.press("Enter");
         await page.waitForFunction(() => currentView === "invoices");
-        assert.equal("skonto_percent" in (await invoiceByNumber("SK-3")), false);
+        const third = await invoiceByNumber("SK-3");
+        assert.deepEqual(["skonto_percent" in third, third.status, third.paid_at], [false, "paid", await page.evaluate(() => localToday())]);
+
+        // A wrong day is corrected later; the deducted Skonto and the rest of the invoice stay.
+        for (const [number, id] of [["SK-1", saved.id], ["SK-3", third.id]]) {
+            const before = await invoiceByNumber(number);
+            await page.evaluate((invoiceId) => changePaymentDate(invoiceId), id);
+            assert.equal(await page.inputValue("#modal-payment-date"), before.paid_at);
+            assert.equal(await page.locator("#modal-payment-skonto").isVisible(), false);
+            await page.fill("#modal-payment-date", "2026-12-28");
+            await shot(`6-datum-${number}.png`);
+            await page.click("#modal-payment-save");
+            await page.waitForSelector("#modal-payment", { state: "hidden" });
+            const after = await invoiceByNumber(number);
+            assert.deepEqual(after, { ...before, paid_at: "2026-12-28", updated_at: after.updated_at });
+        }
+        assert.match(plain(await page.locator("#list-results").innerText()), /am 28\.12\.2026/);
+        await shot("7-liste.png");
 
         // Quick entry fills both fields. No model is reachable, so the built-in parser answers.
         await page.evaluate(async () => {

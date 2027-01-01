@@ -114,6 +114,8 @@ export function validateStore(raw: unknown): StoreData {
     "name",
     "legal_form",
     "managing_directors",
+    "commercial_register_number",
+    "register_court",
     "address_line1",
     "postal_code",
     "city",
@@ -135,6 +137,7 @@ export function validateStore(raw: unknown): StoreData {
     "logo_base64",
     "logo_size",
     "invoice_number_pattern",
+    "customer_number_pattern",
     "invoice_number_prefix",
     "invoiceNumberPrefix",
     "intro_text_invoice",
@@ -145,6 +148,7 @@ export function validateStore(raw: unknown): StoreData {
     "pdf_font_size",
   ], [
     "next_invoice_number",
+    "next_customer_number",
     "nextInvoiceNumber",
     "payment_days",
   ]);
@@ -281,7 +285,7 @@ export function validateStore(raw: unknown): StoreData {
       }
       if (name === "clients") {
         // Historical clients may hold a country name or nothing (= DE); new ones store ISO codes.
-        fields(r, ["country"]);
+        fields(r, ["country", "customer_number"]);
         if (r.buyer_identifier !== undefined && r.buyer_identifier !== null) {
           try {
             const parsed = parseIdentifier(r.buyer_identifier);

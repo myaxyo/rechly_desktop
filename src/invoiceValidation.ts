@@ -2,6 +2,7 @@ import type { Invoice, InvoiceItem, InvoicePrepayment, Offer } from './types';
 import { normalizeIntroText } from './introText';
 import { parseEInvoiceData } from './identifiers';
 import { T } from "./i18n";
+import { isCalendarDay as validDate } from "./localDate";
 import { documentTotals, lineAmounts, normalizePriceMode } from "./priceMode";
 import { checkSkonto, invoiceSkonto, SKONTO_PROBLEM_MESSAGES } from "./skonto";
 
@@ -9,12 +10,6 @@ const cents = (n: number): number => {
     const rounded = Math.round((n + Number.EPSILON) * 100) / 100;
     return rounded === 0 ? 0 : rounded;
 };
-
-const validDate = (value: unknown): value is string =>
-    typeof value === 'string' &&
-    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
-    !Number.isNaN(Date.parse(value)) &&
-    new Date(value).toISOString().slice(0, 10) === value;
 
 export const MAX_REFERENCE_LENGTH = 200;
 

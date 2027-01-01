@@ -11,3 +11,11 @@ export function localIsoDate(date: Date = new Date()): string {
 export function localIsoDateInDays(days: number, from: Date = new Date()): string {
     return localIsoDate(new Date(from.getFullYear(), from.getMonth(), from.getDate() + days));
 }
+
+/** An existing calendar day written as YYYY-MM-DD. */
+export function isCalendarDay(value: unknown): value is string {
+    return typeof value === "string"
+        && /^\d{4}-\d{2}-\d{2}$/.test(value)
+        && !Number.isNaN(Date.parse(value))
+        && new Date(value).toISOString().slice(0, 10) === value;
+}

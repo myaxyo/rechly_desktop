@@ -35,6 +35,23 @@ describe("Migration Importer & Competitor Format Detection", () => {
         assert.equal(parseFlexibleDate("2026-11-06"), "2026-11-06");
     });
 
+    it("keeps the calendar day of dates written year first, with slashes, or in words", () => {
+        const zone = process.env.TZ;
+        try {
+            for (const tz of ["Europe/Berlin", "America/New_York"]) {
+                process.env.TZ = tz;
+                for (const text of ["2026/10/05", "2026/10/5", "2026.10.05", "2026-10-5", "2026/10/05 08:30", "05/10/2026", "5/10/2026", "Oct-05-2026"]) {
+                    assert.equal(parseFlexibleDate(text), "2026-10-05", `${text} (${tz})`);
+                }
+                assert.equal(parseFlexibleDate("24/10/2026"), "2026-10-24", "day first");
+                assert.equal(parseFlexibleDate("10/24/2026"), "2026-10-24", "month first only when it cannot be a day");
+            }
+        } finally {
+            if (zone === undefined) delete process.env.TZ;
+            else process.env.TZ = zone;
+        }
+    });
+
     it("detects and maps Lexware Office (lexoffice) client CSV export", () => {
         const lexofficeCsv = [
             "Kundennummer;Firmenname;Ansprechpartner;Straße;Adresszusatz;PLZ;Ort;Land;E-Mail 1;Telefon 1;USt-IdNr.;XRechnung Leitweg-ID",
