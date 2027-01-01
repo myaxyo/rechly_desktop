@@ -272,6 +272,7 @@ describe("importing your own e-invoice files keeps the service dates", () => {
     assert.deepEqual(dates(both), ["2026-10-01", "2026-10-31"]);
     assert.deepEqual(dates(both.items[0]), ["2026-10-01", "2026-10-31"]);
     assert.deepEqual(dates(importXml(ubl(delivery))), ["2026-10-31", undefined]);
+    assert.deepEqual(dates(importXml(ubl(period.replace("2026-10-31", "2026-10-01")))), ["2026-10-01", undefined], "a period of one day is a single date");
     assert.deepEqual(dates(importXml(ubl(""))), ["2026-11-05", undefined]);
     assert.deepEqual(dates(importXml(ubl(period.replace("2026-10-31", "2026-09-30")))), ["2026-11-05", undefined], "a period that ends before it starts is ignored");
   });

@@ -2550,8 +2550,8 @@ function servicePeriodOf(
     delivered = "",
 ): { delivery_date?: string; delivery_date_until?: string } {
     const [from, until, single] = [start, end, delivered].map((text) => parseStrictDate(text));
-    if (from && until && until >= from) return { delivery_date: from, delivery_date_until: until };
-    const date = single ?? (until ? null : from);
+    if (from && until && until > from) return { delivery_date: from, delivery_date_until: until };
+    const date = single ?? (until && until !== from ? null : from);
     return date ? { delivery_date: date } : {};
 }
 
