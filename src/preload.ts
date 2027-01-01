@@ -162,6 +162,10 @@ const api = {
     exportBackup: (password: string) => ipcRenderer.invoke("backup:export", password),
     getStorageInfo: () => ipcRenderer.invoke("storage:info"),
     openDataFolder: (): Promise<boolean> => ipcRenderer.invoke("storage:openDataFolder"),
+    chooseCopyFolder: (): Promise<boolean> => ipcRenderer.invoke("storage:chooseCopyFolder"),
+    removeCopyFolder: (): Promise<void> => ipcRenderer.invoke("storage:removeCopyFolder"),
+    /** Resolves when no copy to the second folder is running any more. */
+    waitForCopies: (): Promise<void> => ipcRenderer.invoke("storage:copiesIdle"),
     selectBackup: () => ipcRenderer.invoke("backup:select"),
     previewBackup: (token: string, password: string) => ipcRenderer.invoke("backup:preview", token, password),
     restoreBackup: (token: string) => ipcRenderer.invoke("backup:restore", token),

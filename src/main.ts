@@ -82,6 +82,7 @@ import {
 import { detectOllama, launchOllama, getSystemProfile } from "./setup";
 import { checkGitHubReleaseUpdate, downloadUpdateAsset, installDownloadedUpdate } from "./updater";
 import { getNextInvoiceNumber, advanceInvoiceNumberCounter } from "./invoiceNumbering";
+import { copiesInProgress } from "./snapshotCopies";
 import { advanceCustomerNumberCounter, assignMissingCustomerNumbers, customerNumberFor, getNextCustomerNumber } from "./customerNumbers";
 import {
     RECHLY_MODEL_FAMILY,
@@ -1538,6 +1539,20 @@ ipcMain.handle("storage:openDataFolder", async () => {
     return true;
 });
 
+/** Second folder for copies of the recovery snapshots; always picked in the system dialog. */
+ipcMain.handle("storage:chooseCopyFolder", async () => {
+    if (!mainWindow) return false;
+    const {canceled, filePaths} = await dialog.showOpenDialog(mainWindow, {
+        title: T("Ordner für die Kopien auswählen"),
+        properties: ["openDirectory", "createDirectory"],
+    });
+    if (canceled || !filePaths[0]) return false;
+    await store.copies.choose(filePaths[0]);
+    return true;
+});
+ipcMain.handle("storage:removeCopyFolder", () => store.copies.remove());
+ipcMain.handle("storage:copiesIdle", () => store.copies.idle());
+
 ipcMain.handle("storage:relaunch", () => { store.close(); app.relaunch(); app.exit(0); });
 
 // Appearance chosen in the page: native controls (menus, scroll bars, date pickers) follow it,
@@ -1629,6 +1644,11 @@ app.on("activate", () => {
     if (app.isReady() && BrowserWindow.getAllWindows().length === 0) createWindow();
 });
 app.on("will-quit", () => store.close());
+// The last event: the database is closed and the windows are gone. A drive that does not answer
+// would still keep the process alive, and with it the lock against a second start.
+app.on("quit", () => {
+    if (copiesInProgress()) process.kill(process.pid, "SIGKILL");
+});
 
 app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();

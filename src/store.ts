@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { DatabaseStore, type SecretCodec } from "./databaseStore";
 import { ProfileManager } from "./profileManager";
 import { hasUserDataDirOverride } from "./singleInstance";
+import type { SnapshotCopies } from "./snapshotCopies";
 import type { AiSettings, StoreData } from "./types";
 import { T } from "./i18n";
 
@@ -74,6 +75,9 @@ class ActiveStore {
   }
   get directory(): string {
     return this.impl.directory;
+  }
+  get copies(): SnapshotCopies {
+    return this.impl.copies;
   }
   get backupDirectory(): string {
     return this.impl.backupDirectory;

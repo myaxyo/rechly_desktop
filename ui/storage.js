@@ -145,13 +145,44 @@ window.StorageUI = (() => {
     };
     return done;
   }
+  const pointInTime = (iso) => new Date(iso).toLocaleString(uiLocale(), { dateStyle: "medium", timeStyle: "short" });
+  function copiesHtml(copies) {
+    const state = [];
+    if (copies.folder) {
+      state.push(`<p class="storage-path">${esc(copies.copyFolder)}</p>`);
+      if (copies.running) state.push(`<p>${T("Kopien werden gerade aktualisiert …")}</p>`);
+      state.push(`<p>${copies.lastSuccess ? T("Zuletzt erfolgreich kopiert: {0}", [esc(pointInTime(copies.lastSuccess.at))]) : T("Noch keine erfolgreiche Kopie.")}</p>`);
+    }
+    if (copies.error) state.push(`<p class="storage-warning">${copies.errorAt && copies.folder ? T("Fehlgeschlagen am {0}:", [esc(pointInTime(copies.errorAt))]) + " " : ""}${esc(copies.error)}</p>`);
+    return `<div class="storage-copies"><strong>${T("Zweiter Ordner für Rücksicherungen")}</strong><p>${T("Rechly kopiert jede lokale Rücksicherung zusätzlich in einen Ordner Ihrer Wahl, zum Beispiel auf ein Netzlaufwerk oder in einen Cloud-Ordner. Die Datenbank selbst bleibt auf diesem Computer. Die Einstellung gilt nur für die aktive Firma.")}</p><p><b>${T("Diese Kopien sind nicht verschlüsselt.")}</b> ${T("Wer den Ordner öffnen kann, kann Ihre Geschäftsdaten lesen.")}</p>${state.join("")}<div class="storage-path-row"><button type="button" class="btn btn-secondary btn-sm" data-choose-copy-folder>${copies.folder ? T("Anderen Ordner auswählen …") : T("Ordner auswählen …")}</button>${copies.folder ? `<button type="button" class="btn btn-secondary btn-sm" data-remove-copy-folder>${T("Nicht mehr kopieren")}</button>` : ""}</div></div>`;
+  }
+  function bindCopies(box, copies) {
+    box.querySelector("[data-choose-copy-folder]").addEventListener("click", async () => {
+      try {
+        if (await window.rechly.chooseCopyFolder()) await renderStatus();
+      } catch (error) {
+        message(error.message, true);
+      }
+    });
+    box.querySelector("[data-remove-copy-folder]")?.addEventListener("click", async () => {
+      try {
+        await window.rechly.removeCopyFolder();
+        message(T("Rechly kopiert nicht mehr in den zweiten Ordner. Vorhandene Kopien bleiben dort."));
+        await renderStatus();
+      } catch (error) {
+        message(error.message, true);
+      }
+    });
+    if (copies.running) window.rechly.waitForCopies().then(renderStatus, (error) => message(error.message, true));
+  }
   async function renderStatus() {
     try {
       const info = await window.rechly.getStorageInfo();
       const box = document.getElementById("storage-status");
       if (!box) return;
       const companyName = await activeCompanyName();
-      box.innerHTML = `${companyName ? `<p><b>${T('Aktive Firma:')}</b> ${esc(companyName)}</p>` : ""}<strong>${T('SQLite · lokale Datenbank')}</strong><div class="storage-path-row"><p class="storage-path">${esc(info.databasePath)}</p>${window.rechly.openDataFolder ? `<button type="button" class="btn btn-secondary btn-sm" data-open-data-folder>${T('Ordner öffnen')}</button>` : ""}</div>${/appdata/i.test(String(info.databasePath || "")) ? `<p class="storage-hint">${T('Hinweis: Unter Windows ist der Ordner AppData standardmäßig ausgeblendet. Mit „Ordner öffnen“ gelangen Sie direkt hinein.')}</p>` : ""}<p>${T('Transaktionen schützen zusammengehörige Änderungen. Lokale Rücksicherungen werden an Nutzungstagen angelegt (bis zu 7 Tagessicherungen und 3 Sicherungen vor Wiederherstellungen).')}</p><p><b>${T('Geräteschutz:')}</b> ${T('Die Geschäftsdatenbank und lokalen Rücksicherungen sind nicht verschlüsselt. Nutzen Sie FileVault (Mac) bzw. BitLocker (Windows) und ein geschütztes Benutzerkonto. Cloud-API-Schlüssel werden über den sicheren Betriebssystemspeicher geschützt.')}</p><p><b>${T('Portable Sicherungen:')}</b> ${T('Exporte sind mit Ihrem Passwort verschlüsselt. Sie enthalten keine Cloud-API-Schlüssel.')}</p>${info.legacyFiles?.length ? `<p class="storage-warning">${T('Alte, unverschlüsselte JSON-Dateien wurden zur Sicherheit behalten:')} ${info.legacyFiles.map(esc).join(", ")}${T('. Entfernen Sie diese erst, nachdem Sie die übernommenen Daten und eine externe Sicherung geprüft haben.')}</p>` : ""}${info.warning ? `<p class="storage-warning">${esc(info.warning)}</p>` : ""}`;
+      box.innerHTML = `${companyName ? `<p><b>${T('Aktive Firma:')}</b> ${esc(companyName)}</p>` : ""}<strong>${T('SQLite · lokale Datenbank')}</strong><div class="storage-path-row"><p class="storage-path">${esc(info.databasePath)}</p>${window.rechly.openDataFolder ? `<button type="button" class="btn btn-secondary btn-sm" data-open-data-folder>${T('Ordner öffnen')}</button>` : ""}</div>${/appdata/i.test(String(info.databasePath || "")) ? `<p class="storage-hint">${T('Hinweis: Unter Windows ist der Ordner AppData standardmäßig ausgeblendet. Mit „Ordner öffnen“ gelangen Sie direkt hinein.')}</p>` : ""}<p>${T('Transaktionen schützen zusammengehörige Änderungen. Lokale Rücksicherungen werden an Nutzungstagen angelegt (bis zu 7 Tagessicherungen und 3 Sicherungen vor Wiederherstellungen).')}</p><p><b>${T('Geräteschutz:')}</b> ${T('Die Geschäftsdatenbank und lokalen Rücksicherungen sind nicht verschlüsselt. Nutzen Sie FileVault (Mac) bzw. BitLocker (Windows) und ein geschütztes Benutzerkonto. Cloud-API-Schlüssel werden über den sicheren Betriebssystemspeicher geschützt.')}</p><p><b>${T('Portable Sicherungen:')}</b> ${T('Exporte sind mit Ihrem Passwort verschlüsselt. Sie enthalten keine Cloud-API-Schlüssel.')}</p>${info.legacyFiles?.length ? `<p class="storage-warning">${T('Alte, unverschlüsselte JSON-Dateien wurden zur Sicherheit behalten:')} ${info.legacyFiles.map(esc).join(", ")}${T('. Entfernen Sie diese erst, nachdem Sie die übernommenen Daten und eine externe Sicherung geprüft haben.')}</p>` : ""}${info.warning ? `<p class="storage-warning">${esc(info.warning)}</p>` : ""}${info.copies ? copiesHtml(info.copies) : ""}`;
+      if (info.copies) bindCopies(box, info.copies);
       box.querySelector("[data-open-data-folder]")?.addEventListener("click", () => {
         window.rechly.openDataFolder().catch((error) => message(error.message, true));
       });
